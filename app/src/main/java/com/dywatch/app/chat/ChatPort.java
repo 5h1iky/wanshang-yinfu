@@ -78,11 +78,10 @@ public interface ChatPort {
     void setListenerDetached(ChatEngine.Listener listener);
 
     /**
-     * 发送结果（2026-11-07 审计 H4 新增，默认空实现）。
+     * 发送结果（2026-11-07 审计 H4 新增；0.9.3 起原生/WebView/kernel 三通道均已接入确定性回调）。
      *
-     * {@link #sendText} 返回 true 只代表"已交给通道"；真正的服务端结果从这里回来。
-     * UI 在 ok=false 时要把乐观气泡标成失败（或撤回并回填输入框），不能继续显示成已发出。
-     * 老通道（WebView / kernel）暂不实现 —— 默认空实现保证它们不改也能编过。
+     * {@link #sendText} 返回 true 只代表"已交给通道"；真正的发送结果（或超时）从这里回来。
+     * UI 在 ok=false 时撤回乐观气泡并回填输入框，不能继续显示成已发出。
      */
     interface SendCallback {
         /**

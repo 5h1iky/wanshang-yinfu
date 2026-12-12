@@ -102,6 +102,7 @@ cd wanshang-yinfu
 ./gradlew :app:assembleKernelDebug       # kernel 本地调试包（约 61MB，暂不对外发布）
 ./gradlew :app:testWebviewDebugUnitTest  # webview 单元测试
 ./gradlew :app:testKernelDebugUnitTest   # kernel 单元测试
+./gradlew :app:lintWebviewDebug :app:lintKernelDebug  # 双变体静态检查
 ```
 
 > **不需要改任何配置文件就能编译**。如果你的默认 JDK 不是 17+，请在**自己的用户级**配置里

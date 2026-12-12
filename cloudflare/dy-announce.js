@@ -76,24 +76,37 @@ export default {
       return json(obj);
     }
 
-    // ---- 版本镜像（GitHub Releases 兜底）----
+    // ---- 版本镜像（GitHub Releases 兜底，支持 ?flavor=webview|kernel）----
     if (path === '/version') {
+      const wantFlavor = (url.searchParams.get('flavor') || 'webview').toLowerCase();
       const gh = await fetch(`https://api.github.com/repos/${REPO}/releases/latest`, {
         headers: { 'User-Agent': 'wanshang-yinfu-worker', Accept: 'application/vnd.github+json' },
         cf: { cacheTtl: 600, cacheEverything: true },   // 10 分钟边缘缓存，省 GitHub 限流
       });
       if (!gh.ok) return json({ error: 'upstream ' + gh.status }, 502);
       const rel = await gh.json();
-      const apk = (rel.assets || []).find(a => /\.apk$/i.test(a.name) && /release/i.test(a.name))
-        || (rel.assets || []).find(a => /\.apk$/i.test(a.name));
+      const apks = (rel.assets || []).filter(a => /\.apk$/i.test(a.name));
+      const pickByFlavor = f => apks.find(a => a.name.toLowerCase().includes(`-${f}-`) && /release/i.test(a.name))
+        || apks.find(a => a.name.toLowerCase().includes(`-${f}-`));
+      const webviewApk = pickByFlavor('webview');
+      const kernelApk = pickByFlavor('kernel');
+      const apk = pickByFlavor(wantFlavor)
+        || webviewApk
+        || apks.find(a => /release/i.test(a.name))
+        || apks[0];
+      const assets = {};
+      if (webviewApk) assets.webview = { name: webviewApk.name, url: webviewApk.browser_download_url };
+      if (kernelApk) assets.kernel = { name: kernelApk.name, url: kernelApk.browser_download_url };
       return json({
         tag: rel.tag_name,
         name: rel.name,
         body: rel.body ? String(rel.body).slice(0, 4000) : '',
         publishedAt: rel.published_at,
         htmlUrl: rel.html_url,
+        flavor: wantFlavor,
         apkName: apk ? apk.name : null,
         apkUrl: apk ? apk.browser_download_url : null,
+        assets,
       });
     }
 

@@ -7,6 +7,7 @@ import android.os.Looper;
 import android.view.ViewGroup;
 
 import com.dywatch.app.chat.ChatEngine;
+import com.dywatch.app.chat.ChatPort;
 import com.dywatch.app.chat.model.ChatMessage;
 import com.dywatch.app.chat.model.Conversation;
 import com.dywatch.app.login.LoginManager;
@@ -48,6 +49,8 @@ public final class GeckoKernel {
     private static final String EXT_LOCATION = "resource://android/assets/kext/";
     private static final String EXT_ID = "kernel@dywatch.local";
     private static final String NATIVE_APP = "browser";
+    /** 单条私信发送等待桥回包的超时（与 ChatEngine.SEND_TIMEOUT_MS 对齐） */
+    private static final long SEND_TIMEOUT_MS = 20_000L;
 
     private static GeckoKernel sInst;
     /** 聊天页当前监听者（会话列表页 / 聊天页共用；同一时刻只有一页在前台） */
@@ -58,6 +61,18 @@ public final class GeckoKernel {
     private final Context mApp;
     private final Handler mUi = new Handler(Looper.getMainLooper());
     private final Map<String, KernelSeam.Callback> mPending = new HashMap<>();
+    private final KernelSendTracker mSendTracker = new KernelSendTracker();
+    private Runnable mSendTimeout;
+    private Runnable mInitLoad;
+    private final Runnable mHeartbeat = new Runnable() {
+        @Override
+        public void run() {
+            if (!mStarted) return;
+            AppLog.i(TAG, "心跳 " + state() + " ext=" + (mExt != null)
+                    + " bg=" + (mBgPort != null) + " content=" + (mContentPort != null));
+            mUi.postDelayed(this, 5000);
+        }
+    };
 
     private GeckoRuntime mRuntime;
     private GeckoSession mSession;
@@ -98,6 +113,7 @@ public final class GeckoKernel {
     }
 
     private void applyDebugVisible(Context ctx, boolean visible) {
+        mDebugVisible = visible;
         // 显示时若内核还没起来，就顺手把它启动（用户不该为了看内核先去点一次赞）
         if (visible && !mStarted) {
             ensureStarted(ctx);
@@ -267,7 +283,10 @@ public final class GeckoKernel {
     }
 
     public static synchronized void clearChatListener(ChatEngine.Listener listener) {
-        if (sChatListener == listener) sChatListener = null;
+        if (sChatListener == listener) {
+            sChatListener = null;
+            if (sInst != null) sInst.cancelPendingSend();
+        }
     }
 
     private void notifyChatReady() {
@@ -291,6 +310,85 @@ public final class GeckoKernel {
                 if (sChatListener == l) l.onEngineError(err);
             }
         });
+    }
+
+    /**
+     * 内核通道正式发消息入口（2026-12-12 对齐 0.9.2 私信发送状态机）。
+     *
+     * 与 ChatEngine.sendText 保持一致：生成唯一 reqId 透传给 chat_bridge.js，
+     * 桥回传 sent/error 或 20s 超时时在主线程触发 SendCallback。
+     *
+     * @return true = 已交给内核扩展；false = 内核未就绪或下发失败（调用方直接撤回乐观气泡）
+     */
+    public static synchronized boolean chatSend(Context ctx, String text, ChatPort.SendCallback cb) {
+        if (sInst == null) sInst = new GeckoKernel(ctx);
+        return sInst.submitChatSend(ctx, text, cb);
+    }
+
+    private boolean submitChatSend(Context ctx, String text, final ChatPort.SendCallback cb) {
+        if (!ensureStarted(ctx) || mContentPort == null) {
+            AppLog.i(TAG, "内核发送拒绝：内核未就绪（" + state() + "）");
+            return false;
+        }
+        attachToActivity(ctx);
+        cancelPendingSend();
+        final String reqId;
+        if (cb != null) {
+            reqId = mSendTracker.begin(text, new KernelSendTracker.Callback() {
+                @Override
+                public void onResult(boolean ok, String detail, String sentText) {
+                    cb.onSendResult(ok, detail, sentText);
+                }
+            });
+            mSendTimeout = new Runnable() {
+                @Override
+                public void run() {
+                    deliverSendDelivery(mSendTracker.timeout(reqId, "内核发送超时，请重试"));
+                }
+            };
+            mUi.postDelayed(mSendTimeout, SEND_TIMEOUT_MS);
+        } else {
+            reqId = "";
+        }
+        try {
+            JSONObject msg = new JSONObject();
+            msg.put("cmd", "invoke");
+            msg.put("fn", "sendText");
+            msg.put("argsJson", new JSONArray().put(text).put(reqId).toString());
+            mContentPort.postMessage(msg);
+            AppLog.i(TAG, "内核发送下发 req=" + reqId + " textLen=" + (text == null ? 0 : text.length()));
+            return true;
+        } catch (Throwable t) {
+            cancelPendingSend();
+            AppLog.i(TAG, "内核发送下发失败: " + t);
+            return false;
+        }
+    }
+
+    private void deliverSendResult(String reqId, boolean ok, String detail) {
+        deliverSendDelivery(mSendTracker.complete(reqId, ok, detail));
+    }
+
+    private void deliverSendDelivery(final KernelSendTracker.Delivery d) {
+        if (d == null) return;
+        if (mSendTimeout != null) {
+            mUi.removeCallbacks(mSendTimeout);
+            mSendTimeout = null;
+        }
+        mUi.post(new Runnable() {
+            @Override
+            public void run() {
+                d.callback.onResult(d.ok, d.detail, d.text);
+            }
+        });
+    }
+
+    private void cancelPendingSend() {
+        if (mSendTimeout != null) {
+            mUi.removeCallbacks(mSendTimeout);
+            mSendTimeout = null;
+        }
+        mSendTracker.clear();
     }
 
     /** 内核聊天验证入口：只做读列表/读消息/开会话/发送，结果打日志，不影响现有 WebView 聊天。 */
@@ -339,13 +437,6 @@ public final class GeckoKernel {
                 AppLog.i(TAG, "聊天网络探测：由 background 发只读请求");
                 return;
             }
-            if ("chatReload".equals(kind)) {
-                mUi.post(new Runnable() {
-                    @Override public void run() { mSession.reload(); }
-                });
-                AppLog.i(TAG, "聊天探测：重载 Gecko 私信页");
-                return;
-            }
             if ("chatNet".equals(kind)) {
                 fn = "chatNet";
                 args = "[]";
@@ -360,7 +451,7 @@ public final class GeckoKernel {
                 args = "[]";
             } else if ("chatSend".equals(kind)) {
                 fn = "sendText";
-                args = new JSONArray().put(text).toString();
+                args = new JSONArray().put(text).put("").toString();
             } else {
                 fn = "fetchConversations";
                 args = "[]";
@@ -442,6 +533,13 @@ public final class GeckoKernel {
         mStarted = false;
         mCookiesDone = false;
         mChatReadyNotified = false;
+        mDebugVisible = false;
+        mUi.removeCallbacks(mHeartbeat);
+        if (mInitLoad != null) {
+            mUi.removeCallbacks(mInitLoad);
+            mInitLoad = null;
+        }
+        cancelPendingSend();
         try {
             if (mBgPort != null) {
                 org.json.JSONObject clear = new org.json.JSONObject();
@@ -526,12 +624,13 @@ public final class GeckoKernel {
 
             // ⚠️ 不能干等扩展回调再开页面：background 要有页面/会话才真正跑起来，
             //    否则会变成"等 bgReady → 等页面 → 等 bgReady"的死锁（实测停在"扩展包"就没了）。
-            mUi.postDelayed(new Runnable() {
+            mInitLoad = new Runnable() {
                 @Override
                 public void run() {
-                    if (mSession != null) mSession.loadUri(CHAT_URL);
+                    if (mStarted && mSession != null) mSession.loadUri(CHAT_URL);
                 }
-            }, 1200);
+            };
+            mUi.postDelayed(mInitLoad, 1200);
             startHeartbeat();
             return true;
         } catch (Throwable t) {
@@ -566,18 +665,10 @@ public final class GeckoKernel {
         }, NATIVE_APP);
     }
 
-    /** 每 5 秒报一次内核状态（排查用，只进 AppLog） */
+    /** 每 5 秒报一次内核状态（排查用，只进 AppLog；teardown 时立即停止，不泄漏定时器） */
     private void startHeartbeat() {
-        mUi.postDelayed(new Runnable() {
-            @Override
-            public void run() {
-                if (mStarted) {
-                    AppLog.i(TAG, "心跳 " + state() + " ext=" + (mExt != null)
-                            + " bg=" + (mBgPort != null) + " content=" + (mContentPort != null));
-                }
-                mUi.postDelayed(this, 5000);
-            }
-        }, 5000);
+        mUi.removeCallbacks(mHeartbeat);
+        mUi.postDelayed(mHeartbeat, 5000);
     }
 
     /** 引擎视图挂到内容层最底下：不可见、不抢点击，但**参与布局**（0×0 会让页面不渲染） */
@@ -616,16 +707,17 @@ public final class GeckoKernel {
                 postCookies();
                 break;
             case "pageInfo":
-                AppLog.i(TAG, "内核页面体征 " + msg.optString("url")
+                // 审计 H3：绝不记录页面正文（head）与 URL query，只保留结构计数与状态位。
+                AppLog.i(TAG, "内核页面体征 " + KernelSendTracker.sanitizeUrl(msg.optString("url"))
                         + " nodes=" + msg.optInt("nodes") + " textLen=" + msg.optInt("textLen")
                         + " 登录墙=" + msg.optBoolean("loginWall") + " 有点赞按钮=" + msg.optBoolean("digg")
                         + " cookieCount=" + msg.optInt("cookieCount") + " hasSid=" + msg.optBoolean("hasSid")
                         + " sidLen=" + msg.optInt("sidLen") + " 登录按钮=" + msg.optBoolean("loginBtn")
-                        + " 头像=" + msg.optBoolean("avatar") + " 首屏文字=" + msg.optString("head"));
+                        + " 头像=" + msg.optBoolean("avatar"));
                 break;
             case "contentReady":
                 mContentPort = from;
-                AppLog.i(TAG, "内核 content 就绪 " + msg.optString("url")
+                AppLog.i(TAG, "内核 content 就绪 " + KernelSendTracker.sanitizeUrl(msg.optString("url"))
                         + " nodes=" + msg.optInt("nodes") + " textLen=" + msg.optInt("textLen")
                         + " 登录墙=" + msg.optBoolean("loginWall") + " 有点赞按钮=" + msg.optBoolean("digg"));
                 mChatReadyNotified = false;
@@ -637,8 +729,8 @@ public final class GeckoKernel {
                 loadChat();
                 break;
             case "rawSelf":
-                AppLog.i(TAG, "profile/self 原文 status=" + msg.optInt("status") + " len=" + msg.optInt("len")
-                        + " head=" + msg.optString("head"));
+                // 审计 H3：只记状态码与响应长度，不打 profile/self 原文。
+                AppLog.i(TAG, "profile/self status=" + msg.optInt("status") + " len=" + msg.optInt("len"));
                 break;
             case "auth":
                 // 注意用 opt*：Android 的 JSONObject.get() 会抛受检 JSONException
@@ -673,11 +765,20 @@ public final class GeckoKernel {
                 dispatchMessages(msgs);
                 break;
             case "sent":
-                AppLog.i(TAG, "内核发送 ok=" + msg.optBoolean("ok") + " note=" + msg.optString("note"));
+                boolean sentOk = msg.optBoolean("ok", false);
+                String sentNote = msg.optString("note", "");
+                String sentReqId = msg.optString("reqId", "");
+                AppLog.i(TAG, "内核发送 ok=" + sentOk + " note=" + sentNote);
+                deliverSendResult(sentReqId, sentOk, sentNote);
                 break;
             case "error":
-                AppLog.i(TAG, "内核桥错误 " + msg.optString("message"));
-                notifyChatError("内核桥错误: " + msg.optString("message"));
+                String errMsg = msg.optString("message", "");
+                String errReqId = msg.optString("reqId", "");
+                AppLog.i(TAG, "内核桥错误 " + errMsg);
+                if (!errReqId.isEmpty()) {
+                    deliverSendResult(errReqId, false, errMsg);
+                }
+                notifyChatError("内核桥错误: " + errMsg);
                 break;
             case "dyHook":
                 AppLog.i(TAG, "内核页面观测 " + summarizeHook(msg.optJSONObject("hook")));
@@ -740,14 +841,9 @@ public final class GeckoKernel {
         }
     }
 
-    /** 只留判定用的关键词，避免把整段响应写进日志。 */
+    /** 只留判定用的分类标签，绝不把未知响应原文片段写进日志（审计 H3）。 */
     private static String tagOf(String head) {
-        if (head == null) return "";
-        if (head.contains("用户未登录")) return "未登录";
-        if (head.contains("blocked")) return "blocked";
-        if (head.contains("NetworkError")) return "网络错误";
-        if (head.contains("status_code\":0")) return "ok";
-        return head.length() > 30 ? head.substring(0, 30).replace('\n', ' ') : head;
+        return KernelSendTracker.classifyResponseHead(head);
     }
 
     private void dispatchConversations(JSONArray arr) {
@@ -875,13 +971,20 @@ public final class GeckoKernel {
     private void result(JSONObject msg) {
         if (msg.has("phase") && !msg.isNull("phase")) return;   // navigating 等中间态不投递
         String reqId = msg.optString("reqId", "");
-        boolean ok = msg.optBoolean("ok", false);
-        String detail = msg.optString("detail", "");
+        final boolean ok = msg.optBoolean("ok", false);
+        final String detail = msg.optString("detail", "");
         AppLog.i(TAG, "内核结果 req=" + reqId + " ok=" + ok + " detail=" + detail);
-        KernelSeam.Callback cb;
+        final KernelSeam.Callback cb;
         synchronized (this) {
             cb = reqId.isEmpty() ? null : mPending.remove(reqId);
         }
-        if (cb != null) cb.onResult(ok, detail);
+        if (cb != null) {
+            mUi.post(new Runnable() {
+                @Override
+                public void run() {
+                    cb.onResult(ok, detail);
+                }
+            });
+        }
     }
 }

@@ -21,9 +21,9 @@ package com.dywatch.app.ui;
 import android.content.Context;
 import android.graphics.Canvas;
 import android.util.AttributeSet;
-import android.widget.TextView;
+import androidx.appcompat.widget.AppCompatTextView;
 
-public class MarqueeTextView extends TextView implements Runnable {
+public class MarqueeTextView extends AppCompatTextView implements Runnable {
 
     private static final int START_DELAY = 1200;   // 开头停顿
     private static final int END_DELAY = 1000;     // 末尾停顿（末段静止可读）

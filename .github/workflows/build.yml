@@ -7,13 +7,10 @@ name: Build
 # 这个 workflow 在**全新虚拟机**上跑单测 + 打包，等于每次推送都替所有人生成
 # 一个"这个仓库现在能被编译吗"的答案。
 #
-# 2026-10-31 适配 0.9.0 的 flavorDimensions 'engine'：
-#   引入 webview / kernel 两个 flavor 后，不带 flavor 的 `testDebugUnitTest` / `assembleDebug`
-#   会变成"任务名二义性"直接失败（2026-10-30 那次 CI 红就是这个，不是代码编不过）。
-#   因此拆成两个 job：
-#     webview —— 装机发布的那一个（≈6.3MB），红 = 拦截合并，是真正的门禁
-#     kernel  —— 内置 GeckoView 的实验变体（≈58MB，功能尚未成立），
-#                只提供"还能不能编译/单测过不过"的信号，continue-on-error 不阻塞合并
+# 2026-10-31 适配 flavorDimensions 'engine'，2026-12-12 对齐 0.9.3 双变体门禁：
+#   引入 webview / kernel 两个 flavor 后拆成两个并行 job：
+#     webview —— 装机发布版（≈6.8MB），单测 + Debug 打包
+#     kernel  —— 内置 GeckoView 变体（≈61MB，暂仅本地调试不对外发包），同步校验单测 + Debug 打包，防止静默落后
 #
 # 状态徽章（README 顶部）只看 webview job 所在的 workflow 结论：
 #   https://github.com/5h1iky/wanshang-yinfu/actions/workflows/build.yml/badge.svg
@@ -80,11 +77,9 @@ jobs:
           if-no-files-found: ignore
 
   kernel:
-    name: kernel 变体（实验，非阻塞）· 单测 + Debug 打包
+    name: kernel 变体（本地调试版）· 单测 + Debug 打包
     runs-on: ubuntu-latest
     timeout-minutes: 40
-    # 实验变体：失败只作信号，不拦合并（0.9.0 内核线尚未成立，见工作日志）
-    continue-on-error: true
 
     steps:
       - name: 拉取代码

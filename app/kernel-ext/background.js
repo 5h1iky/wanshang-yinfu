@@ -253,14 +253,13 @@ function chatFetch() {
   try {
     fetch(url, { credentials: 'include' }).then(function (r) {
       return r.text().then(function (t) {
-        toNative({ type: 'chatFetch', status: r.status, url: r.url, len: t.length,
-                   head: String(t).slice(0, 500) });
+        toNative({ type: 'chatFetch', status: r.status, len: t.length });
       });
     }).catch(function (e) {
-      toNative({ type: 'chatFetch', status: -1, url: '', len: 0, head: String(e) });
+      toNative({ type: 'chatFetch', status: -1, len: 0 });
     });
   } catch (e) {
-    toNative({ type: 'chatFetch', status: -2, url: '', len: 0, head: String(e) });
+    toNative({ type: 'chatFetch', status: -2, len: 0 });
   }
 }
 
@@ -272,7 +271,7 @@ browser.runtime.onMessage.addListener(function (msg) {
     case 'rawSelf':
       if (port) {
         try {
-          toNative({ type: 'rawSelf', status: msg.status, len: msg.len, head: msg.head });
+          toNative({ type: 'rawSelf', status: msg.status, len: msg.len });
         } catch (e) { /* ignore */ }
       }
       return Promise.resolve({ ok: true });
@@ -280,7 +279,7 @@ browser.runtime.onMessage.addListener(function (msg) {
       if (port) {
         try {
           toNative({ type: 'pageInfo', url: msg.url, nodes: msg.nodes, textLen: msg.textLen,
-                          loginWall: msg.loginWall, digg: msg.digg, head: msg.head,
+                          loginWall: msg.loginWall, digg: msg.digg,
                           cookieCount: msg.cookieCount, hasSid: msg.hasSid, sidLen: msg.sidLen,
                           loginBtn: msg.loginBtn, avatar: msg.avatar });
         } catch (e) { /* ignore */ }

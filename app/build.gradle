@@ -109,7 +109,7 @@ android {
 androidComponents {
     onVariants(selector().withBuildType("devdiag")) { variant ->
         variant.outputs.each { output ->
-            output.outputFileName.set("wanshang-yinfu-DEVDIAG-DO-NOT-PUBLISH.apk")
+            output.outputFileName.set("wanshang-yinfu-${variant.flavorName}-DEVDIAG-DO-NOT-PUBLISH.apk")
         }
     }
     // 发布产物名带 flavor：wanshang-yinfu-v0.9.0-webview-release.apk / -kernel-release.apk

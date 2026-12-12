@@ -228,6 +228,20 @@ public final class Settings {
     }
 
     /**
+     * 内核变体（kernel flavor）的点赞/收藏实验开关（默认关）。
+     *
+     * 在原生私信默认开启的情况下，若点赞/收藏无条件优先走 Gecko，用户只刷视频也会因为点一次赞
+     * 拉起整套 GeckoView 进程（占用数百 MB 内存）。默认保持走稳定 WebView 引擎，需验证内核互动时再手动打开。
+     */
+    public static boolean kernelInteractionEnabled(Context c) {
+        return sp(c).getBoolean("kernel_interaction", false);
+    }
+
+    public static void setKernelInteractionEnabled(Context c, boolean v) {
+        sp(c).edit().putBoolean("kernel_interaction", v).apply();
+    }
+
+    /**
      * 全屏手势开关（软件内问题 ⑤，2026-10-01，默认开）。
      *
      * 借鉴 BiliClient 的 `player_scale` / `player_doublemove` 开关思路：双指缩放/平移是"用得上的人

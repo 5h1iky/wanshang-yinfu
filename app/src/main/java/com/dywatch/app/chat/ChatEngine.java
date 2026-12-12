@@ -258,6 +258,7 @@ public class ChatEngine {
                 }
             }
 
+            @android.annotation.TargetApi(23)
             @Override
             public void onReceivedError(WebView view, android.webkit.WebResourceRequest req,
                                         android.webkit.WebResourceError err) {
@@ -267,6 +268,7 @@ public class ChatEngine {
                 }
             }
 
+            @android.annotation.TargetApi(23)
             @Override
             public void onReceivedHttpError(WebView view, android.webkit.WebResourceRequest req,
                                             android.webkit.WebResourceResponse resp) {
@@ -275,6 +277,7 @@ public class ChatEngine {
                 }
             }
 
+            @android.annotation.TargetApi(26)
             @Override
             public boolean onRenderProcessGone(WebView view, android.webkit.RenderProcessGoneDetail detail) {
                 // 手表内存小，渲染进程被系统回收是常见死法。不接管的话系统会把整个 App 一起杀掉，

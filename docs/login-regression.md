@@ -10,7 +10,7 @@
 
 ## 本地验证
 
-WebView 和 Kernel 的 Debug、Release 均构建通过。每个版本的 Debug 单测各 244 项，242 通过、2 跳过、0 失败。四个 APK 的清单和 DEX 未发现原生扫码实验组件。两个 Release 签名验证通过，未发布。
+WebView 和 Kernel 的 Debug、Release 均构建通过，Android Lint 双变体 0 错误。每个版本的 Debug 单测各 250 项（含新增内核发送追踪与脱敏单测），248 通过、2 跳过、0 失败。四个 APK 的清单和 DEX 未发现原生扫码实验组件；两个 Release 签名与非 debuggable 发布闸门验证通过，未发布。内核专属回归另见 `docs/kernel-regression.md`。
 
 ## 真机验收（全部待测）
 

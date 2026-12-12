@@ -1,8 +1,15 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<!-- NotificationPermission：kernel 变体依赖的 GeckoView 100 AAR 内置了未使用的 NotificationUtil，
+     本应用自身绝不发通知、也不申请通知权限，显式忽略该第三方字节码误报。 -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools"
+    tools:ignore="NotificationPermission">
 
-    <!-- 手表声明。required=false：还要在手机上调试，写 true 会装不上测试机。 -->
-    <uses-feature android:name="android.hardware.type.watch" android:required="false" />
+    <!-- 手表声明。required=false：还要在手机/全安卓手表上安装调试，写 true 会装不上测试机。 -->
+    <uses-feature
+        android:name="android.hardware.type.watch"
+        android:required="false"
+        tools:ignore="InvalidWearFeatureAttribute" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
     <!-- 小屏/任意密度都要能吃下，圆屏方屏靠 values-round + 设置里的屏形开关适配 -->
@@ -36,6 +43,11 @@
         android:label="@string/app_name"
         android:supportsRtl="true"
         android:theme="@style/Theme.Dywatch">
+
+        <!-- 独立手表应用，不依赖手机配套 App -->
+        <meta-data
+            android:name="com.google.android.wearable.standalone"
+            android:value="true" />
 
         <activity
             android:name=".MainActivity"

@@ -9,8 +9,9 @@ import com.dywatch.app.util.AppLog;
  * 直接引用会让 webview 变体编不过（或运行时 NoClassDefFound）。这里用 {@link #enabled()} 先判构建，
  * 再用反射去调内核实现，webview 变体永远不会加载那个类。
  *
- * 0.9.0 的内核构建目前只接管**点赞/收藏**（见 调研\15 的小步路径）；
- * 私信仍走系统 WebView，桥迁移（K3）留到内核版下一篇。
+ * 当前内核构建（0.9.3）职责：
+ *   - 聊天兼容通道（关闭原生私信时走 {@code KernelChatPort} → GeckoView + WebExtension 桥，失败回落 WebView）；
+ *   - 实验性点赞/收藏（默认关闭，可在设置 → 内核互动中手动开启验证）。
  */
 public final class KernelSeam {
 

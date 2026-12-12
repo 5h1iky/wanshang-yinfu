@@ -214,18 +214,32 @@ public class SettingsActivity extends UiActivity {
             }
         });
         section("诊断与关于");
-        // 0.9.1 新增：聊天通道（原生 API / WebView DOM）。
+        // 0.9.1 新增：聊天通道（原生 API / WebView DOM 或 kernel 内置内核）。
         // 默认走原生 API（更快、不依赖页面改版）；留这个开关是为了"某台设备/某个账号
         // 新链路出问题时，用户点一下就能回到旧通道"，不用等下一版。
-        row("聊天通道", Settings.nativeChatEnabled(this) ? "原生 API（推荐）" : "网页抓取（兼容）",
+        final boolean isKernelBuild = com.dywatch.app.kernel.KernelSeam.enabled();
+        final String compatChannelLabel = isKernelBuild ? "内置内核（兼容）" : "网页抓取（兼容）";
+        final String compatChannelShort = isKernelBuild ? "内置内核" : "网页抓取";
+        row("聊天通道", Settings.nativeChatEnabled(this) ? "原生 API（推荐）" : compatChannelLabel,
                 new Runnable() {
             @Override public void run() {
                 boolean v = !Settings.nativeChatEnabled(SettingsActivity.this);
                 Settings.setNativeChatEnabled(SettingsActivity.this, v);
-                toast("聊天通道：" + (v ? "原生 API" : "网页抓取") + "，重进聊天页生效");
+                toast("聊天通道：" + (v ? "原生 API" : compatChannelShort) + "，重进聊天页生效");
                 buildRows();
             }
         });
+        if (isKernelBuild) {
+            row("内核互动（实验）", Settings.kernelInteractionEnabled(this)
+                    ? "优先 Gecko 内核" : "系统 WebView（推荐）", new Runnable() {
+                @Override public void run() {
+                    boolean v = !Settings.kernelInteractionEnabled(SettingsActivity.this);
+                    Settings.setKernelInteractionEnabled(SettingsActivity.this, v);
+                    toast("内核点赞/收藏：" + (v ? "已开启" : "已关闭"));
+                    buildRows();
+                }
+            });
+        }
         actionRow("检查更新", "查看公告与新版本下载地址", new Runnable() {
             @Override public void run() {
                 startActivity(new android.content.Intent(SettingsActivity.this,
