@@ -38,6 +38,15 @@ public class LoginActivity extends UiActivity {
     private final Handler mHandler = new Handler(Looper.getMainLooper());
     private boolean mDone;
     private boolean mWarmed;
+    private boolean mResumed;
+
+    // 网页加载、恢复前台和校验回调都可能触发重试，只保留一个待执行任务。
+    private void schedulePoll(long delayMs) {
+        mHandler.removeCallbacks(mCookiePoll);
+        if (mResumed && !mDone && !isFinishing()) {
+            mHandler.postDelayed(mCookiePoll, delayMs);
+        }
+    }
 
     /**
      * 页面适配：整体缩放到屏宽 + 把二维码克隆成全屏白底覆盖层。
@@ -111,6 +120,7 @@ public class LoginActivity extends UiActivity {
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
+                    if (mDone || isFinishing() || mVerifying || mVerifyFails > 0) return;
                     if (hasOverlay) {
                         setHint("请用手机抖音「扫一扫」登录（点二维码可刷新）");
                     } else if (gaveUp) {
@@ -153,8 +163,9 @@ public class LoginActivity extends UiActivity {
 
     /** 校验结果处理：OK 才算登录成功；FAIL 继续等（会话可能还在落地），多次失败提示重扫 */
     private void onVerifyResult(String result) {
-        if (mDone) return;
+        if (mDone || isFinishing() || !mVerifying) return;
         mVerifying = false;
+        if (!mResumed) return;
         String r = result == null ? "" : result;
         if (r.startsWith("OK")) {
             mDone = true;
@@ -166,30 +177,29 @@ public class LoginActivity extends UiActivity {
             finish();
             return;
         }
-        mVerifyFails++;
-        AppLog.i("login", "会话校验未过(" + mVerifyFails + "): " + r);
-        if (mVerifyFails >= 5) {
-            setHint("登录未生效（" + r + "），请点二维码刷新后重扫；若要求验证码请按页面提示完成");
+        if (r.startsWith("ERR|")) {
+            setHint("暂时无法验证，请检查网络，稍后自动重试");
+        } else if (++mVerifyFails >= 5) {
+            setHint("登录尚未完成，请按页面提示验证或刷新二维码重扫");
         } else {
-            setHint("会话校验中…（" + r + "）");
+            setHint("正在确认登录状态…");
         }
-        mHandler.removeCallbacks(mCookiePoll);
-        mHandler.postDelayed(mCookiePoll, 3000);
+        schedulePoll(3000);
     }
 
     private final Runnable mCookiePoll = new Runnable() {
         @Override
         public void run() {
-            if (mDone) return;
+            if (!mResumed || mDone || isFinishing()) return;
             String cookies = CookieManager.getInstance().getCookie(HOME_URL);
             if (cookies != null && cookies.contains("sessionid=") && !mVerifying) {
                 // 不直接宣布成功：先证据式校验（profile/self 拿到 uid 才落盘）
                 mVerifying = true;
-                setHint("检测到会话，正在校验…");
+                setHint("正在验证登录状态…");
                 AppLog.i("login", "检测到 sessionid，开始会话校验");
                 mWebView.evaluateJavascript(VERIFY_JS, null);
             }
-            mHandler.postDelayed(this, 2000);
+            schedulePoll(2000);
         }
     };
 
@@ -223,7 +233,8 @@ public class LoginActivity extends UiActivity {
             @Override
             public void onPageFinished(WebView view, String url) {
                 super.onPageFinished(view, url);
-                AppLog.i("login", "页面加载完成: " + url);
+                if (mDone || isFinishing() || view != mWebView) return;
+                AppLog.i("login", "页面加载完成");
                 com.dywatch.app.ui.Loading.show(LoginActivity.this, false);   // 页面出来了 → 停转圈
                 if (!mWarmed && url.contains("douyin.com") && !url.contains("sso.")) {
                     // 预热完成 → 进登录页
@@ -235,12 +246,11 @@ public class LoginActivity extends UiActivity {
                 setHint("请用手机抖音「扫一扫」登录（页面上的二维码）");
                 // 智能适配：整体缩放到屏宽 + 放大二维码并滚动居中（手表小屏关键）
                 view.evaluateJavascript(FIT_QR_JS, null);
-                mHandler.removeCallbacks(mCookiePoll);
-                mHandler.postDelayed(mCookiePoll, 1000);
+                schedulePoll(1000);
             }
         });
 
-        setHint("正在预热设备环境…");
+        setHint("正在准备登录…");
         com.dywatch.app.ui.Loading.show(this, true);
         mWebView.loadUrl(WARM_URL);
 
@@ -260,6 +270,7 @@ public class LoginActivity extends UiActivity {
 
     @Override
     protected void onPause() {
+        mResumed = false;
         super.onPause();
         mHandler.removeCallbacks(mCookiePoll);
     }
@@ -267,14 +278,18 @@ public class LoginActivity extends UiActivity {
     @Override
     protected void onResume() {
         super.onResume();
-        if (!mDone) mHandler.postDelayed(mCookiePoll, 1000);
+        mResumed = true;
+        schedulePoll(1000);
     }
 
     @Override
     protected void onDestroy() {
+        mDone = true;
         super.onDestroy();
         mHandler.removeCallbacks(mCookiePoll);
         if (mWebView != null) {
+            mWebView.stopLoading();
+            mWebView.removeJavascriptInterface("FitBridge");
             mWebView.destroy();
             mWebView = null;
         }
