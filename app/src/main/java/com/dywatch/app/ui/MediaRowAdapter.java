@@ -127,12 +127,21 @@ public class MediaRowAdapter extends RecyclerView.Adapter<MediaRowAdapter.Holder
         if (item.kind == KIND_FOLDER || item.kind == KIND_NOTICE) {
             // 取消上一个复用项的图片请求，避免迟到的网络图覆盖当前图标。
             Glide.with(holder.image).clear(holder.image);
-            holder.image.setClipToOutline(false);
+            int pad = Rows.dp(holder.image.getContext(), 8);
+            holder.image.setPadding(pad, pad, pad, pad);
+            holder.image.setOutlineProvider(new ViewOutlineProvider() {
+                @Override public void getOutline(View view, Outline outline) {
+                    outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(),
+                            Rows.dp(view.getContext(), 10));
+                }
+            });
+            holder.image.setClipToOutline(true);
             holder.image.setScaleType(ImageView.ScaleType.FIT_CENTER);
             holder.image.setImageResource(item.kind == KIND_FOLDER
-                    ? android.R.drawable.ic_menu_agenda : android.R.drawable.ic_dialog_info);
+                    ? R.drawable.ic_folder : R.drawable.ic_notice);
             return;
         }
+        holder.image.setPadding(0, 0, 0, 0);
 
         holder.image.setScaleType(ImageView.ScaleType.CENTER_CROP);
         if (video) {

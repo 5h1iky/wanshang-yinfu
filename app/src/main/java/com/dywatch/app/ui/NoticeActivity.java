@@ -65,21 +65,36 @@ public class NoticeActivity extends UiActivity {
             mTabs[i].setOnClickListener(v -> switchGroup(group, index));
         }
         findViewById(R.id.btn_back).setOnClickListener(v -> finish());
-        for (Button tab : mTabs) tab.setAlpha(0.68f);
-        mTabs[0].setAlpha(1f);
+        selectTabVisual(0);
         if (LoginManager.hasSession(this)) load();
-        else hint("登录后可查看互动通知");
+        else hintAction("登录后可查看互动通知 · 点此扫码登录",
+                v -> startActivity(new Intent(this, com.dywatch.app.login.LoginActivity.class)));
+    }
+
+    private void selectTabVisual(int index) {
+        for (int i = 0; i < mTabs.length; i++) {
+            boolean selected = i == index;
+            mTabs[i].setSelected(selected);
+            mTabs[i].setTextColor(androidx.core.content.ContextCompat.getColor(this,
+                    selected ? R.color.accent : R.color.text_secondary));
+        }
     }
 
     private void switchGroup(int group, int index) {
-        if (mGroup == group && !mNotices.isEmpty()) return;
-        mGroup = group;
-        for (int i = 0; i < mTabs.length; i++) {
-            // ⚠️ 2026-11-07 审计 M1：Context.getColor 是 API 23 → minSdk 21 上切分类会崩，改 ContextCompat
-            mTabs[i].setTextColor(androidx.core.content.ContextCompat.getColor(this,
-                    i == index ? R.color.text_primary : R.color.text_secondary));
-            mTabs[i].setAlpha(i == index ? 1f : 0.68f);
+        if (mGroup == group && !mNotices.isEmpty()) {
+            mList.smoothScrollToPosition(0);
+            if (LoginManager.hasSession(this) && !mLoading) {
+                UiToast.show(this, "正在刷新通知…");
+                mGeneration++;
+                mNotices.clear();
+                mAdapter.clear();
+                mCursor = 0;
+                load();
+            }
+            return;
         }
+        mGroup = group;
+        selectTabVisual(index);
         mGeneration++;
         mLoading = false;
         mNotices.clear();
@@ -126,7 +141,7 @@ public class NoticeActivity extends UiActivity {
                     if (generation != mGeneration || isFinishing() || isDestroyed()) return;
                     mLoading = false;
                     Loading.show(this, false);
-                    hint(DouyinApi.friendlyMessage(e));
+                    hintAction(DouyinApi.friendlyMessage(e) + " · 点此重试", v -> load());
                 });
             }
         }, "notice-load").start();
@@ -205,6 +220,18 @@ public class NoticeActivity extends UiActivity {
             return new String(out.toByteArray(), StandardCharsets.UTF_8);
         }
     }
-    private void hint(String text) { mHint.setText(text); mHint.setVisibility(View.VISIBLE); }
+    private void hint(String text) {
+        mHint.setText(text);
+        mHint.setOnClickListener(null);
+        mHint.setClickable(false);
+        mHint.setVisibility(View.VISIBLE);
+    }
+
+    private void hintAction(String text, View.OnClickListener onClick) {
+        mHint.setText(text);
+        mHint.setClickable(onClick != null);
+        mHint.setOnClickListener(onClick);
+        mHint.setVisibility(View.VISIBLE);
+    }
     @Override protected void onDestroy() { mGeneration++; super.onDestroy(); }
 }

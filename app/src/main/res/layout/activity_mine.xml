@@ -1,12 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  「我的」页：喜欢（服务端） + 看过（本地账本）两个列表。
-  数据源都是只读接口/本地存储，不走 WebView 引擎——
-  实测（2026-09-26）只读接口风控宽松，直连即可。
-
-  切换用顶部两个按钮而不是 TabLayout：手表小屏，两个 42dp 按钮比一排 tab 好点。
-  ⚠️ 两个 Button 都要 backgroundTint=@null：Material3 会用 colorPrimary 染自定义背景，
-     否则未选中的那个 tab 会被染成亮色（真机实测，"退出应用"就是这么变蓝的）。
+  「我的」页：单排 4 格紧凑胶囊（喜欢 / 看过 / 收藏 / 关注），
+  把旧版双排按钮多占的 ~50dp 高度直接还给视频列表。
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
@@ -22,38 +17,6 @@
         android:layout_height="wrap_content"
         android:orientation="horizontal"
         android:paddingHorizontal="@dimen/s3"
-        android:paddingTop="@dimen/s2">
-        <Button
-            android:id="@+id/btn_following"
-            android:layout_width="0dp"
-            android:layout_height="@dimen/ctrl_min"
-            android:layout_weight="1"
-            android:background="@drawable/bg_tab_pill"
-            android:stateListAnimator="@null"
-            app:backgroundTint="@null"
-            android:text="关注"
-            android:textColor="@color/text_secondary"
-            android:textSize="@dimen/t_body" />
-        <Button
-            android:id="@+id/btn_collections"
-            android:layout_width="0dp"
-            android:layout_height="@dimen/ctrl_min"
-            android:layout_weight="1"
-            android:layout_marginStart="@dimen/s2"
-            android:background="@drawable/bg_tab_pill"
-            android:stateListAnimator="@null"
-            app:backgroundTint="@null"
-            android:text="收藏"
-            android:textColor="@color/text_secondary"
-            android:textSize="@dimen/t_body" />
-    </LinearLayout>
-
-    <!-- 作品区：现有喜欢 / 看过收在这里（对齐界面草案的三段结构） -->
-    <LinearLayout
-        android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:orientation="horizontal"
-        android:paddingHorizontal="@dimen/s3"
         android:paddingVertical="@dimen/s2">
 
         <Button
@@ -62,11 +25,14 @@
             android:layout_height="@dimen/ctrl_min"
             android:layout_weight="1"
             android:background="@drawable/bg_tab_pill"
+            android:minWidth="0dp"
+            android:paddingHorizontal="4dp"
             android:stateListAnimator="@null"
-            app:backgroundTint="@null"
             android:text="喜欢"
+            android:textAllCaps="false"
             android:textColor="@color/accent"
-            android:textSize="@dimen/t_body" />
+            android:textSize="@dimen/t_caption"
+            app:backgroundTint="@null" />
 
         <Button
             android:id="@+id/btn_tab_history"
@@ -75,14 +41,49 @@
             android:layout_marginStart="@dimen/s2"
             android:layout_weight="1"
             android:background="@drawable/bg_tab_pill"
+            android:minWidth="0dp"
+            android:paddingHorizontal="4dp"
             android:stateListAnimator="@null"
-            app:backgroundTint="@null"
             android:text="看过"
+            android:textAllCaps="false"
             android:textColor="@color/text_secondary"
-            android:textSize="@dimen/t_body" />
+            android:textSize="@dimen/t_caption"
+            app:backgroundTint="@null" />
+
+        <Button
+            android:id="@+id/btn_collections"
+            android:layout_width="0dp"
+            android:layout_height="@dimen/ctrl_min"
+            android:layout_marginStart="@dimen/s2"
+            android:layout_weight="1"
+            android:background="@drawable/bg_tab_pill"
+            android:minWidth="0dp"
+            android:paddingHorizontal="4dp"
+            android:stateListAnimator="@null"
+            android:text="收藏"
+            android:textAllCaps="false"
+            android:textColor="@color/text_secondary"
+            android:textSize="@dimen/t_caption"
+            app:backgroundTint="@null" />
+
+        <Button
+            android:id="@+id/btn_following"
+            android:layout_width="0dp"
+            android:layout_height="@dimen/ctrl_min"
+            android:layout_marginStart="@dimen/s2"
+            android:layout_weight="1"
+            android:background="@drawable/bg_tab_pill"
+            android:minWidth="0dp"
+            android:paddingHorizontal="4dp"
+            android:stateListAnimator="@null"
+            android:text="关注"
+            android:textAllCaps="false"
+            android:textColor="@color/text_secondary"
+            android:textSize="@dimen/t_caption"
+            app:backgroundTint="@null" />
     </LinearLayout>
 
-    <!-- 四态反馈：只在加载/空/失败时出现 -->
+    <!-- 四态反馈：只在加载/空/失败时出现；失败时支持点此重试 -->
     <TextView
         android:id="@+id/tv_mine_hint"
         android:layout_width="match_parent"
@@ -94,7 +95,7 @@
         android:textSize="@dimen/t_caption"
         android:visibility="gone" />
 
-    <!-- 列表 + 加载小圆圈（覆盖在列表中心；封面/喜欢都要走网络，等的时候得让用户看见在转） -->
+    <!-- 列表 + 加载小圆圈 -->
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"

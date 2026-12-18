@@ -49,16 +49,29 @@ public final class DyAdjustDialog {
      */
     public static void show(Activity act, String title, int value, int step, int min, int max,
                             String suffix, OnValueChange onChange) {
+        show(act, title, value, step, min, max, 0, suffix, onChange);
+    }
+
+    /** 弹出调节面板（支持指定默认值与关闭回调，如缩放/字号调完关面板时再 recreate）。 */
+    public static void show(Activity act, String title, int value, int step, int min, int max,
+                            int defaultValue, String suffix, OnValueChange onChange) {
+        show(act, title, value, step, min, max, defaultValue, suffix, onChange, null);
+    }
+
+    public static void show(Activity act, String title, int value, int step, int min, int max,
+                            int defaultValue, String suffix, OnValueChange onChange,
+                            Runnable onDismiss) {
         if (act == null || act.isFinishing()) return;
-        new Panel(act, title, value, step, min, max, suffix, onChange).show();
+        new Panel(act, title, value, step, min, max, defaultValue, suffix, onChange, onDismiss).show();
     }
 
     /** 一次面板会话的状态（省得把七八个参数在方法之间传来传去） */
     private static final class Panel {
         private final Activity act;
         private final String title, suffix;
-        private final int step, min, max;
+        private final int step, min, max, defaultValue;
         private final OnValueChange onChange;
+        private final Runnable onDismiss;
         private final Handler handler = new Handler(Looper.getMainLooper());
         private final java.util.Map<View, Runnable> repeaters = new java.util.HashMap<View, Runnable>();
 
@@ -68,14 +81,16 @@ public final class DyAdjustDialog {
         private int value;
 
         Panel(Activity act, String title, int value, int step, int min, int max,
-              String suffix, OnValueChange onChange) {
+              int defaultValue, String suffix, OnValueChange onChange, Runnable onDismiss) {
             this.act = act;
             this.title = title;
             this.step = Math.max(1, step);
             this.min = min;
             this.max = Math.max(min, max);
+            this.defaultValue = clamp(defaultValue);
             this.suffix = suffix == null ? "" : suffix;
             this.onChange = onChange;
+            this.onDismiss = onDismiss;
             this.value = clamp(value);
 
             content = act.getLayoutInflater().inflate(R.layout.dialog_adjust, null);
@@ -83,6 +98,7 @@ public final class DyAdjustDialog {
             btnMinus = content.findViewById(R.id.adj_minus);
             btnPlus = content.findViewById(R.id.adj_plus);
             btnReset = content.findViewById(R.id.adj_reset);
+            btnReset.setText(this.defaultValue == 0 ? "归零" : "默认");
             ((TextView) content.findViewById(R.id.adj_title)).setText(title);
             // 面板是 chrome（不是阅读面）→ 不跟随字体缩放，与 DyDialog 的标题/按钮同口径
             ((TextView) content.findViewById(R.id.adj_hint)).setText(
@@ -105,7 +121,7 @@ public final class DyAdjustDialog {
             bindStep(btnMinus, -1);
             bindStep(btnPlus, +1);
             btnReset.setOnClickListener(new View.OnClickListener() {
-                @Override public void onClick(View v) { apply(0); }
+                @Override public void onClick(View v) { apply(defaultValue); }
             });
             content.findViewById(R.id.adj_done).setOnClickListener(new View.OnClickListener() {
                 @Override public void onClick(View v) { dlg.dismiss(); }
@@ -113,6 +129,7 @@ public final class DyAdjustDialog {
             dlg.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
                 @Override public void onDismiss(android.content.DialogInterface d) {
                     stopAllRepeats();   // 别让连发在窗口没了以后还在跑
+                    if (onDismiss != null) onDismiss.run();
                 }
             });
 
@@ -120,7 +137,9 @@ public final class DyAdjustDialog {
             dlg.show();
             Window w = dlg.getWindow();
             if (w != null) {
-                int screenW = act.getResources().getDisplayMetrics().widthPixels;
+                int screenW = act instanceof UiActivity
+                        ? ((UiActivity) act).getViewportWidthPx()
+                        : act.getResources().getDisplayMetrics().widthPixels;
                 w.setLayout((int) (screenW * 0.92f), ViewGroup.LayoutParams.WRAP_CONTENT);
             }
         }
@@ -201,7 +220,7 @@ public final class DyAdjustDialog {
             btnMinus.setAlpha(canMinus ? 1f : 0.35f);
             btnPlus.setEnabled(canPlus);
             btnPlus.setAlpha(canPlus ? 1f : 0.35f);
-            boolean canReset = value != 0;
+            boolean canReset = value != defaultValue;
             btnReset.setEnabled(canReset);
             btnReset.setAlpha(canReset ? 1f : 0.35f);
         }

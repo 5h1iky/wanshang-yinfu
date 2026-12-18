@@ -7,6 +7,7 @@ package com.dywatch.app.ui;
 // 方案 §10.5：表冠是加分项，功能上不依赖它——没有表冠的设备这些页面靠触摸照常滚。
 
 import android.content.Context;
+import android.graphics.Canvas;
 import android.os.Build;
 import android.util.AttributeSet;
 import android.view.InputDevice;
@@ -18,6 +19,8 @@ import android.widget.ScrollView;
 import androidx.core.view.ViewConfigurationCompat;
 
 public class RotaryScrollView extends ScrollView {
+
+    private final SlimScrollbarPainter mScrollbar = new SlimScrollbarPainter(this);
 
     public RotaryScrollView(Context context) {
         super(context);
@@ -34,6 +37,9 @@ public class RotaryScrollView extends ScrollView {
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        post(new Runnable() {
+            @Override public void run() { mScrollbar.awaken(); }
+        });
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
         final float multiple = Settings.rotarySensitivity(getContext());
         if (!Settings.rotaryEnabled(getContext()) || multiple <= 0f) {
@@ -53,5 +59,19 @@ public class RotaryScrollView extends ScrollView {
                 return true;
             }
         });
+    }
+
+    @Override
+    protected void onScrollChanged(int l, int t, int oldl, int oldt) {
+        super.onScrollChanged(l, t, oldl, oldt);
+        if (t != oldt) mScrollbar.awaken();
+    }
+
+    @Override
+    protected void dispatchDraw(Canvas canvas) {
+        super.dispatchDraw(canvas);
+        mScrollbar.draw(canvas, getWidth(), getHeight(), getScrollX(), getScrollY(),
+                computeVerticalScrollRange(), computeVerticalScrollOffset(),
+                computeVerticalScrollExtent());
     }
 }

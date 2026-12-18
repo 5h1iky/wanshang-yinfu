@@ -104,17 +104,33 @@
             </LinearLayout>
         </LinearLayout>
 
-        <TextView
+        <LinearLayout
             android:id="@+id/btn_notice"
             android:layout_width="match_parent"
             android:layout_height="@dimen/ctrl_min"
             android:layout_marginTop="@dimen/s3"
             android:background="@drawable/bg_settings_row"
+            android:clickable="true"
+            android:focusable="true"
             android:gravity="center_vertical"
-            android:paddingHorizontal="@dimen/s4"
-            android:text="互动通知"
-            android:textColor="@color/text_primary"
-            android:textSize="@dimen/t_body" />
+            android:orientation="horizontal"
+            android:paddingHorizontal="@dimen/s4">
+
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_notice" />
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/s3"
+                android:layout_weight="1"
+                android:text="互动通知"
+                android:textColor="@color/text_primary"
+                android:textSize="@dimen/t_body" />
+        </LinearLayout>
 
         <!--
           次要动作：登录状态 + 退出。

@@ -3,14 +3,11 @@ package com.dywatch.app.ui;
 // 设置页：手表适配的开关集中在这。行由代码生成，值就地循环切换——
 // 手表屏小手指粗，弹列表/拖滑条都难点准，"点一下换一档"最省事。
 
-import android.app.AlertDialog;
-import android.graphics.Color;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
 import android.widget.LinearLayout;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import com.dywatch.app.R;
 import com.dywatch.app.feed.SeenStore;
@@ -23,15 +20,6 @@ public class SettingsActivity extends UiActivity {
 
     private LinearLayout mRoot;
 
-    private static final float[] SCALES = {0.85f, 1.0f, 1.15f, 1.3f};
-    private static final String[] SCALE_NAMES = {"小", "标准", "大", "特大"};
-    /**
-     * 字号档（2026-09-27 新增）：只放大 sp 文字，不动控件尺寸。
-     * 与「界面缩放」是两件事——缩放会把控件一起放大，字号只让字变大，
-     * 所以"控件够大但字小"时应该调这个（手表上最常见的诉求）。
-     */
-    private static final float[] FONT_SCALES = {0.85f, 1.0f, 1.15f, 1.3f, 1.5f};
-    private static final String[] FONT_NAMES = {"小", "标准", "大", "特大", "超大"};
     private static final String[] SHAPE_NAMES = {"自动", "圆屏", "方屏"};
     private static final String[] QUALITY_NAMES = {"省流量", "平衡", "清晰"};
 
@@ -56,33 +44,30 @@ public class SettingsActivity extends UiActivity {
     private void buildRows() {
         mRoot.removeAllViews();
         section("界面与显示");
-        row("界面缩放", SCALE_NAMES[index(SCALES, Settings.scale(this))], new Runnable() {
+        // 手机端手表预览框开关（仅短边 > 640px 的手机/平板显示，真手表自动隐藏）
+        if (UiScale.isPhoneHost(this)) {
+            final int curPreset = Settings.watchPreviewPreset(this);
+            row("手表预览框（手机调试）", WatchPreviewSpec.byId(curPreset).displayName, new Runnable() {
+                @Override public void run() {
+                    int next = nextWatchPreviewPreset(curPreset);
+                    Settings.setWatchPreviewPreset(SettingsActivity.this, next);
+                    toast("手表预览：" + WatchPreviewSpec.byId(next).displayName);
+                    recreate();
+                }
+            });
+        }
+        // 界面缩放 / 字体大小改用 DyAdjustDialog 步进调节（-/+ 5%，一键恢复 100%），关面板后生效
+        addScaleRow();
+        addFontScaleRow();
+        row("屏幕形状", SHAPE_NAMES[Settings.shapeMode(this)], new Runnable() {
             @Override public void run() {
-                int i = (index(SCALES, Settings.scale(SettingsActivity.this)) + 1) % SCALES.length;
-                Settings.setScale(SettingsActivity.this, SCALES[i]);
-                DouyinApi.sQuality = Settings.qualityMode(SettingsActivity.this);
-                toast("界面缩放：" + SCALE_NAMES[i]);
-                recreate();   // 密度改了要重建才生效
-            }
-        });
-        // 字号：只放大文字（sp），控件尺寸不变 —— 与上面「界面缩放」互补
-        row("字体大小", FONT_NAMES[index(FONT_SCALES, Settings.fontScale(this))], new Runnable() {
-            @Override public void run() {
-                int i = (index(FONT_SCALES, Settings.fontScale(SettingsActivity.this)) + 1) % FONT_SCALES.length;
-                Settings.setFontScale(SettingsActivity.this, FONT_SCALES[i]);
-                toast("字体大小：" + FONT_NAMES[i]);
-                recreate();   // 字号改了同样要重建才生效
-            }
-        });
-        row("屏幕形状", SHAPE_NAMES[Settings.shapeMode(this)], new Runnable() {            @Override public void run() {
                 int next = (Settings.shapeMode(SettingsActivity.this) + 1) % 3;
                 Settings.setShapeMode(SettingsActivity.this, next);
                 toast("屏幕形状：" + SHAPE_NAMES[next]
-                        + (next == Settings.SHAPE_ROUND ? "（内容横向内缩，防四角裁切）" : ""));
+                        + (next == Settings.SHAPE_ROUND ? "（横向内缩防裁切）" : ""));
                 recreate();
             }
         });
-        // 边距：点开调节面板（软件内问题 ②）——原来只能正向循环，2% 想回 0% 要点 6 次
         addPaddingRow(true);
         addPaddingRow(false);
 
@@ -93,6 +78,14 @@ public class SettingsActivity extends UiActivity {
                 Settings.setQualityMode(SettingsActivity.this, next);
                 DouyinApi.sQuality = next;
                 toast("视频画质：" + QUALITY_NAMES[next]);
+                buildRows();
+            }
+        });
+        row("右滑返回", onOff(Settings.swipeBackEnabled(this)) + " · 二级页任意处右滑退出", new Runnable() {
+            @Override public void run() {
+                boolean v = !Settings.swipeBackEnabled(SettingsActivity.this);
+                Settings.setSwipeBackEnabled(SettingsActivity.this, v);
+                toast("右滑返回：" + onOff(v));
                 buildRows();
             }
         });
@@ -112,8 +105,7 @@ public class SettingsActivity extends UiActivity {
                 buildRows();
             }
         });
-        // 全屏手势（软件内问题 ⑤）：双指缩放/平移的开关，默认开。关掉后全屏里仍可单击显隐控件条。
-        row("全屏手势", onOff(Settings.fullscreenGesture(this)) + "（全屏里双指缩放/拖动）",
+        row("全屏手势", onOff(Settings.fullscreenGesture(this)) + " · 全屏双指缩放与拖动",
                 new Runnable() {
             @Override public void run() {
                 boolean v = !Settings.fullscreenGesture(SettingsActivity.this);
@@ -123,7 +115,7 @@ public class SettingsActivity extends UiActivity {
             }
         });
         row("表冠滚动", onOff(Settings.rotaryEnabled(this))
-                + (Settings.rotaryEnabled(this) ? "" : "（有的表本来就能滚，抢事件会双重滚）"), new Runnable() {
+                + (Settings.rotaryEnabled(this) ? "" : " · 默认关，防部分手表双重滚动"), new Runnable() {
             @Override public void run() {
                 boolean v = !Settings.rotaryEnabled(SettingsActivity.this);
                 Settings.setRotaryEnabled(SettingsActivity.this, v);
@@ -168,18 +160,32 @@ public class SettingsActivity extends UiActivity {
         });
 
         section("存储与清理");
-        actionRow("清除「看过」记录", "重置后推荐可能重复出现旧视频", new Runnable() {
+        actionRow("清除「看过」记录", "重置推荐去重账本（可能再次刷到旧视频）", new Runnable() {
             @Override public void run() {
-                SeenStore.clear(SettingsActivity.this);
-                toast("已清除看过记录");
+                DyDialog.show(SettingsActivity.this, new DyDialog.Opt()
+                        .title("清除「看过」记录")
+                        .body("确定清除全部已看过记录？清除后推荐流可能会重新出现看过的视频。")
+                        .positive("确认清除", new Runnable() {
+                            @Override public void run() {
+                                SeenStore.clear(SettingsActivity.this);
+                                toast("已清除看过记录");
+                            }
+                        })
+                        .negative("取消", null));
             }
         });
-        // 两个账本职责不同（SeenStore=去重、HistoryStore=给人看），清除入口也得各给一个；
-        // 只有"清看过"的话，用户想删浏览隐私就无从下手，而误清去重账本又会集体回炉
-        actionRow("清除浏览记录", "清掉「我的」页那份看过列表（不影响推荐去重）", new Runnable() {
+        actionRow("清除浏览记录", "清掉「我的」页看过列表（不影响推荐去重）", new Runnable() {
             @Override public void run() {
-                com.dywatch.app.feed.HistoryStore.clear(SettingsActivity.this);
-                toast("已清除浏览记录");
+                DyDialog.show(SettingsActivity.this, new DyDialog.Opt()
+                        .title("清除浏览记录")
+                        .body("确定清空「我的 → 看过」里的全部本地浏览记录？")
+                        .positive("确认清除", new Runnable() {
+                            @Override public void run() {
+                                com.dywatch.app.feed.HistoryStore.clear(SettingsActivity.this);
+                                toast("已清除浏览记录");
+                            }
+                        })
+                        .negative("取消", null));
             }
         });
         // 老内核上私信 JS 会被就地改写并缓存；规则升级或怀疑改坏了时，清一下就会重新改写。
@@ -248,31 +254,31 @@ public class SettingsActivity extends UiActivity {
         });
         actionRow("诊断日志", "WebView 版本 / 上次崩溃 / 最近运行记录", new Runnable() {
             @Override public void run() {
-                new AlertDialog.Builder(SettingsActivity.this)
-                        .setTitle("诊断")
-                        .setMessage("【WebView】" + webViewInfo()
-                                + "\n【登录】" + (LoginManager.hasSession(SettingsActivity.this) ? "有会话" : "无")
-                                + "\n【屏幕】" + (Settings.isRound(SettingsActivity.this) ? "圆屏" : "方屏")
-                                + "  缩放 " + Settings.scale(SettingsActivity.this)
-                                + "  边距 " + Settings.paddingHPercent(SettingsActivity.this)
-                                + "/" + Settings.paddingVPercent(SettingsActivity.this) + "%"
-                                + "\n【看过记录】" + com.dywatch.app.feed.SeenStore.size(SettingsActivity.this) + " 条"
-                                + "\n【网页缓存】" + com.dywatch.app.util.CacheManager
-                                        .formatSize(com.dywatch.app.util.CacheManager
-                                                .browserCacheSize(SettingsActivity.this))
-                                + "\n【视频缓存】" + com.dywatch.app.cache.ProxyVideoCacheManager
-                                        .formatSize(com.dywatch.app.cache.ProxyVideoCacheManager
-                                                .cacheSize(SettingsActivity.this))
-                                + "\n【上次崩溃】\n" + CrashShield.lastCrash(SettingsActivity.this)
-                                + "\n【最近日志】\n" + AppLog.tail(25))
-                        .setPositiveButton("关闭", null)
-                        .setNeutralButton("免责声明", new android.content.DialogInterface.OnClickListener() {
-                            @Override
-                            public void onClick(android.content.DialogInterface dialog, int which) {
+                String body = "【WebView】" + webViewInfo()
+                        + "\n【登录】" + (LoginManager.hasSession(SettingsActivity.this) ? "有会话" : "无")
+                        + "\n【屏幕】" + (Settings.isRound(SettingsActivity.this) ? "圆屏" : "方屏")
+                        + "  缩放 " + Math.round(Settings.scale(SettingsActivity.this) * 100) + "%"
+                        + "  字号 " + Math.round(Settings.fontScale(SettingsActivity.this) * 100) + "%"
+                        + "  边距 " + Settings.paddingHPercent(SettingsActivity.this)
+                        + "/" + Settings.paddingVPercent(SettingsActivity.this) + "%"
+                        + "\n【看过记录】" + com.dywatch.app.feed.SeenStore.size(SettingsActivity.this) + " 条"
+                        + "\n【网页缓存】" + com.dywatch.app.util.CacheManager
+                                .formatSize(com.dywatch.app.util.CacheManager
+                                        .browserCacheSize(SettingsActivity.this))
+                        + "\n【视频缓存】" + com.dywatch.app.cache.ProxyVideoCacheManager
+                                .formatSize(com.dywatch.app.cache.ProxyVideoCacheManager
+                                        .cacheSize(SettingsActivity.this))
+                        + "\n【上次崩溃】\n" + CrashShield.lastCrash(SettingsActivity.this)
+                        + "\n【最近日志】\n" + AppLog.tail(25);
+                DyDialog.show(SettingsActivity.this, new DyDialog.Opt()
+                        .title("诊断日志")
+                        .body(body)
+                        .positive("关闭", null)
+                        .negative("免责声明", new Runnable() {
+                            @Override public void run() {
                                 com.dywatch.app.util.Disclaimer.show(SettingsActivity.this);
                             }
-                        })
-                        .show();
+                        }));
             }
         });
         actionRow("关于腕上音符", "版本 / GitHub / 作者主页 / 免责声明", new Runnable() {
@@ -284,33 +290,118 @@ public class SettingsActivity extends UiActivity {
         });
         actionRow("退出登录", "清除本机保存的会话", new Runnable() {
             @Override public void run() {
-                LoginManager.clear(SettingsActivity.this);
-                toast("已退出登录");
+                DyDialog.show(SettingsActivity.this, new DyDialog.Opt()
+                        .title("退出登录")
+                        .titleColor(R.color.danger)
+                        .body("确定清除本机登录会话？退出后需重新扫码登录。")
+                        .positive("确认退出", new Runnable() {
+                            @Override public void run() {
+                                LoginManager.clear(SettingsActivity.this);
+                                toast("已退出登录");
+                            }
+                        })
+                        .negative("取消", null));
             }
         });
-        actionRow("恢复默认", "缩放/屏形/边距/画质全部回到初始值", new Runnable() {
+        actionRow("恢复默认", "长按主屏标题 2.5 秒也可一键复位显示参数", new Runnable() {
             @Override public void run() {
-                Settings.setScale(SettingsActivity.this, 1.0f);
-                Settings.setFontScale(SettingsActivity.this, 1.0f);
-                Settings.setShapeMode(SettingsActivity.this, Settings.SHAPE_AUTO);
-                Settings.setPaddingPercent(SettingsActivity.this, 0, 0);
-                Settings.setQualityMode(SettingsActivity.this, Settings.Q_SAVE);
-                Settings.setCommentAutoLoad(SettingsActivity.this, true);
-                Settings.setKeepScreenOn(SettingsActivity.this, true);
-                Settings.setRotaryEnabled(SettingsActivity.this, false);
-                Settings.setRotarySensitivity(SettingsActivity.this, 1.0f);
-                // 快捷回复：默认关闭 + 文案回默认（软件内问题 ③a/③b 后"默认"就是这个意思）
-                Settings.setQuickReplyVisible(SettingsActivity.this, false);
-                Settings.resetQuickReplyTexts(SettingsActivity.this);
-                DouyinApi.sQuality = Settings.Q_SAVE;
-                toast("已恢复默认");
-                recreate();
+                DyDialog.show(SettingsActivity.this, new DyDialog.Opt()
+                        .title("恢复默认设置")
+                        .body("将缩放、字号、屏形、边距、手势、画质和快捷回复全部恢复为默认值（不影响登录态）。")
+                        .positive("确认恢复", new Runnable() {
+                            @Override public void run() {
+                                Settings.resetDisplayDefaults(SettingsActivity.this);
+                                Settings.setWatchPreviewPreset(SettingsActivity.this, WatchPreviewSpec.PRESET_OFF);
+                                Settings.setQualityMode(SettingsActivity.this, Settings.Q_SAVE);
+                                Settings.setCommentAutoLoad(SettingsActivity.this, true);
+                                Settings.setKeepScreenOn(SettingsActivity.this, true);
+                                Settings.setSwipeBackEnabled(SettingsActivity.this, true);
+                                Settings.setFullscreenGesture(SettingsActivity.this, true);
+                                Settings.setRotaryEnabled(SettingsActivity.this, false);
+                                Settings.setRotarySensitivity(SettingsActivity.this, 1.0f);
+                                Settings.setQuickReplyVisible(SettingsActivity.this, false);
+                                Settings.resetQuickReplyTexts(SettingsActivity.this);
+                                DouyinApi.sQuality = Settings.Q_SAVE;
+                                toast("已恢复默认");
+                                recreate();
+                            }
+                        })
+                        .negative("取消", null));
             }
         });
         // 版本号从包信息读 —— 原来这里硬编码 "v0.1.0"，而主屏那行早就改成读包版本了，
         // 于是设置页一直挂着 0.1.0（正是主屏注释里说要避免的"手写值随发版漂移"）。
         infoRow("腕上音符 v" + versionName()
                 + "\n与抖音官方无关 · 仅供个人学习 · 风险自负");
+    }
+
+    /** 界面缩放行：步进面板（75%~135%，步进 5%，一键默认 100%），关面板后应用新密度。 */
+    private void addScaleRow() {
+        final int initPct = Math.round(Settings.scale(this) * 100f);
+        final TextView tv = row("界面缩放", initPct + "% · 点开步进微调", null);
+        tv.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                final int startPct = Math.round(Settings.scale(SettingsActivity.this) * 100f);
+                final boolean[] changed = {false};
+                DyAdjustDialog.show(SettingsActivity.this, "界面缩放", startPct,
+                        5, 75, 135, 100, "%",
+                        new DyAdjustDialog.OnValueChange() {
+                            @Override public void onChange(int value) {
+                                Settings.setScale(SettingsActivity.this, value / 100f);
+                                changed[0] = value != startPct;
+                                tv.setText("界面缩放\n" + value + "% · 点开步进微调");
+                            }
+                        },
+                        new Runnable() {
+                            @Override public void run() {
+                                if (changed[0]) {
+                                    toast("界面缩放：" + Math.round(Settings.scale(SettingsActivity.this) * 100f) + "%");
+                                    recreate();
+                                }
+                            }
+                        });
+            }
+        });
+    }
+
+    /** 字体大小行：只缩正文文字（80%~150%，步进 5%，一键默认 100%）。 */
+    private void addFontScaleRow() {
+        final int initPct = Math.round(Settings.fontScale(this) * 100f);
+        final TextView tv = row("字体大小", initPct + "% · 仅缩放正文", null);
+        tv.setOnClickListener(new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                final int startPct = Math.round(Settings.fontScale(SettingsActivity.this) * 100f);
+                final boolean[] changed = {false};
+                DyAdjustDialog.show(SettingsActivity.this, "字体大小", startPct,
+                        5, 80, 150, 100, "%",
+                        new DyAdjustDialog.OnValueChange() {
+                            @Override public void onChange(int value) {
+                                Settings.setFontScale(SettingsActivity.this, value / 100f);
+                                changed[0] = value != startPct;
+                                tv.setText("字体大小\n" + value + "% · 仅缩放正文");
+                            }
+                        },
+                        new Runnable() {
+                            @Override public void run() {
+                                if (changed[0]) {
+                                    toast("字体大小：" + Math.round(Settings.fontScale(SettingsActivity.this) * 100f) + "%");
+                                    recreate();
+                                }
+                            }
+                        });
+            }
+        });
+    }
+
+    /** 手机手表预览框预设切换顺序：关 → 372×430 方表 → 466 圆表 → 320×380 → 410×502 → 关。 */
+    private static int nextWatchPreviewPreset(int cur) {
+        switch (cur) {
+            case WatchPreviewSpec.PRESET_OFF: return WatchPreviewSpec.PRESET_372x430;
+            case WatchPreviewSpec.PRESET_372x430: return WatchPreviewSpec.PRESET_466_ROUND;
+            case WatchPreviewSpec.PRESET_466_ROUND: return WatchPreviewSpec.PRESET_320x380;
+            case WatchPreviewSpec.PRESET_320x380: return WatchPreviewSpec.PRESET_410x502;
+            default: return WatchPreviewSpec.PRESET_OFF;
+        }
     }
 
     /**
@@ -397,11 +488,6 @@ public class SettingsActivity extends UiActivity {
 
     private static String onOff(boolean b) { return b ? "开" : "关"; }
 
-    private static int index(float[] arr, float v) {
-        for (int i = 0; i < arr.length; i++) if (Math.abs(arr[i] - v) < 0.01f) return i;
-        return 1;
-    }
-
     /** 设置分组标题：小号、次要色，只负责把长列表分段。 */
     private void section(String title) {
         TextView tv = new TextView(this);
@@ -462,6 +548,6 @@ public class SettingsActivity extends UiActivity {
     }
 
     private void toast(String s) {
-        Toast.makeText(this, s, Toast.LENGTH_SHORT).show();
+        UiToast.show(this, s);
     }
 }

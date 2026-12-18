@@ -63,9 +63,7 @@ public class BrowseActivity extends UiActivity {
 
         findViewById(R.id.btn_back).setOnClickListener(v -> finish());
         findViewById(R.id.btn_browse_recommend).setSelected(true);
-        findViewById(R.id.btn_browse_recommend).setOnClickListener(v -> {
-            // 当前就是推荐页；保留选中态，不做跳转。
-        });
+        findViewById(R.id.btn_browse_recommend).setOnClickListener(v -> refreshRecommend());
         findViewById(R.id.btn_browse_search).setOnClickListener(v -> {
             Intent it = new Intent(this, SearchActivity.class);
             it.putExtra(SearchActivity.EXTRA_INITIAL_TAB, SearchActivity.VIDEO);
@@ -88,6 +86,22 @@ public class BrowseActivity extends UiActivity {
             }
         });
 
+        load(true);
+    }
+
+    /** 再次点击「推荐」：回到顶部并刷新一批新推荐。 */
+    private void refreshRecommend() {
+        if (mLoading) {
+            UiToast.show(this, "正在刷新中…");
+            return;
+        }
+        mGeneration++;
+        mVideos.clear();
+        mAdapter.clear();
+        mHasMore = true;
+        mAutoFillPages = 0;
+        mList.scrollToPosition(0);
+        UiToast.show(this, "正在换一批推荐…");
         load(true);
     }
 
@@ -118,7 +132,7 @@ public class BrowseActivity extends UiActivity {
                     mAdapter.append(rows);
                     mHasMore = !page.isEmpty();
                     Loading.show(BrowseActivity.this, false);
-                    if (mVideos.isEmpty()) hint("暂时没有拉到推荐视频，稍后再试");
+                    if (mVideos.isEmpty()) hintRetry("暂时没有拉到推荐视频");
                     else if (!mHasMore) hint("已经到底了");
                     else clearHint();
                     AppLog.i("browse", "本页 " + page.size() + " 条，新增 " + (mVideos.size() - before)
@@ -135,7 +149,7 @@ public class BrowseActivity extends UiActivity {
                     if (generation != mGeneration || isFinishing() || isDestroyed()) return;
                     mLoading = false;
                     Loading.show(BrowseActivity.this, false);
-                    hint(DouyinApi.friendlyMessage(e));
+                    hintRetry(DouyinApi.friendlyMessage(e));
                 });
             }
         }, "browse-load").start();
@@ -183,10 +197,24 @@ public class BrowseActivity extends UiActivity {
 
     private void hint(String text) {
         mHint.setText(text);
+        mHint.setOnClickListener(null);
+        mHint.setClickable(false);
+        mHint.setVisibility(View.VISIBLE);
+    }
+
+    private void hintRetry(String text) {
+        mHint.setText(text + " · 点此重试");
+        mHint.setClickable(true);
+        mHint.setOnClickListener(v -> {
+            mHasMore = true;
+            load(mVideos.isEmpty());
+        });
         mHint.setVisibility(View.VISIBLE);
     }
 
     private void clearHint() {
+        mHint.setOnClickListener(null);
+        mHint.setClickable(false);
         mHint.setVisibility(View.GONE);
     }
 

@@ -38,6 +38,7 @@ public class SearchActivity extends UiActivity {
     private MediaRowAdapter mAdapter;
     private RecyclerView mList;
     private EditText mInput;
+    private View mClearInput;
     private TextView mHint, mClearHistory;
     private Button[] mTabs;
     private DouyinApi mApi;
@@ -51,8 +52,32 @@ public class SearchActivity extends UiActivity {
         setContentView(R.layout.activity_search);
         setPageTitle("搜索");
         mInput = findViewById(R.id.et_search);
+        mClearInput = findViewById(R.id.btn_search_clear_input);
         mHint = findViewById(R.id.tv_search_hint);
         mClearHistory = findViewById(R.id.btn_search_clear);
+        if (mClearInput != null) {
+            mClearInput.setOnClickListener(v -> {
+                mInput.setText("");
+                mKeyword = "";
+                mGeneration++;
+                mLoading = false;
+                mHasMore = false;
+                mVideos.clear();
+                mUsers.clear();
+                mLives.clear();
+                Loading.show(this, false);
+                renderHistory();
+            });
+        }
+        mInput.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(android.text.Editable s) {
+                if (mClearInput != null) {
+                    mClearInput.setVisibility(s != null && s.length() > 0 ? View.VISIBLE : View.GONE);
+                }
+            }
+        });
         mClearHistory.setOnClickListener(v -> {
             SearchHistoryStore.clear(this);
             renderHistory();
@@ -99,16 +124,14 @@ public class SearchActivity extends UiActivity {
         if (tab < VIDEO || tab > LIVE) tab = VIDEO;
         mTab = tab;
         for (int i = 0; i < mTabs.length; i++) {
-            // ⚠️ 2026-11-07 审计 M1：Context.getColor 是 API 23，minSdk 21 → 用 ContextCompat。
-            //    原来在 Android 5.x 上进搜索页直接 NoSuchMethodError（README 承诺 5.0+）。
+            boolean selected = i == tab;
+            mTabs[i].setSelected(selected);
             mTabs[i].setTextColor(androidx.core.content.ContextCompat.getColor(this,
-                    i == tab ? R.color.text_primary : R.color.text_secondary));
-            mTabs[i].setAlpha(i == tab ? 1f : 0.68f);
+                    selected ? R.color.accent : R.color.text_secondary));
         }
         mGeneration++;
         mLoading = false;
         mHasMore = false;
-        mKeyword = "";
         mSearchId = "";
         mOffset = 0;
         mVideos.clear();
@@ -117,7 +140,13 @@ public class SearchActivity extends UiActivity {
         mAdapter.clear();
         Loading.show(this, false);
         mInput.setHint(tab == VIDEO ? "搜索视频" : tab == USER ? "搜索用户" : "搜索直播");
-        renderHistory();
+        String currentInput = mInput.getText() == null ? "" : mInput.getText().toString().trim();
+        if (!currentInput.isEmpty()) {
+            search();
+        } else {
+            mKeyword = "";
+            renderHistory();
+        }
     }
 
     private void search() {
@@ -227,7 +256,7 @@ public class SearchActivity extends UiActivity {
                     if (generation != mGeneration || isFinishing() || isDestroyed()) return;
                     mLoading = false;
                     Loading.show(this, false);
-                    hint(DouyinApi.friendlyMessage(e));
+                    hintRetry(DouyinApi.friendlyMessage(e));
                 });
             }
         }, "search-load").start();
@@ -293,7 +322,27 @@ public class SearchActivity extends UiActivity {
             return new String(out.toByteArray(), StandardCharsets.UTF_8);
         }
     }
-    private void hint(String text) { mHint.setText(text); mHint.setVisibility(View.VISIBLE); }
-    private void clearHint() { mHint.setVisibility(View.GONE); }
+    private void hint(String text) {
+        mHint.setText(text);
+        mHint.setOnClickListener(null);
+        mHint.setClickable(false);
+        mHint.setVisibility(View.VISIBLE);
+    }
+
+    private void hintRetry(String text) {
+        mHint.setText(text + " · 点此重试");
+        mHint.setClickable(true);
+        mHint.setOnClickListener(v -> {
+            mHasMore = true;
+            load(mAdapter.getItemCount() == 0);
+        });
+        mHint.setVisibility(View.VISIBLE);
+    }
+
+    private void clearHint() {
+        mHint.setOnClickListener(null);
+        mHint.setClickable(false);
+        mHint.setVisibility(View.GONE);
+    }
     @Override protected void onDestroy() { mGeneration++; super.onDestroy(); }
 }

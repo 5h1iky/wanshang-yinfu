@@ -1,17 +1,19 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  单行页头（参考 BiliClient）：返回箭头是页名的 drawableStart，整行左边即返回热区；
-  右侧放系统时钟。总高约 22dp，替掉原先 40dp 的三段式顶栏——手表只有约 275dp 可用高，
-  每页省下的 18dp 都能换成多一条评论内容。
-  页名由代码 setText（各页不同），所以这里给 tools:ignore 而不是写死。
+  单行页头（参考 BiliClient）：
+  左：返回热区（44dp×42dp）；
+  中：页名 + 轻下拉箭（点标题或下拉箭展开/收起可折叠快捷切换条，不占常驻高度）；
+  右：系统时钟。
 -->
-<RelativeLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:id="@+id/header_root"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="@color/bg_base"
+    android:gravity="center_vertical"
+    android:orientation="horizontal"
     android:paddingTop="@dimen/s1"
     android:paddingBottom="@dimen/s1">
 
@@ -19,38 +21,47 @@
         android:id="@+id/btn_back"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_alignParentStart="true"
-        android:layout_centerVertical="true"
-        android:drawablePadding="@dimen/s2"
+        android:background="?android:attr/selectableItemBackgroundBorderless"
         android:gravity="center_vertical"
-        android:minWidth="@dimen/ctrl_min"
+        android:minWidth="44dp"
         android:minHeight="@dimen/ctrl_min"
+        android:paddingStart="@dimen/s3"
         android:paddingEnd="@dimen/s3"
         app:drawableStartCompat="@drawable/arrow_back" />
 
-    <!-- 页名：单行放不下时自己滚（手表窄屏，"评论 40"加上长昵称很容易顶到边界） -->
+    <!-- 页名：单行放不下时自己滚；点击可展开/收起顶栏快捷切换条 -->
     <com.dywatch.app.ui.MarqueeTextView
         android:id="@+id/tv_page_name"
-        android:layout_width="wrap_content"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_centerVertical="true"
-        android:layout_toEndOf="@id/btn_back"
-        android:layout_toStartOf="@id/tv_clock"
+        android:layout_weight="1"
+        android:gravity="center_vertical"
+        android:minHeight="@dimen/ctrl_min"
         android:shadowColor="@color/on_video_shadow"
         android:textColor="@color/text_primary"
         android:textSize="@dimen/t_lede"
         android:textStyle="bold"
         tools:text="评论" />
 
+    <ImageView
+        android:id="@+id/btn_header_nav"
+        android:layout_width="28dp"
+        android:layout_height="@dimen/ctrl_min"
+        android:background="?android:attr/selectableItemBackgroundBorderless"
+        android:contentDescription="快捷切换"
+        android:paddingHorizontal="6dp"
+        android:scaleType="centerInside"
+        android:src="@drawable/ic_chevron_down"
+        android:visibility="gone" />
+
     <TextClock
         android:id="@+id/tv_clock"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_alignParentEnd="true"
-        android:layout_centerVertical="true"
+        android:layout_marginStart="@dimen/s1"
         android:layout_marginEnd="@dimen/s4"
         android:format12Hour="HH:mm"
         android:format24Hour="HH:mm"
         android:textColor="@color/text_muted"
         android:textSize="@dimen/t_caption" />
-</RelativeLayout>
+</LinearLayout>

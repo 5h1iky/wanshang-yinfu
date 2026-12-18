@@ -94,6 +94,16 @@ public class FeedActivity extends UiActivity implements FeedAdapter.ActionListen
     private boolean mPausedForBackground;
 
     @Override
+    protected boolean enableSwipeBack() {
+        return false;
+    }
+
+    @Override
+    protected boolean enableQuickNav() {
+        return false;
+    }
+
+    @Override
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         // onCreate→onResume 之间可能已经有 post 的 startPlay 执行；先按“可见”处理，
@@ -421,6 +431,7 @@ public class FeedActivity extends UiActivity implements FeedAdapter.ActionListen
                     mFullscreen = full;
                     if (full) {
                         getWindow().getDecorView().getRootView().setPadding(0, 0, 0, 0);
+                        if (getOverlayHost() != null) getOverlayHost().setPadding(0, 0, 0, 0);
                     } else {
                         applyPageInsets();                                  // 按设置重放圆屏内缩
                         if (mFullscreenView != null) mFullscreenView.resetZoom();

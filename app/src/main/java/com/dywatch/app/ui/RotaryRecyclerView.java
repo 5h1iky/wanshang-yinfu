@@ -12,6 +12,7 @@ package com.dywatch.app.ui;
 // ② 只认 ACTION_SCROLL + SOURCE_ROTARY_ENCODER，灵敏度读同一个设置。
 
 import android.content.Context;
+import android.graphics.Canvas;
 import android.os.Build;
 import android.util.AttributeSet;
 import android.view.InputDevice;
@@ -23,6 +24,8 @@ import androidx.core.view.ViewConfigurationCompat;
 import androidx.recyclerview.widget.RecyclerView;
 
 public class RotaryRecyclerView extends RecyclerView {
+
+    private final SlimScrollbarPainter mScrollbar = new SlimScrollbarPainter(this);
 
     public RotaryRecyclerView(Context context) {
         super(context);
@@ -39,6 +42,9 @@ public class RotaryRecyclerView extends RecyclerView {
     @Override
     protected void onAttachedToWindow() {
         super.onAttachedToWindow();
+        post(new Runnable() {
+            @Override public void run() { mScrollbar.awaken(); }
+        });
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
         final float multiple = Settings.rotarySensitivity(getContext());
         if (!Settings.rotaryEnabled(getContext()) || multiple <= 0f) {
@@ -58,5 +64,19 @@ public class RotaryRecyclerView extends RecyclerView {
                 return true;
             }
         });
+    }
+
+    @Override
+    public void onScrolled(int dx, int dy) {
+        super.onScrolled(dx, dy);
+        if (dy != 0) mScrollbar.awaken();
+    }
+
+    @Override
+    protected void dispatchDraw(Canvas canvas) {
+        super.dispatchDraw(canvas);
+        mScrollbar.draw(canvas, getWidth(), getHeight(), 0, 0,
+                computeVerticalScrollRange(), computeVerticalScrollOffset(),
+                computeVerticalScrollExtent());
     }
 }

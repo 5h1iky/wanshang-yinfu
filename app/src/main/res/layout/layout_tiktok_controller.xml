@@ -20,20 +20,35 @@
         android:contentDescription="@null"/>
 
     <!-- 返回键：放进播放面板，随“点一下画面”的面板显隐；正常上下滑时隐藏 -->
-    <Button
+    <ImageView
         android:id="@+id/btn_feed_back"
         android:layout_width="@dimen/ctrl_min"
         android:layout_height="@dimen/ctrl_min"
         android:layout_gravity="top|start"
         android:layout_margin="@dimen/s3"
         android:background="@drawable/bg_pill"
-        app:backgroundTint="@null"
-        android:minWidth="0dp"
-        android:padding="0dp"
-        android:text="←"
-        android:textColor="@color/text_primary"
-        android:textSize="@dimen/t_lede"
+        android:contentDescription="返回"
+        android:padding="@dimen/s3"
+        android:scaleType="centerInside"
+        android:src="@drawable/arrow_back"
         android:visibility="gone" />
+
+    <!-- 双击左右 ±10s 轻量视觉提示（0.65s 自动淡隐） -->
+    <TextView
+        android:id="@+id/tv_seek_feedback"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginTop="52dp"
+        android:background="@drawable/bg_pill"
+        android:elevation="7dp"
+        android:paddingHorizontal="@dimen/s4"
+        android:paddingVertical="@dimen/s2"
+        android:textColor="@color/text_primary"
+        android:textSize="@dimen/t_caption"
+        android:textStyle="bold"
+        android:visibility="gone"
+        tools:text="+10s  00:25" />
 
     <ImageView
         android:id="@+id/play_btn"
@@ -212,43 +227,59 @@
     </FrameLayout>
 
     <!--
-      进度行（2026-10-01 软件内问题 ⑤）：进度条左侧加**全屏入口**，所以它和全屏键一起
-      放进一个横向容器里（原来 SeekBar 是本视图的直接孩子、宽 70%）。
-      ⚠️ 连带必改：TikTokView.onSizeChanged() 原来把 SeekBar 的 LayoutParams 强转成
-      FrameLayout.LayoutParams 再手动设宽 —— 换了父容器这会直接 ClassCastException；
-      现在只改**本行**的参数（行是 FrameLayout 的孩子），SeekBar 宽度交给 layout_weight。
+      进度面板：上方极简时间显示（拖动时实时预览目标秒数），下方「全屏键 + 进度条」。
+      整体由 TikTokView.onSizeChanged 收窄到父宽 76% 居中，避免圆屏边缘裁切。
     -->
     <LinearLayout
         android:id="@+id/ll_progress_row"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_gravity="bottom"
-        android:layout_marginBottom="24dp"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="18dp"
         android:elevation="6dp"
+        android:gravity="center_horizontal"
+        android:orientation="vertical"
         android:visibility="gone">
 
-        <ImageView
-            android:id="@+id/btn_fullscreen"
-            android:layout_width="@dimen/ctrl_min"
-            android:layout_height="@dimen/ctrl_min"
-            android:background="?android:attr/selectableItemBackgroundBorderless"
-            android:contentDescription="全屏"
-            android:padding="@dimen/s3"
-            android:src="@drawable/ic_fullscreen" />
+        <TextView
+            android:id="@+id/tv_progress_time"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginBottom="@dimen/s1"
+            android:shadowColor="@color/on_video_shadow"
+            android:shadowRadius="3"
+            android:textColor="@color/on_video_text"
+            android:textSize="@dimen/t_caption"
+            android:textStyle="bold"
+            tools:text="00:15 / 01:20" />
 
-        <SeekBar
-            android:id="@+id/sb_progress"
-            android:layout_width="0dp"
-            android:layout_height="28dp"
-            android:layout_weight="1"
-            android:background="@null"
-            android:max="1000"
-            android:minHeight="0dp"
-            android:progressDrawable="@drawable/feed_seek_bar"
-            android:splitTrack="false"
-            android:thumb="@null" />
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal">
+
+            <ImageView
+                android:id="@+id/btn_fullscreen"
+                android:layout_width="@dimen/ctrl_min"
+                android:layout_height="@dimen/ctrl_min"
+                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:contentDescription="全屏"
+                android:padding="@dimen/s3"
+                android:src="@drawable/ic_fullscreen" />
+
+            <SeekBar
+                android:id="@+id/sb_progress"
+                android:layout_width="0dp"
+                android:layout_height="28dp"
+                android:layout_weight="1"
+                android:background="@null"
+                android:max="1000"
+                android:minHeight="0dp"
+                android:progressDrawable="@drawable/feed_seek_bar"
+                android:splitTrack="false"
+                android:thumb="@null" />
+        </LinearLayout>
     </LinearLayout>
 
 </FrameLayout>

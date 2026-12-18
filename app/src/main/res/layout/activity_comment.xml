@@ -96,15 +96,20 @@
             android:textColorHint="@color/text_muted"
             android:textSize="@dimen/t_body" />
 
-        <ImageButton
+        <Button
             android:id="@+id/btn_send_comment"
-            android:layout_width="@dimen/input_min_h"
+            android:layout_width="wrap_content"
             android:layout_height="@dimen/input_min_h"
             android:layout_marginStart="@dimen/s2"
             android:background="@drawable/bg_pill"
-            android:contentDescription="发送评论"
-            android:scaleType="centerInside"
-            android:src="@drawable/ic_share" />
+            android:backgroundTint="@null"
+            android:minWidth="@dimen/ctrl_min"
+            android:paddingStart="@dimen/s4"
+            android:paddingEnd="@dimen/s4"
+            android:stateListAnimator="@null"
+            android:text="发送"
+            android:textColor="@color/text_primary"
+            android:textSize="@dimen/t_body" />
     </LinearLayout>
 
     <!-- 关掉「评论自动续拉」时才露出的手动兜底。

@@ -24,11 +24,11 @@ public final class Settings {
 
     /** 界面缩放系数：>1 表示控件更大。默认 1.0（按设备真实密度渲染）。 */
     public static float scale(Context c) {
-        return sp(c).getFloat("ui_scale", 1.0f);
+        return WatchPreviewSpec.clampUiScale(sp(c).getFloat("ui_scale", 1.0f));
     }
 
     public static void setScale(Context c, float v) {
-        sp(c).edit().putFloat("ui_scale", v).apply();
+        sp(c).edit().putFloat("ui_scale", WatchPreviewSpec.clampUiScale(v)).apply();
     }
 
     /**
@@ -254,5 +254,41 @@ public final class Settings {
 
     public static void setFullscreenGesture(Context c, boolean v) {
         sp(c).edit().putBoolean("fullscreen_gesture", v).apply();
+    }
+
+    /**
+     * 二级页任意位置右滑返回（借鉴 LumiClass GestureSubScreenContainer，默认开）。
+     * 避免无物理返回键手表每次都要伸手点左上角返回箭头；不需要的用户可在设置里关闭。
+     */
+    public static boolean swipeBackEnabled(Context c) {
+        return sp(c).getBoolean("swipe_back_enabled", true);
+    }
+
+    public static void setSwipeBackEnabled(Context c, boolean v) {
+        sp(c).edit().putBoolean("swipe_back_enabled", v).apply();
+    }
+
+    /**
+     * 手机端手表预览框预设（默认 0=关闭）。
+     * 仅在宿主屏幕短边 > 640px 的手机/平板上生效，真手表上永不激活。
+     */
+    public static int watchPreviewPreset(Context c) {
+        int raw = sp(c).getInt("watch_preview_preset", WatchPreviewSpec.PRESET_OFF);
+        return WatchPreviewSpec.byId(raw).id;
+    }
+
+    public static void setWatchPreviewPreset(Context c, int preset) {
+        sp(c).edit().putInt("watch_preview_preset", WatchPreviewSpec.byId(preset).id).apply();
+    }
+
+    /** 一键重置全部显示参数（缩放/字号/屏形/边距），供主屏长按 2.5s 防锁死与设置页共用。 */
+    public static void resetDisplayDefaults(Context c) {
+        sp(c).edit()
+                .putFloat("ui_scale", 1.0f)
+                .putFloat("font_scale", 1.0f)
+                .putInt("shape_mode", SHAPE_AUTO)
+                .putInt("padding_h_percent", 0)
+                .putInt("padding_v_percent", 0)
+                .apply();
     }
 }

@@ -1,67 +1,285 @@
 package com.dywatch.app.ui;
 
-// 全站 Activity 基类：只负责两件跟"手表这块屏"绑死的事——
-// ① 按用户设置应用全局缩放；② 需要时保持屏幕常亮（刷视频页不常亮会看着看着黑屏）。
-// 页面自身的业务逻辑不放这里，避免基类变成垃圾场。
+// 全站 Activity 基类：统一掌管手表底座能力——
+// ① 按用户设置与手表预览框应用全局逻辑密度（UiScale）；
+// ② 手机端可选手表预览框（WatchPreviewHelper，真手表永不触发）；
+// ③ 二级页任意位置右滑返回（SwipeBackLayout，按设置可关）；
+// ④ 哔哩终端同款可收起/点开顶栏快捷导航（QuickNavOverlay）；
+// ⑤ 圆屏/异形屏边距内缩（applyPageInsets）、屏幕常亮与单实例轻提示宿主。
 
+import android.content.Context;
 import android.os.Bundle;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.view.ViewGroup;
 import android.view.WindowManager;
+import android.widget.FrameLayout;
+import android.widget.TextView;
+
+import androidx.appcompat.app.AppCompatActivity;
+import androidx.recyclerview.widget.RecyclerView;
 
 import com.dywatch.app.R;
 
-import androidx.appcompat.app.AppCompatActivity;
-
 public class UiActivity extends AppCompatActivity {
 
+    private WatchPreviewSpec.Metrics mPreviewMetrics;
+    private FrameLayout mViewportContainer;
+    private SwipeBackLayout mSwipeBack;
+    private QuickNavOverlay mQuickNav;
+    private float mCreatedScale;
+    private int mCreatedPreviewPreset;
+    private float mCreatedFontScale;
+
     @Override
-    protected void attachBaseContext(android.content.Context newBase) {
+    protected void attachBaseContext(Context newBase) {
         super.attachBaseContext(UiScale.wrap(this, newBase));
     }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
+        mPreviewMetrics = UiScale.computeMetrics(this);
+        mCreatedScale = Settings.scale(this);
+        mCreatedPreviewPreset = Settings.watchPreviewPreset(this);
+        mCreatedFontScale = Settings.fontScale(this);
         super.onCreate(savedInstanceState);
+    }
+
+    @Override
+    public void setContentView(int layoutResID) {
+        View page = LayoutInflater.from(this).inflate(layoutResID, null, false);
+        setContentView(page);
+    }
+
+    @Override
+    public void setContentView(View view) {
+        wrapAndSetContentView(view);
+    }
+
+    @Override
+    public void setContentView(View view, ViewGroup.LayoutParams params) {
+        wrapAndSetContentView(view);
+    }
+
+    private void wrapAndSetContentView(View pageView) {
+        View content = pageView;
+        if (enableSwipeBack()) {
+            mSwipeBack = new SwipeBackLayout(this);
+            mSwipeBack.setSwipeEnabled(Settings.swipeBackEnabled(this));
+            mSwipeBack.setOnSwipeBackListener(new SwipeBackLayout.OnSwipeBackListener() {
+                @Override public void onSwipeBack() {
+                    finish();
+                    overridePendingTransition(0, 0);
+                }
+            });
+            mSwipeBack.addView(pageView, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
+            content = mSwipeBack;
+        } else {
+            mSwipeBack = null;
+        }
+
+        if (isWatchPreviewActive()) {
+            WatchPreviewHelper.WrapResult wrapped = WatchPreviewHelper.wrap(this, content, mPreviewMetrics);
+            mViewportContainer = wrapped.viewport;
+            super.setContentView(wrapped.rootView);
+        } else {
+            FrameLayout root = new FrameLayout(this);
+            root.setLayoutParams(new ViewGroup.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
+            root.addView(content, new FrameLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT,
+                    ViewGroup.LayoutParams.MATCH_PARENT));
+            mViewportContainer = root;
+            super.setContentView(root);
+        }
+
         applyPageInsets();
+        wireHeaderQuickNav();
+    }
+
+    /** 子类覆写：是否允许在当前页启用右滑返回（主屏、全屏播放页关闭）。 */
+    protected boolean enableSwipeBack() {
+        return true;
+    }
+
+    /** 子类覆写：是否允许套用手机端手表预览框。 */
+    protected boolean allowWatchPreview() {
+        return true;
+    }
+
+    /** 子类覆写：是否允许在页头点击标题呼出快捷切换条。 */
+    protected boolean enableQuickNav() {
+        return true;
+    }
+
+    /** 子类覆写：本页是否需要常亮。 */
+    protected boolean keepScreenOnWhileVisible() {
+        return false;
+    }
+
+    /** 子类覆写：点击快捷切换条「回到顶部」或重复点击当前页时如何回顶。 */
+    protected View findScrollTopTarget() {
+        return findFirstScrollable(mViewportContainer);
+    }
+
+    public final boolean isWatchPreviewActive() {
+        return allowWatchPreview() && mPreviewMetrics != null && mPreviewMetrics.active;
+    }
+
+    public final boolean isWatchPreviewRound() {
+        return isWatchPreviewActive() && mPreviewMetrics.preset.round;
+    }
+
+    /** 当前有效视口宽度（开启手表预览时为表盘框像素宽，否则为屏幕宽），供自绘弹窗对齐。 */
+    public final int getViewportWidthPx() {
+        if (isWatchPreviewActive()) return mPreviewMetrics.boxWidthPx;
+        return getResources().getDisplayMetrics().widthPixels;
+    }
+
+    /** 当前有效视口高度（开启手表预览时为表盘框像素高，否则为屏幕高），供自绘弹窗限高。 */
+    public final int getViewportHeightPx() {
+        if (isWatchPreviewActive()) return mPreviewMetrics.boxHeightPx;
+        return getResources().getDisplayMetrics().heightPixels;
+    }
+
+    /** 返回应用内浮层（轻提示 / 快捷导航条）的挂载容器。 */
+    public final ViewGroup getOverlayHost() {
+        return mViewportContainer;
     }
 
     /**
-     * 圆屏/异形屏的内缩统一施加在 DecorView 根上：一处生效，不必每页布局各写一套 padding，
-     * 也不会漏掉新页面。圆屏底部再多留一点——圆形边缘在下巴处切得最深。
-     *
-     * ⚠️ **可重复调用**（软件内问题 ②，2026-10-01）：设置页的调节面板每改一次边距就重放一次
-     * → 用户当场看到页面内缩/展开（实时预览）。弹窗是**独立窗口**，不受这个 padding 影响，
-     * 所以面板自己不会被推走。setPadding 是幂等的，重复调不会累积。
+     * 圆屏/异形屏的内缩：
+     * - 未开手表预览时作用在 DecorView 根上（与旧版完全一致）；
+     * - 开启手表预览时作用在表盘视口容器内部，且圆表预设自动补一份基础安全留白。
      */
     public final void applyPageInsets() {
         int ph = Settings.paddingHPercent(this);
         int pv = Settings.paddingVPercent(this);
-        android.view.View root = getWindow().getDecorView().getRootView();
+        boolean round = Settings.isRound(this) || isWatchPreviewRound();
+
+        if (isWatchPreviewActive() && mViewportContainer != null) {
+            getWindow().getDecorView().getRootView().setPadding(0, 0, 0, 0);
+            int w = mPreviewMetrics.boxWidthPx;
+            int h = mPreviewMetrics.boxHeightPx;
+            int effH = ph == 0 && isWatchPreviewRound() ? 7 : ph;
+            int effV = pv == 0 && isWatchPreviewRound() ? 10 : pv;
+            int side = w * effH / 100;
+            int vert = h * effV / 100;
+            int bottom = round ? vert + h * 3 / 100 : vert;
+            mViewportContainer.setPadding(side, vert, side, bottom);
+            applyRoundHeaderInset(round, w);
+            return;
+        }
+
+        View root = getWindow().getDecorView().getRootView();
         if (ph == 0 && pv == 0) {
             root.setPadding(0, 0, 0, 0);
+            applyRoundHeaderInset(round, getResources().getDisplayMetrics().widthPixels);
             return;
         }
         android.util.DisplayMetrics m = new android.util.DisplayMetrics();
         getWindowManager().getDefaultDisplay().getRealMetrics(m);
         int side = m.widthPixels * ph / 100;
         int vert = m.heightPixels * pv / 100;
-        int bottom = Settings.isRound(this) ? vert + m.heightPixels * 3 / 100 : vert;
+        int bottom = round ? vert + m.heightPixels * 3 / 100 : vert;
         root.setPadding(side, vert, side, bottom);
+        applyRoundHeaderInset(round, m.widthPixels);
     }
 
-    /** 子类覆写：本页是否需要常亮 */
-    protected boolean keepScreenOnWhileVisible() {
-        return false;
+    /** 圆表顶部弦宽较窄：额外给单行页头两侧留出安全内缩，确保返回箭头与时钟完整落在圆内。 */
+    private void applyRoundHeaderInset(boolean round, int viewportW) {
+        View header = findViewById(R.id.header_root);
+        if (header == null) return;
+        int extraH = round ? Math.round(viewportW * 0.08f) : 0;
+        header.setPadding(extraH, header.getPaddingTop(), extraH, header.getPaddingBottom());
     }
 
-    /** 设置单行页头的标题；页面无 include_header 时静默跳过，不强迫每页都带页头 */
+    /** 设置单行页头的标题；页面无 include_header 时静默跳过。 */
     protected void setPageTitle(String title) {
-        android.widget.TextView tv = findViewById(R.id.tv_page_name);
+        TextView tv = findViewById(R.id.tv_page_name);
         if (tv != null) tv.setText(title);
+    }
+
+    /** 接入哔哩终端风格可收起快捷导航：点击页头标题即可展开/收起。 */
+    private void wireHeaderQuickNav() {
+        if (!enableQuickNav() || mViewportContainer == null) return;
+        final View headerRoot = findViewById(R.id.header_root);
+        final View pageName = findViewById(R.id.tv_page_name);
+        final View navTrigger = findViewById(R.id.btn_header_nav);
+        if (headerRoot == null || pageName == null) return;
+
+        mQuickNav = new QuickNavOverlay(this, navTrigger, new Runnable() {
+            @Override public void run() {
+                scrollCurrentPageToTop();
+            }
+        });
+        mViewportContainer.addView(mQuickNav.getView(), new FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT,
+                ViewGroup.LayoutParams.MATCH_PARENT));
+
+        View.OnClickListener toggleListener = new View.OnClickListener() {
+            @Override public void onClick(View v) {
+                if (mQuickNav == null) return;
+                int bottom = headerRoot.getBottom();
+                mQuickNav.toggle(bottom);
+            }
+        };
+        pageName.setClickable(true);
+        pageName.setOnClickListener(toggleListener);
+        if (navTrigger != null) {
+            navTrigger.setVisibility(View.VISIBLE);
+            navTrigger.setOnClickListener(toggleListener);
+        }
+    }
+
+    /** 平滑回到当前页顶部（供快捷导航条与列表页复用）。 */
+    protected void scrollCurrentPageToTop() {
+        View target = findScrollTopTarget();
+        if (target instanceof RecyclerView) {
+            ((RecyclerView) target).smoothScrollToPosition(0);
+        } else if (target instanceof android.widget.ScrollView) {
+            ((android.widget.ScrollView) target).smoothScrollTo(0, 0);
+        }
+    }
+
+    private static View findFirstScrollable(View root) {
+        if (root == null) return null;
+        if (root instanceof RecyclerView || root instanceof android.widget.ScrollView) return root;
+        if (root instanceof ViewGroup) {
+            ViewGroup vg = (ViewGroup) root;
+            for (int i = 0; i < vg.getChildCount(); i++) {
+                View found = findFirstScrollable(vg.getChildAt(i));
+                if (found != null) return found;
+            }
+        }
+        return null;
+    }
+
+    @Override
+    public void onBackPressed() {
+        if (mQuickNav != null && mQuickNav.isShowing()) {
+            mQuickNav.hide();
+            return;
+        }
+        super.onBackPressed();
     }
 
     @Override
     protected void onResume() {
         super.onResume();
+        if (Math.abs(Settings.scale(this) - mCreatedScale) >= 0.005f
+                || Settings.watchPreviewPreset(this) != mCreatedPreviewPreset
+                || Math.abs(Settings.fontScale(this) - mCreatedFontScale) >= 0.005f) {
+            recreate();
+            return;
+        }
+        if (mSwipeBack != null) {
+            mSwipeBack.setSwipeEnabled(Settings.swipeBackEnabled(this));
+        }
+        applyPageInsets();
         if (keepScreenOnWhileVisible() && Settings.keepScreenOn(this)) {
             getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         } else {

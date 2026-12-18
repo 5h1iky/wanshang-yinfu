@@ -11,12 +11,14 @@ import android.view.animation.Animation;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
 import android.widget.SeekBar;
-import android.widget.Toast;
+import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.content.ContextCompat;
 
 import com.dywatch.app.R;
+import com.dywatch.app.ui.UiToast;
 import xyz.doikki.videoplayer.controller.ControlWrapper;
 import xyz.doikki.videoplayer.controller.IControlComponent;
 import xyz.doikki.videoplayer.player.VideoView;
@@ -52,9 +54,27 @@ public class TikTokView extends FrameLayout implements IControlComponent {
     private SeekBar mSeekBar;
     /** 播放面板里的返回键（随面板显隐，不常驻画面） */
     private View mBackBtn;
-    /** 进度行（2026-10-01：进度条 + 左侧全屏键，见 layout_tiktok_controller.xml 注释） */
+    /** 进度行（时间显示 + 全屏键 + 进度条） */
     private View mProgressRow;
     private ImageView mFullscreenBtn;
+    private TextView mProgressTime;
+    private TextView mSeekFeedback;
+    private View mTitleView;
+    private boolean mPanelVisible;
+    private final Runnable mHideSeekFeedback = new Runnable() {
+        @Override public void run() {
+            if (mSeekFeedback == null) return;
+            mSeekFeedback.animate()
+                    .alpha(0f)
+                    .setDuration(180)
+                    .withEndAction(new Runnable() {
+                        @Override public void run() {
+                            mSeekFeedback.setVisibility(GONE);
+                        }
+                    })
+                    .start();
+        }
+    };
     /** 全屏入口回调（页面接：进/退全屏都走它） */
     public interface OnFullscreenClick {
         void onFullscreenClick();
@@ -94,6 +114,9 @@ public class TikTokView extends FrameLayout implements IControlComponent {
         mProgressRow = findViewById(R.id.ll_progress_row);
         mFullscreenBtn = findViewById(R.id.btn_fullscreen);
         mBackBtn = findViewById(R.id.btn_feed_back);
+        mProgressTime = findViewById(R.id.tv_progress_time);
+        mSeekFeedback = findViewById(R.id.tv_seek_feedback);
+        mTitleView = findViewById(R.id.tv_title);
         mScaledTouchSlop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
 
         if (mBackBtn != null) {
@@ -144,8 +167,9 @@ public class TikTokView extends FrameLayout implements IControlComponent {
                     if (!fromUser || mControlWrapper == null) return;
                     long duration = mControlWrapper.getDuration();
                     if (duration <= 0) return;
-                    // 只记目标，不发网络请求；UI 位置就是 SeekBar 自己的视觉
+                    // 只记目标，不发网络请求；UI 位置就是 SeekBar 自己的视觉 + 实时预览目标秒数
                     mPendingSeek = (long) (progress / (float) seekBar.getMax() * duration);
+                    updateTimeText(mPendingSeek, duration, true);
                     if (mLastDragLogSec != mPendingSeek / 1000) {
                         mLastDragLogSec = mPendingSeek / 1000;
                         com.dywatch.app.util.AppLog.i("seek", "拖动至 "
@@ -168,6 +192,7 @@ public class TikTokView extends FrameLayout implements IControlComponent {
                         if (duration > 0) {
                             mControlWrapper.seekTo(mPendingSeek);
                             mSeekSettleUntil = System.currentTimeMillis() + 600;
+                            updateTimeText(mPendingSeek, duration, false);
                             com.dywatch.app.util.AppLog.i("seek", "松手生效 → "
                                     + (mPendingSeek / 1000) + "s/" + (duration / 1000) + "s");
                         }
@@ -200,6 +225,8 @@ public class TikTokView extends FrameLayout implements IControlComponent {
                         if (target < 0) target = 0;
                         if (target > duration) target = duration;
                         mControlWrapper.seekTo(target);
+                        showSeekFeedback(forward ? "+10s »  " + formatTime(target)
+                                : "« -10s  " + formatTime(target));
                         com.dywatch.app.util.AppLog.i("seek",
                                 (forward ? "双击+10s" : "双击-10s") + " → "
                                         + (target / 1000) + "s/" + (duration / 1000) + "s");
@@ -223,7 +250,7 @@ public class TikTokView extends FrameLayout implements IControlComponent {
         //    现在只改"行"自己的参数（行是 FrameLayout 的孩子），SeekBar 宽度交给 weight。
         if (mProgressRow != null && w > 0) {
             FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) mProgressRow.getLayoutParams();
-            int target = (int) (w * 0.7f);
+            int target = (int) (w * 0.76f);
             if (lp.width != target) {
                 lp.width = target;
                 lp.gravity = android.view.Gravity.BOTTOM | android.view.Gravity.CENTER_HORIZONTAL;
@@ -311,13 +338,27 @@ public class TikTokView extends FrameLayout implements IControlComponent {
 
     @Override
     public void onVisibilityChanged(boolean isVisible, Animation anim) {
+        mPanelVisible = isVisible;
         // controller.show()/hide() 分发到这里：同步面板子视图显隐 + 图标态
-        // ⚠️ 显隐的单位是**进度行**（进度条 + 全屏键一起）——只藏 SeekBar 会让全屏键孤零零留着
+        // ⚠️ 显隐的单位是**进度面板**（时间 + 进度条 + 全屏键一起）
         if (mPlayToggle != null) mPlayToggle.setVisibility(isVisible ? VISIBLE : GONE);
         if (mProgressRow != null) mProgressRow.setVisibility(isVisible ? VISIBLE : GONE);
         // 返回键也属于“点一下才出现”的播放面板；正常滑动/播放时随面板一起隐藏。
         if (mBackBtn != null) mBackBtn.setVisibility(isVisible ? VISIBLE : GONE);
-        if (isVisible) refreshPlayIcon();
+        // 面板呼出时标题淡隐避让底部进度条，收起后恢复
+        if (mTitleView != null) {
+            mTitleView.animate().alpha(isVisible ? 0f : 1f).setDuration(140).start();
+        }
+        // 避免暂停态中央旧 play_btn 与面板中央 fl_play_toggle 双重叠加
+        if (mPlayBtn != null && isVisible) {
+            mPlayBtn.setVisibility(GONE);
+        }
+        if (isVisible) {
+            refreshPlayIcon();
+            if (mControlWrapper != null && mControlWrapper.getDuration() > 0) {
+                updateTimeText(mControlWrapper.getCurrentPosition(), mControlWrapper.getDuration(), false);
+            }
+        }
     }
 
     @Override
@@ -335,14 +376,14 @@ public class TikTokView extends FrameLayout implements IControlComponent {
             case VideoView.STATE_PAUSED:
                 L.e("STATE_PAUSED " + hashCode());
                 thumb.setVisibility(GONE);
-                mPlayBtn.setVisibility(VISIBLE);
+                mPlayBtn.setVisibility(mPanelVisible ? GONE : VISIBLE);
                 break;
             case VideoView.STATE_PREPARED:
                 L.e("STATE_PREPARED " + hashCode());
                 break;
             case VideoView.STATE_ERROR:
                 L.e("STATE_ERROR " + hashCode());
-                Toast.makeText(getContext(), R.string.dkplayer_error_message, Toast.LENGTH_SHORT).show();
+                UiToast.show(getContext(), getContext().getString(R.string.dkplayer_error_message));
                 break;
         }
         refreshPlayIcon();
@@ -362,6 +403,36 @@ public class TikTokView extends FrameLayout implements IControlComponent {
         mSeekBar.setProgress((int) (position * 1000L / duration));
         mSeekBar.setSecondaryProgress(mControlWrapper != null
                 ? mControlWrapper.getBufferedPercentage() * 10 : 0);
+        updateTimeText(position, duration, false);
+    }
+
+    private void updateTimeText(long posMs, long durMs, boolean dragging) {
+        if (mProgressTime == null || durMs <= 0) return;
+        mProgressTime.setText(formatTime(posMs) + " / " + formatTime(durMs));
+        mProgressTime.setTextColor(ContextCompat.getColor(getContext(),
+                dragging ? R.color.accent : R.color.on_video_text));
+    }
+
+    private void showSeekFeedback(String label) {
+        if (mSeekFeedback == null) return;
+        mSeekFeedback.removeCallbacks(mHideSeekFeedback);
+        mSeekFeedback.animate().cancel();
+        mSeekFeedback.setText(label);
+        mSeekFeedback.setAlpha(1f);
+        mSeekFeedback.setVisibility(VISIBLE);
+        mSeekFeedback.postDelayed(mHideSeekFeedback, 650L);
+    }
+
+    /** 毫秒格式化为 mm:ss（超过 1 小时显示 h:mm:ss）。 */
+    public static String formatTime(long ms) {
+        long totalSec = Math.max(0L, ms / 1000L);
+        long sec = totalSec % 60L;
+        long min = (totalSec / 60L) % 60L;
+        long hr = totalSec / 3600L;
+        if (hr > 0) {
+            return String.format(java.util.Locale.US, "%d:%02d:%02d", hr, min, sec);
+        }
+        return String.format(java.util.Locale.US, "%02d:%02d", min, sec);
     }
 
     @Override

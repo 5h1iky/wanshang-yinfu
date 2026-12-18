@@ -32,6 +32,7 @@ public class CommentActivity extends UiActivity implements ChatEngine.Listener {
     private TextView mHint;
     private TextView mFooter;
     private EditText mInput;
+    private View mSendBtn;
     private android.widget.Button mMoreBtn;
     private ChatEngine mEngine;
     private String mAwemeId;
@@ -105,11 +106,18 @@ public class CommentActivity extends UiActivity implements ChatEngine.Listener {
         // 信息流页点一次赞就能把本页的回调顶掉 → 本页永远收不到"发送结果"，
         // 20 秒后提示"发送无回应，可重试"，用户一重发就是**两条一模一样的评论**（评论不可撤回）。
 
-        findViewById(R.id.btn_send_comment).setOnClickListener(new View.OnClickListener() {
+        mSendBtn = findViewById(R.id.btn_send_comment);
+        mSendBtn.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 send();
             }
+        });
+        updateSendButtonState();
+        mInput.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(android.text.Editable s) { updateSendButtonState(); }
         });
 
         // 文案与聊天页**共用一套**（软件内问题 ③b：原来两页各写死一份）
@@ -124,8 +132,7 @@ public class CommentActivity extends UiActivity implements ChatEngine.Listener {
                         mInput.requestFocus();
                         // 用 Toast 而不是状态行：render() 每来一批就会把提示行收掉，
                         // 写在那儿会被下一次自动加载冲掉（真机实测到就是这个现象）。
-                        android.widget.Toast.makeText(CommentActivity.this,
-                                "已填入，按发送发布", android.widget.Toast.LENGTH_SHORT).show();
+                        com.dywatch.app.ui.UiToast.show(CommentActivity.this, "已填入，按发送发布");
                     }
                 });
 
@@ -153,6 +160,15 @@ public class CommentActivity extends UiActivity implements ChatEngine.Listener {
         AppLog.i("chat", "评论页打开 aweme=" + mAwemeId);
     }
 
+    private void updateSendButtonState() {
+        if (mSendBtn == null) return;
+        String text = mInput == null || mInput.getText() == null
+                ? "" : mInput.getText().toString().trim();
+        boolean canSend = !mSending && !text.isEmpty();
+        mSendBtn.setEnabled(canSend);
+        mSendBtn.setAlpha(canSend ? 1f : 0.38f);
+    }
+
     private void send() {
         String text = mInput.getText() == null ? "" : mInput.getText().toString().trim();
         if (TextUtils.isEmpty(text)) return;
@@ -163,6 +179,7 @@ public class CommentActivity extends UiActivity implements ChatEngine.Listener {
             return;
         }
         mSending = true;
+        updateSendButtonState();
         // ⚠️ 2026-11-07 审计 M6：**先记下草稿再清空**，失败/超时要能回填。
         //    原来一进来就 setText("")，断网或桥无响应时长评论直接永久丢失。
         mDraft = text;
@@ -175,6 +192,7 @@ public class CommentActivity extends UiActivity implements ChatEngine.Listener {
             public void onActionResult(String action, boolean ok, String detail) {
                 mSendReqId = null;
                 mSending = false;
+                updateSendButtonState();
                 if (isFinishing() || isDestroyed()) return;
                 mHint.setVisibility(View.VISIBLE);
                 mHint.setText(ok ? "已发送，刷新中…" : ("发送失败: " + detail));
@@ -204,6 +222,7 @@ public class CommentActivity extends UiActivity implements ChatEngine.Listener {
             public void run() {
                 if (mSending && !isFinishing() && !isDestroyed()) {
                     mSending = false;   // 桥没回音也不能把发送按钮永久锁死
+                    updateSendButtonState();
                     mHint.setText("发送无回应，可重试");
                     if (mEngine != null && mSendReqId != null) mEngine.cancelAction(mSendReqId);
                     mSendReqId = null;

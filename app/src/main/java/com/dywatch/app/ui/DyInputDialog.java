@@ -111,7 +111,9 @@ public final class DyInputDialog {
         dlg.show();
         Window win = dlg.getWindow();
         if (win != null) {
-            int screenW = act.getResources().getDisplayMetrics().widthPixels;
+            int screenW = act instanceof UiActivity
+                    ? ((UiActivity) act).getViewportWidthPx()
+                    : act.getResources().getDisplayMetrics().widthPixels;
             win.setLayout((int) (screenW * 0.92f), ViewGroup.LayoutParams.WRAP_CONTENT);
         }
         et.requestFocus();

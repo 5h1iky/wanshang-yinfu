@@ -2,10 +2,15 @@ package com.dywatch.app;
 
 import android.content.Intent;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.MotionEvent;
 import android.view.View;
 import android.widget.TextView;
 
+import com.dywatch.app.ui.Settings;
 import com.dywatch.app.ui.UiActivity;
+import com.dywatch.app.ui.UiToast;
 
 import com.dywatch.app.login.LoginActivity;
 import com.dywatch.app.login.LoginManager;
@@ -20,6 +25,26 @@ public class MainActivity extends UiActivity {
      * 说明：声明是红线且不可取消，公告是可延后的信息 → 只能 声明 → 公告 串行。
      */
     private boolean announceGateOpen;
+    /** 发现新版本后暂存版本号，点击状态栏直达更新页。 */
+    private String mPendingUpdateVersion;
+    private final Handler mHoldHandler = new Handler(Looper.getMainLooper());
+    private final Runnable mResetDisplayTask = new Runnable() {
+        @Override public void run() {
+            Settings.resetDisplayDefaults(MainActivity.this);
+            UiToast.show(MainActivity.this, "已恢复 100% 默认显示参数");
+            recreate();
+        }
+    };
+
+    @Override
+    protected boolean enableSwipeBack() {
+        return false;
+    }
+
+    @Override
+    protected boolean enableQuickNav() {
+        return false;
+    }
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -43,6 +68,38 @@ public class MainActivity extends UiActivity {
 
         final TextView status = findViewById(R.id.tv_status);
         refreshStatus(status);
+        if (status != null) {
+            status.setOnClickListener(new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (mPendingUpdateVersion != null) {
+                        startActivity(new Intent(MainActivity.this,
+                                com.dywatch.app.ui.UpdateActivity.class));
+                    } else if (!LoginManager.hasSession(MainActivity.this)
+                            || !LoginManager.isVerified(MainActivity.this)) {
+                        startActivity(new Intent(MainActivity.this, LoginActivity.class));
+                    }
+                }
+            });
+        }
+        // 防缩放锁死救生入口（借鉴 LumiClass）：长按主屏标题 2.5 秒一键恢复默认缩放/边距
+        View titleView = findViewById(R.id.tv_title);
+        if (titleView != null) {
+            titleView.setOnTouchListener(new View.OnTouchListener() {
+                @Override public boolean onTouch(View v, MotionEvent event) {
+                    int action = event.getActionMasked();
+                    if (action == MotionEvent.ACTION_DOWN) {
+                        mHoldHandler.removeCallbacks(mResetDisplayTask);
+                        mHoldHandler.postDelayed(mResetDisplayTask, 2500L);
+                    } else if (action == MotionEvent.ACTION_UP) {
+                        mHoldHandler.removeCallbacks(mResetDisplayTask);
+                        v.performClick();
+                    } else if (action == MotionEvent.ACTION_CANCEL) {
+                        mHoldHandler.removeCallbacks(mResetDisplayTask);
+                    }
+                    return true;
+                }
+            });
+        }
         // 版本行读真实包版本号，杜绝手写值随发版漂移（v0.1.0 曾一直挂在 0.2.0 的包上）
         TextView about = findViewById(R.id.tv_about);
         if (about != null) {
@@ -131,10 +188,8 @@ public class MainActivity extends UiActivity {
                     @Override
                     public void run() {
                         if (info != null) {
-                            android.widget.TextView status = findViewById(R.id.tv_status);
-                            if (status != null) {
-                                status.setText("发现新版本 " + info.version + "（设置→诊断日志 查看）");
-                            }
+                            mPendingUpdateVersion = info.version;
+                            refreshStatus(findViewById(R.id.tv_status));
                             com.dywatch.app.util.AppLog.i("update", "发现新版本 " + info.version);
                         }
                     }
@@ -179,26 +234,35 @@ public class MainActivity extends UiActivity {
 
     @Override
     protected void onPause() {
+        mHoldHandler.removeCallbacks(mResetDisplayTask);
         super.onPause();
         com.dywatch.app.chat.ChatEngine.detachFrom(this);
     }
 
     private void refreshStatus(TextView status) {
         if (status == null) return;
-        // 登录入口要反映状态：原先无论登录与否都写"登录"，点了才知道已经登过，
-        // 主屏那行小字承担了本该由入口自己说明的信息。
         TextView login = findViewById(R.id.lbl_login);
         TextView loginState = findViewById(R.id.lbl_login_state);
         String state;
         if (LoginManager.hasSession(this) && LoginManager.isVerified(this)) {
-            status.setText("已登录（会话存本机）");
             state = "已登录";
         } else if (LoginManager.hasSession(this)) {
-            status.setText("有会话但未验证/可能失效——建议重新扫码登录");
             state = "需重登";
         } else {
-            status.setText("未登录——点上方“登录”扫码");
             state = "未登录";
+        }
+        if (mPendingUpdateVersion != null) {
+            status.setText("发现新版本 " + mPendingUpdateVersion + " · 点此查看更新");
+            status.setTextColor(androidx.core.content.ContextCompat.getColor(this, R.color.accent));
+        } else if (LoginManager.hasSession(this) && LoginManager.isVerified(this)) {
+            status.setText("已登录 · 会话仅存本机");
+            status.setTextColor(androidx.core.content.ContextCompat.getColor(this, R.color.text_muted));
+        } else if (LoginManager.hasSession(this)) {
+            status.setText("会话待验证 · 点此重新扫码");
+            status.setTextColor(androidx.core.content.ContextCompat.getColor(this, R.color.accent));
+        } else {
+            status.setText("未登录 · 点下方“登录”扫码");
+            status.setTextColor(androidx.core.content.ContextCompat.getColor(this, R.color.text_muted));
         }
         if (login != null) login.setText("登录");
         if (loginState != null) loginState.setText(state);

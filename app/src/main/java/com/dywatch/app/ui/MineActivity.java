@@ -90,7 +90,18 @@ public class MineActivity extends UiActivity {
     }
 
     private void switchTab(int tab) {
-        if (mTab == tab && !mVideos.isEmpty()) return;
+        if (mTab == tab && !mVideos.isEmpty()) {
+            mList.smoothScrollToPosition(0);
+            if (tab == TAB_LIKE && !mLoading) {
+                UiToast.show(this, "正在刷新喜欢…");
+                mVideos.clear();
+                mAdapter.clear();
+                loadLikes();
+            } else if (tab == TAB_HISTORY) {
+                loadHistory();
+            }
+            return;
+        }
         mTab = tab;
         mTabLike.setSelected(mTab == TAB_LIKE);
         mTabHistory.setSelected(mTab == TAB_HISTORY);
@@ -113,7 +124,12 @@ public class MineActivity extends UiActivity {
 
     private void loadLikes() {
         if (!LoginManager.hasSession(this)) {
-            hint("未登录，看不到喜欢列表（主屏→登录→扫码）");
+            hintAction("未登录，看不到喜欢列表 · 点此扫码登录", new View.OnClickListener() {
+                @Override public void onClick(View v) {
+                    startActivity(new android.content.Intent(MineActivity.this,
+                            com.dywatch.app.login.LoginActivity.class));
+                }
+            });
             return;
         }
         if (mLoading) return;
@@ -154,11 +170,10 @@ public class MineActivity extends UiActivity {
                             mLoading = false;
                             if (mTab != tab) return; // 别把喜欢页的风控提示带到已切换的“看过”页
                             Loading.show(MineActivity.this, false);
-                            // ⚠️ 2026-10-25：原来直接拼 e.getMessage()，Gson 的
-                            //    "MalformedJsonException: Use JsonReader.setLenient..." 就甩到表盘上了。
-                            //    风控拦截是上游收紧（403 + ArgusSecurityPlugin），我们改不了，
-                            //    但至少要说人话：接口暂时不可用 + 稍后再试。
-                            hint(com.dywatch.app.net.DouyinApi.friendlyMessage(e));
+                            hintAction(com.dywatch.app.net.DouyinApi.friendlyMessage(e) + " · 点此重试",
+                                    new View.OnClickListener() {
+                                        @Override public void onClick(View v) { loadLikes(); }
+                                    });
                         }
                     });
                 }
@@ -297,10 +312,24 @@ public class MineActivity extends UiActivity {
     private void hint(String text) {
         if (mHint == null) return;
         mHint.setText(text);
+        mHint.setOnClickListener(null);
+        mHint.setClickable(false);
+        mHint.setVisibility(View.VISIBLE);
+    }
+
+    private void hintAction(String text, View.OnClickListener onClick) {
+        if (mHint == null) return;
+        mHint.setText(text);
+        mHint.setClickable(onClick != null);
+        mHint.setOnClickListener(onClick);
         mHint.setVisibility(View.VISIBLE);
     }
 
     private void clearHint() {
-        if (mHint != null) mHint.setVisibility(View.GONE);
+        if (mHint != null) {
+            mHint.setOnClickListener(null);
+            mHint.setClickable(false);
+            mHint.setVisibility(View.GONE);
+        }
     }
 }

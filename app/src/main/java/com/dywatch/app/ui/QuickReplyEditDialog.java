@@ -104,7 +104,9 @@ public final class QuickReplyEditDialog {
         dlg.show();
         Window win = dlg.getWindow();
         if (win != null) {
-            int screenW = act.getResources().getDisplayMetrics().widthPixels;
+            int screenW = act instanceof UiActivity
+                    ? ((UiActivity) act).getViewportWidthPx()
+                    : act.getResources().getDisplayMetrics().widthPixels;
             int width = (int) (screenW * 0.92f);
 
             // 2026-11-07 审计 P2-4：不能再用 WRAP_CONTENT 当高度。
@@ -114,7 +116,12 @@ public final class QuickReplyEditDialog {
             win.getDecorView().getWindowVisibleDisplayFrame(usable);
             int available = usable.height();
             if (available <= 0) {
-                available = act.getResources().getDisplayMetrics().heightPixels;
+                available = act instanceof UiActivity
+                        ? ((UiActivity) act).getViewportHeightPx()
+                        : act.getResources().getDisplayMetrics().heightPixels;
+            }
+            if (act instanceof UiActivity && ((UiActivity) act).isWatchPreviewActive()) {
+                available = Math.min(available, ((UiActivity) act).getViewportHeightPx());
             }
             int maxHeight = Math.max(1, (int) (available * 0.90f));
 

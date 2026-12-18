@@ -105,6 +105,12 @@ public class ChatActivity extends UiActivity implements ChatEngine.Listener {
                 sendCurrent();
             }
         });
+        updateSendButtonState();
+        mInput.addTextChangedListener(new android.text.TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
+            @Override public void afterTextChanged(android.text.Editable s) { updateSendButtonState(); }
+        });
 
         // 手表硬件适配 §10：可见返回键（不依赖系统手势/按键）
         findViewById(R.id.btn_back).setOnClickListener(new View.OnClickListener() {
@@ -241,7 +247,16 @@ public class ChatActivity extends UiActivity implements ChatEngine.Listener {
     }
 
     private void setSendingUi(boolean sending) {
-        if (mSendButton != null) mSendButton.setEnabled(!sending);
+        updateSendButtonState();
+    }
+
+    private void updateSendButtonState() {
+        if (mSendButton == null) return;
+        String text = mInput == null || mInput.getText() == null
+                ? "" : mInput.getText().toString().trim();
+        boolean canSend = !mSendGuard.isSending() && !text.isEmpty();
+        mSendButton.setEnabled(canSend);
+        mSendButton.setAlpha(canSend ? 1f : 0.38f);
     }
 
     /**

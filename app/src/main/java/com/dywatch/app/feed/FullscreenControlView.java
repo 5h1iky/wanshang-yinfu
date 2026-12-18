@@ -18,14 +18,17 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.animation.Animation;
 import android.widget.FrameLayout;
+import android.widget.ImageView;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.content.ContextCompat;
 
 import com.dywatch.app.R;
 import com.dywatch.app.ui.Settings;
+import com.dywatch.app.ui.UiToast;
 
 import xyz.doikki.videoplayer.controller.ControlWrapper;
 import xyz.doikki.videoplayer.controller.IControlComponent;
@@ -48,6 +51,23 @@ public class FullscreenControlView extends FrameLayout implements IControlCompon
     private TextView mExit;
     private TextView mRotate;
     private TextView mReset;
+    private ImageView mPlayToggle;
+    private TextView mTimeText;
+    private TextView mSeekFeedback;
+    private final Runnable mHideSeekFeedback = new Runnable() {
+        @Override public void run() {
+            if (mSeekFeedback == null) return;
+            mSeekFeedback.animate()
+                    .alpha(0f)
+                    .setDuration(180)
+                    .withEndAction(new Runnable() {
+                        @Override public void run() {
+                            mSeekFeedback.setVisibility(GONE);
+                        }
+                    })
+                    .start();
+        }
+    };
 
     /** 拖动进度条期间不吃进度回调（否则手指还在拖、UI 被回放位置拽回去） */
     private boolean mFromUser;
@@ -67,6 +87,19 @@ public class FullscreenControlView extends FrameLayout implements IControlCompon
         mExit = content.findViewById(R.id.fs_exit);
         mRotate = content.findViewById(R.id.fs_rotate);
         mReset = content.findViewById(R.id.fs_reset);
+        mPlayToggle = content.findViewById(R.id.fs_play_toggle);
+        mTimeText = content.findViewById(R.id.tv_fs_time);
+        mSeekFeedback = content.findViewById(R.id.tv_fs_seek_feedback);
+
+        if (mPlayToggle != null) {
+            mPlayToggle.setOnClickListener(new OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (mControlWrapper == null) return;
+                    mControlWrapper.togglePlay();
+                    refreshPlayIcon();
+                }
+            });
+        }
 
         mExit.setOnClickListener(new OnClickListener() {
             @Override public void onClick(View v) {
@@ -85,9 +118,7 @@ public class FullscreenControlView extends FrameLayout implements IControlCompon
                 boolean zoomed = isZoomed();
                 resetZoom();
                 com.dywatch.app.util.AppLog.i("feed", "点复位（当时" + (zoomed ? "已放大" : "未放大") + "）");
-                android.widget.Toast.makeText(getContext(),
-                        zoomed ? "画面已复位" : "当前没有放大",
-                        android.widget.Toast.LENGTH_SHORT).show();
+                UiToast.show(getContext(), zoomed ? "画面已复位" : "当前没有放大");
             }
         });
         // 进度条：与信息流同一口径——拖动只记目标，松手才 seek 一次
@@ -99,6 +130,7 @@ public class FullscreenControlView extends FrameLayout implements IControlCompon
                 long duration = mControlWrapper.getDuration();
                 if (duration <= 0) return;
                 mPendingSeek = (long) (progress / (float) seekBar.getMax() * duration);
+                updateTimeText(mPendingSeek, duration, true);
                 if (mLastDragLogSec != mPendingSeek / 1000) {
                     mLastDragLogSec = mPendingSeek / 1000;
                     com.dywatch.app.util.AppLog.i("seek", "全屏拖动至 "
@@ -120,6 +152,7 @@ public class FullscreenControlView extends FrameLayout implements IControlCompon
                     if (duration > 0) {
                         mControlWrapper.seekTo(mPendingSeek);
                         mSeekSettleUntil = System.currentTimeMillis() + 600;
+                        updateTimeText(mPendingSeek, duration, false);
                         com.dywatch.app.util.AppLog.i("seek", "全屏松手生效 → "
                                 + (mPendingSeek / 1000) + "s/" + (duration / 1000) + "s");
                     }
@@ -150,6 +183,8 @@ public class FullscreenControlView extends FrameLayout implements IControlCompon
                 if (target < 0) target = 0;
                 if (target > duration) target = duration;
                 mControlWrapper.seekTo(target);
+                showSeekFeedback(forward ? "+10s »  " + TikTokView.formatTime(target)
+                        : "« -10s  " + TikTokView.formatTime(target));
                 com.dywatch.app.util.AppLog.i("seek", "全屏双击" + (forward ? "+10s" : "-10s")
                         + " → " + (target / 1000) + "s/" + (duration / 1000) + "s");
             }
@@ -222,7 +257,7 @@ public class FullscreenControlView extends FrameLayout implements IControlCompon
 
     @Override
     public void onPlayStateChanged(int playState) {
-        // 缓冲/暂停时进度条不必特殊处理：位置由 setProgress 驱动
+        refreshPlayIcon();
     }
 
     @Override
@@ -231,6 +266,12 @@ public class FullscreenControlView extends FrameLayout implements IControlCompon
         boolean full = playerState == VideoView.PLAYER_FULL_SCREEN;
         setVisibility(full ? VISIBLE : GONE);
         if (full && mBar != null) mBar.setVisibility(VISIBLE);
+        if (full) {
+            refreshPlayIcon();
+            if (mControlWrapper != null && mControlWrapper.getDuration() > 0) {
+                updateTimeText(mControlWrapper.getCurrentPosition(), mControlWrapper.getDuration(), false);
+            }
+        }
         if (!full) resetZoom();
         com.dywatch.app.util.AppLog.i("feed", "全屏控制层：" + (full ? "显示" : "隐藏"));
     }
@@ -242,6 +283,30 @@ public class FullscreenControlView extends FrameLayout implements IControlCompon
         if (System.currentTimeMillis() < mSeekSettleUntil) return;
         mSeek.setMax(1000);
         mSeek.setProgress((int) (position * 1000L / duration));
+        updateTimeText(position, duration, false);
+    }
+
+    private void refreshPlayIcon() {
+        if (mPlayToggle != null && mControlWrapper != null) {
+            mPlayToggle.setSelected(mControlWrapper.isPlaying());
+        }
+    }
+
+    private void updateTimeText(long posMs, long durMs, boolean dragging) {
+        if (mTimeText == null || durMs <= 0) return;
+        mTimeText.setText(TikTokView.formatTime(posMs) + " / " + TikTokView.formatTime(durMs));
+        mTimeText.setTextColor(ContextCompat.getColor(getContext(),
+                dragging ? R.color.accent : R.color.text_secondary));
+    }
+
+    private void showSeekFeedback(String label) {
+        if (mSeekFeedback == null) return;
+        mSeekFeedback.removeCallbacks(mHideSeekFeedback);
+        mSeekFeedback.animate().cancel();
+        mSeekFeedback.setText(label);
+        mSeekFeedback.setAlpha(1f);
+        mSeekFeedback.setVisibility(VISIBLE);
+        mSeekFeedback.postDelayed(mHideSeekFeedback, 650L);
     }
 
     @Override

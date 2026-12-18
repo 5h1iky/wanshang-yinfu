@@ -107,10 +107,14 @@ public final class DyDialog {
 
         dlg.show();
 
-        // 宽度：屏宽 92%，水平居中（手表圆屏留边）
+        // 宽度：视口宽 92%，水平居中（手表圆屏与手机手表预览框均精准贴合）
         if (w != null) {
-            int screenW = act.getResources().getDisplayMetrics().widthPixels;
-            int screenH = act.getResources().getDisplayMetrics().heightPixels;
+            int screenW = act instanceof UiActivity
+                    ? ((UiActivity) act).getViewportWidthPx()
+                    : act.getResources().getDisplayMetrics().widthPixels;
+            int screenH = act instanceof UiActivity
+                    ? ((UiActivity) act).getViewportHeightPx()
+                    : act.getResources().getDisplayMetrics().heightPixels;
             int dialogW = (int) (screenW * 0.92f);
             w.setLayout(dialogW, ViewGroup.LayoutParams.WRAP_CONTENT);
 
