@@ -10,10 +10,10 @@
     "enabled": "false 时整条忽略（留空模板用）"
   },
   "enabled": true,
-  "id": "2026-11-07-03",
+  "id": "2026-12-19-01",
   "level": "info",
-  "title": "0.9.3 已发布",
-  "text": "换上新的渐变音符图标：白色圆角底、四周透明，圆形版也留足了边距；同时包含 0.9.2 的长视频卡顿、退出后仍有声音、私信重名、翻页串页等修复。覆盖安装保留登录。",
-  "link": "https://github.com/5h1iky/wanshang-yinfu/releases/tag/v0.9.3",
+  "title": "0.9.4 已发布",
+  "text": "优化全站手表操作体验：新增二级页右滑返回、可收起顶栏快捷切换条、播放时间预览与双击±10s提示、全屏暂停键、推荐刷新与错误重试、单排「我的」、步进缩放（长按主屏标题2.5秒复位）及手机端手表预览框；修复 Android 5.x 启动与签名闪退。覆盖安装保留登录。",
+  "link": "https://github.com/5h1iky/wanshang-yinfu/releases/tag/v0.9.4",
   "showUntil": 0
 }
