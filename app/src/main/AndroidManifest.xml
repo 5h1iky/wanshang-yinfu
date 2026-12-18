@@ -1,9 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- NotificationPermission：kernel 变体依赖的 GeckoView 100 AAR 内置了未使用的 NotificationUtil，
-     本应用自身绝不发通知、也不申请通知权限，显式忽略该第三方字节码误报。 -->
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:tools="http://schemas.android.com/tools"
-    tools:ignore="NotificationPermission">
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- 手表声明。required=false：还要在手机/全安卓手表上安装调试，写 true 会装不上测试机。 -->
     <uses-feature

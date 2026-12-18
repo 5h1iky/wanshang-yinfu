@@ -80,11 +80,21 @@ android {
     compileOptions {
         sourceCompatibility JavaVersion.VERSION_17
         targetCompatibility JavaVersion.VERSION_17
+        // 2026-12-18 Android 5.1（NX541J / API 22）真机实测：Rhino 1.7.15 引用 API 24+ 的
+        // java.util.function.*，未开启核心库脱糖时在 Android 5.x/6.x 调签名必抛 NoClassDefFoundError。
+        coreLibraryDesugaringEnabled true
     }
 
     // KernelSeam 要用 BuildConfig.FLAVOR 判断当前是不是「装了内核」的构建（AGP 8 默认关掉了 BuildConfig）
     buildFeatures {
         buildConfig true
+    }
+
+    lint {
+        // kernel 变体依赖的 GeckoView 100 AAR 内置了未使用的 exoplayer2 NotificationUtil，
+        // 本应用绝不发通知、也不申请 POST_NOTIFICATIONS；该告警来自第三方 AAR 字节码，
+        // manifest 级 tools:ignore 无法抑制，因此在 Lint 配置中显式禁用。
+        disable 'NotificationPermission'
     }
 
     testOptions {
@@ -173,6 +183,9 @@ tasks.matching {
 }.all { releaseGateAttached(it) }
 
 dependencies {
+    // Java 8+ 核心库脱糖（纯字节码，无 .so，修复 Android 5.x/6.x 运行 Rhino 1.7.15 闪退；阿里云镜像实测存在）
+    coreLibraryDesugaring 'com.android.tools:desugar_jdk_libs:2.1.4'
+
     implementation 'androidx.appcompat:appcompat:1.7.1'
     implementation 'com.google.android.material:material:1.12.0'
     // 列表三件套（评论/会话/聊天）迁移 RecyclerView；1.3.2 为稳定版，

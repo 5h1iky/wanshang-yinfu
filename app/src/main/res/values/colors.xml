@@ -43,8 +43,9 @@
     <color name="text_faint">#70707070</color>
 
     <!-- 品牌点缀色：Bili 粉（用户拍板）。
-         ⚠️ 只允许出现在三处：statusBar、播放进度条、点赞/收藏激活态。 -->
-    <color name="accent">#FBFB8787</color>
+         ⚠️ 必须保持 100% 不透明（0xFF），否则 Android 5.0/5.1 的 TaskDescription 会因
+         colorPrimary 非不透明在启动 Activity 时直接抛 RuntimeException 闪退（2026-12-18 NX541J 真机实测）。 -->
+    <color name="accent">#FFFB8787</color>
     <!-- 点缀色的暗档：未激活态描边等需要"低调一点"的场景 -->
     <color name="accent_dim">#66FB8787</color>
 
@@ -59,8 +60,8 @@
 
     <!-- 点赞/收藏激活态：品牌点缀色（用户拍板：不再用亮度表达，恢复彩色激活）。
           liked 原值 #FF3B5C（红心）、collected 原值 #FFC107（黄星）——留档备查。 -->
-    <color name="liked">#FBFB8787</color>
-    <color name="collected">#FBFB8787</color>
+    <color name="liked">#FFFB8787</color>
+    <color name="collected">#FFFB8787</color>
     <!-- 未激活态：白 alpha 45%（亮度差保底，icon 主色走 text_primary 层次） -->
     <color name="state_off">#73FFFFFF</color>
 
