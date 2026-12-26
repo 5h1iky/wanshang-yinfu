@@ -2,7 +2,7 @@
 
 本文件按 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 约定记录腕上音符（dywatch）的主要变更。
 
-## [Unreleased]
+## [0.9.5] - 2026-12-27
 
 ### Added
 - 全面升级手表端交互与动效：新增页面切换转场动画（8 套 `res/anim` 过渡）、按钮按压缩放反馈（`PressScale`）、点赞/收藏弹性动画及设置页「过渡与交互动画」开关；列表卡片补齐视频时长角标，支持二级筛选栏随列表上滑自动收起（`CollapsibleSubHeader`）。

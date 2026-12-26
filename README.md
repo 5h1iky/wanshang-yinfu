@@ -18,15 +18,15 @@
 
 ## 界面预览
 
-> 手表实机截图（OPPO Watch 3，372×430；会话昵称已脱敏）。
+> 手表界面截图（372×430 视图；会话昵称已脱敏）。
 
 | 主屏 | 刷视频 | 全屏播放 |
 |:---:|:---:|:---:|
 | <img src="docs/screenshots/01-main.png" width="200" alt="主屏"> | <img src="docs/screenshots/02-feed.png" width="200" alt="刷视频"> | <img src="docs/screenshots/03-fullscreen.png" width="200" alt="全屏播放"> |
 
-| 私信会话 | 聊天与快捷回复 | 设置与边距微调 |
+| 私信会话 | 聊天与快捷回复 | 设置与显示微调 |
 |:---:|:---:|:---:|
-| <img src="docs/screenshots/04-chat-list.png" width="200" alt="会话列表"> | <img src="docs/screenshots/05-chat.png" width="200" alt="聊天页与快捷回复"> | <img src="docs/screenshots/06-margin-panel.png" width="200" alt="边距调节面板"> |
+| <img src="docs/screenshots/04-chat-list.png" width="200" alt="会话列表"> | <img src="docs/screenshots/05-chat.png" width="200" alt="聊天页与快捷回复"> | <img src="docs/screenshots/06-margin-panel.png" width="200" alt="设置与显示调节面板"> |
 
 ---
 
@@ -48,7 +48,7 @@
 2. 将 APK 传输至手表或手机侧载安装，同签名覆盖安装可自动保留登录态。
 3. 首次启动阅读免责声明并扫码登录即可使用。
 
-> **APK 完整性与签名校验**：官方发布包均使用固定证书签名（可直接用 `apksigner` 核验下方 SHA-256 指纹）；自后续版本起将在 Release 同步附带 `SHA256SUMS.txt`（校验命令详见 [SECURITY.md](SECURITY.md)）：
+> **APK 完整性与签名校验**：官方发布包均使用固定证书签名（可直接用 `apksigner` 核验下方 SHA-256 指纹）；自 v0.9.5 起 Release 同步附带 `SHA256SUMS.txt`（校验命令详见 [SECURITY.md](SECURITY.md)）：
 >
 > ```text
 > A0:8F:4E:77:D4:39:57:0B:67:13:E4:94:37:11:33:9F:CE:83:05:D4:55:41:C0:D1:F1:8C:0C:2D:62:C9:68:7F

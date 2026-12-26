@@ -2,7 +2,7 @@
 
 ## 1. 官方发布包校验
 
-腕上音符（`com.dywatch.app`）的所有官方 Release APK（含历史及当前版本）均使用同一把发布证书签名，可直接通过 `apksigner` 核验证书指纹；自后续版本起，每次 Release 还将同步附带 `SHA256SUMS.txt` 以供文件哈希与证书双重校验。
+腕上音符（`com.dywatch.app`）的所有官方 Release APK（含历史及当前版本）均使用同一把发布证书签名，可直接通过 `apksigner` 核验证书指纹；自 v0.9.5 起，每次 Release 同步附带 `SHA256SUMS.txt` 以供文件哈希与证书双重校验。
 
 ### 官方签名证书指纹
 
