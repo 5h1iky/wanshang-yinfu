@@ -108,51 +108,246 @@ androidComponents {
     }
 }
 
-// 发布安全闸门：校验所有 release 变体合并清单均不包含 android:debuggable="true"
-def verifyReleaseNotDebuggable = {
-    def root = file("${buildDir}/intermediates/merged_manifest")
-    if (!root.exists()) {
-        println "Release gate: merged_manifest directory not found, skipping check."
-        return
+// 发布安全闸门（Fail-Closed）：
+// 1. 覆盖 assemble/package/bundle 全部 release 任务，找不到合并清单直接失败；
+// 2. 对 assemble/package 产出的最终 APK 使用 aapt2 直接复核二进制清单不含 debuggable。
+def runProcessCapture = { List<String> cmd ->
+    def pb = new ProcessBuilder(cmd)
+    pb.redirectErrorStream(true)
+    def proc = pb.start()
+    def out = proc.inputStream.getText('UTF-8')
+    def rc = proc.waitFor()
+    if (rc != 0) {
+        throw new GradleException("Release gate command failed (rc=${rc}): ${cmd.join(' ')}\n${out}")
     }
-    def checked = 0
-    root.listFiles()?.each { dir ->
-        if (!(dir.name == 'release' || dir.name.endsWith('Release'))) return
+    return out
+}
+
+def verifyReleaseGateForTask = { String taskName ->
+    def m = (taskName =~ /^(assemble|package|bundle)(.*)?Release$/)
+    if (!m.matches()) return
+    def action = m.group(1)
+    def flavorCap = m.group(2) ?: ''
+    def flavorLower = flavorCap.isEmpty() ? ''
+            : (flavorCap.substring(0, 1).toLowerCase(Locale.ROOT) + flavorCap.substring(1))
+
+    def manifestRoot = file("${buildDir}/intermediates/merged_manifest")
+    if (!manifestRoot.exists()) {
+        throw new GradleException("Release gate failed: merged_manifest directory not found: ${manifestRoot}")
+    }
+    def targetDirs = []
+    if (!flavorLower.isEmpty()) {
+        def expected = new File(manifestRoot, "${flavorLower}Release")
+        if (!expected.exists()) {
+            throw new GradleException("Release gate failed: expected manifest dir not found: ${expected}")
+        }
+        targetDirs.add(expected)
+    } else {
+        manifestRoot.listFiles()?.each { dir ->
+            if (dir.isDirectory() && (dir.name == 'release' || dir.name.endsWith('Release'))) {
+                targetDirs.add(dir)
+            }
+        }
+    }
+    def checkedManifests = 0
+    targetDirs.each { dir ->
         dir.eachFileRecurse { f ->
             if (f.name != 'AndroidManifest.xml') return
-            checked++
+            checkedManifests++
             if (f.getText('UTF-8').contains('android:debuggable="true"')) {
                 throw new GradleException(
                         "Release manifest must not set android:debuggable=\"true\": ${f}")
             }
         }
     }
-    println "Release gate: verified ${checked} release manifest(s), debuggable=false."
+    if (checkedManifests == 0) {
+        throw new GradleException("Release gate failed: no release AndroidManifest.xml verified for ${taskName}")
+    }
+
+    def checkedApks = 0
+    if (action == 'assemble' || action == 'package') {
+        def apkFiles = []
+        if (!flavorLower.isEmpty()) {
+            def apkDir = file("${buildDir}/outputs/apk/${flavorLower}/release")
+            if (apkDir.isDirectory()) {
+                apkDir.listFiles()?.each { f -> if (f.isFile() && f.name.endsWith('.apk')) apkFiles.add(f) }
+            }
+        } else {
+            def apkRoot = file("${buildDir}/outputs/apk")
+            if (apkRoot.isDirectory()) {
+                apkRoot.eachFileRecurse { f ->
+                    if (f.isFile() && f.name.endsWith('.apk') && f.parentFile?.name == 'release') {
+                        apkFiles.add(f)
+                    }
+                }
+            }
+        }
+        if (apkFiles.isEmpty()) {
+            throw new GradleException("Release gate failed: no release APK found for ${taskName}")
+        }
+        def isWin = System.getProperty('os.name').toLowerCase(Locale.ROOT).contains('win')
+        def aapt2 = new File(android.sdkDirectory,
+                "build-tools/${android.buildToolsVersion}/" + (isWin ? 'aapt2.exe' : 'aapt2'))
+        if (!aapt2.isFile()) {
+            throw new GradleException("Release gate failed: aapt2 not found at ${aapt2}")
+        }
+        apkFiles.each { apk ->
+            def badging = runProcessCapture([aapt2.absolutePath, 'dump', 'badging', apk.absolutePath])
+            if (badging.readLines().any { it.trim() == 'application-debuggable' }) {
+                throw new GradleException("Release APK must not be debuggable (badging): ${apk}")
+            }
+            def xmltree = runProcessCapture([
+                    aapt2.absolutePath, 'dump', 'xmltree', apk.absolutePath, '--file', 'AndroidManifest.xml'
+            ])
+            if (xmltree.readLines().any { it.contains('debuggable') && (it =~ /(?i)=(0xffffffff|true)\b/).find() }) {
+                throw new GradleException("Release APK must not be debuggable (xmltree): ${apk}")
+            }
+            checkedApks++
+        }
+    }
+    println "Release gate (${taskName}): verified ${checkedManifests} manifest(s) and ${checkedApks} APK(s), debuggable=false."
 }
 
 def releaseGateAttached = { t ->
-    if (!(t.name == 'assembleRelease'
-            || (t.name.startsWith('assemble') && t.name.endsWith('Release')))) return
+    if (!(t.name ==~ /^(assemble|package|bundle)(.*)?Release$/)) return
     if (t.ext.has('dywatchReleaseGate')) return
     t.ext.dywatchReleaseGate = true
-    t.doLast(verifyReleaseNotDebuggable)
+    t.doLast { verifyReleaseGateForTask(t.name) }
 }
 
 tasks.whenTaskAdded { releaseGateAttached(it) }
 tasks.matching {
-    it.name == 'assembleRelease'
-            || (it.name.startsWith('assemble') && it.name.endsWith('Release'))
+    it.name ==~ /^(assemble|package|bundle)(.*)?Release$/
 }.all { releaseGateAttached(it) }
 
-// 注释规范检查：防止开发过程记录、内部审计编号与个人机器路径进入正式代码库
+// 词法级注释提取：仅提取真正处于注释上下文的文本，避免把字符串字面量里的 https:// 等误判为注释
+def extractCommentSegments = { File f ->
+    def ext = f.name.contains('.') ? f.name.substring(f.name.lastIndexOf('.') + 1).toLowerCase(Locale.ROOT) : ''
+    def out = []
+    def lineNo = 0
+    if (ext == 'xml') {
+        boolean inXml = false
+        f.eachLine('UTF-8') { line ->
+            lineNo++
+            def sb = new StringBuilder()
+            int i = 0
+            int len = line.length()
+            while (i < len) {
+                if (inXml) {
+                    int end = line.indexOf('-->', i)
+                    if (end >= 0) {
+                        sb.append(line.substring(i, end))
+                        inXml = false
+                        i = end + 3
+                    } else {
+                        sb.append(line.substring(i))
+                        break
+                    }
+                } else {
+                    int start = line.indexOf('<!--', i)
+                    if (start >= 0) {
+                        inXml = true
+                        i = start + 4
+                    } else {
+                        break
+                    }
+                }
+            }
+            if (sb.length() > 0) out.add([lineNo, sb.toString().trim()])
+        }
+        return out
+    }
+    if (ext in ['pro', 'yml', 'yaml', 'properties']) {
+        f.eachLine('UTF-8') { line ->
+            lineNo++
+            boolean inSingle = false
+            boolean inDouble = false
+            for (int i = 0; i < line.length(); i++) {
+                char c = line.charAt(i)
+                if (inDouble) {
+                    if (c == '\\' && i + 1 < line.length()) { i++; continue }
+                    if (c == '"') inDouble = false
+                } else if (inSingle) {
+                    if (c == '\'') inSingle = false
+                } else {
+                    if (c == '"') inDouble = true
+                    else if (c == '\'') inSingle = true
+                    else if (c == '#') {
+                        out.add([lineNo, line.substring(i).trim()])
+                        break
+                    }
+                }
+            }
+        }
+        return out
+    }
+    // C 风格注释（.java / .gradle / .js）
+    boolean inBlock = false
+    f.eachLine('UTF-8') { line ->
+        lineNo++
+        def sb = new StringBuilder()
+        boolean inSingle = false
+        boolean inDouble = false
+        int i = 0
+        int len = line.length()
+        while (i < len) {
+            if (inBlock) {
+                int end = line.indexOf('*/', i)
+                if (end >= 0) {
+                    sb.append(line.substring(i, end))
+                    inBlock = false
+                    i = end + 2
+                } else {
+                    sb.append(line.substring(i))
+                    break
+                }
+            } else if (inDouble) {
+                char c = line.charAt(i)
+                if (c == '\\' && i + 1 < len) { i += 2; continue }
+                if (c == '"') inDouble = false
+                i++
+            } else if (inSingle) {
+                char c = line.charAt(i)
+                if (c == '\\' && i + 1 < len) { i += 2; continue }
+                if (c == '\'') inSingle = false
+                i++
+            } else {
+                char c = line.charAt(i)
+                char next = (i + 1 < len) ? line.charAt(i + 1) : (char) 0
+                if (c == '"') { inDouble = true; i++ }
+                else if (c == '\'') { inSingle = true; i++ }
+                else if (c == '/' && next == '/') {
+                    sb.append(line.substring(i))
+                    break
+                } else if (c == '/' && next == '*') {
+                    inBlock = true
+                    i += 2
+                } else {
+                    i++
+                }
+            }
+        }
+        if (sb.length() > 0) out.add([lineNo, sb.toString().trim()])
+    }
+    return out
+}
+
+// 注释规范检查：规则由 config/comment-hygiene-patterns.txt 独立维护，零硬编码行号
 tasks.register('verifyCommentHygiene') {
     group = 'verification'
-    description = 'Checks formal source and config files for process/diary comment markers.'
+    description = 'Checks formal source and config comments against config/comment-hygiene-patterns.txt.'
     doLast {
-        def forbidden = java.util.regex.Pattern.compile(
-                '2026-\\d{2}-\\d{2}|用户决策|用户拍板|用户命名|用户反馈|用户授权|用户已授权|' +
-                '用户方案|用户目击|历史教训|真机教训|代码审计|审计\\s*[HML]\\d+|SAChat|' +
-                '免得后人|那份债|照抄|过度执行|纠偏记录|软件内问题|界面草案|调研\\\\|工作日志')
+        def patternFile = rootProject.file('config/comment-hygiene-patterns.txt')
+        if (!patternFile.isFile()) {
+            throw new GradleException("Comment hygiene pattern file missing: ${patternFile}")
+        }
+        def patterns = patternFile.readLines('UTF-8')
+                .collect { it.trim() }
+                .findAll { !it.isEmpty() && !it.startsWith('#') }
+                .collect { java.util.regex.Pattern.compile(it) }
+        if (patterns.isEmpty()) {
+            throw new GradleException("Comment hygiene pattern file is empty: ${patternFile}")
+        }
         def roots = [
                 file('src/main'),
                 file('src/kernel'),
@@ -175,21 +370,12 @@ tasks.register('verifyCommentHygiene') {
                 if (!f.isFile()) return
                 def path = f.path.replace('\\', '/')
                 if (path.contains('/assets/sign/') || path.contains('/test/resources/')) return
-                if (!(path ==~ /.*\.(java|xml|gradle|js|pro|yml|yaml)$/)) return
-                if (f.name == 'build.gradle' && f.parentFile == projectDir) {
-                    // 跳过本任务中用于定义黑名单的正则字面量行
-                }
-                def lineNo = 0
-                f.eachLine('UTF-8') { line ->
-                    lineNo++
-                    if (f == buildFile && lineNo >= 150 && lineNo <= 165) return
-                    def t = line.trim()
-                    boolean isComment = t.startsWith('//') || t.startsWith('/*') || t.startsWith('*') ||
-                            t.startsWith('<!--') || t.startsWith('#') ||
-                            line.contains('//') || line.contains('<!--')
-                    if (!isComment) return
-                    if (forbidden.matcher(line).find()) {
-                        hits.add("${rootProject.relativePath(f)}:${lineNo}: ${t}")
+                if (!(path ==~ /.*\.(java|xml|gradle|js|pro|yml|yaml|properties)$/)) return
+                extractCommentSegments(f).each { seg ->
+                    def ln = seg[0]
+                    def commentText = seg[1]
+                    if (patterns.any { it.matcher(commentText).find() }) {
+                        hits.add("${rootProject.relativePath(f)}:${ln}: ${commentText}")
                     }
                 }
             }
@@ -198,7 +384,7 @@ tasks.register('verifyCommentHygiene') {
             throw new GradleException(
                     "Comment hygiene check failed (${hits.size()} hit(s)):\n" + hits.join('\n'))
         }
-        println "Comment hygiene check passed (0 hits)."
+        println "Comment hygiene check passed (0 hits, ${patterns.size()} rule(s))."
     }
 }
 

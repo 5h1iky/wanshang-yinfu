@@ -53,12 +53,12 @@ jobs:
           if [ -n "$KEYSTORE_BASE64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASSWORD" ]; then
             mkdir -p keystore
             echo "$KEYSTORE_BASE64" | base64 -d > keystore/release.jks
-            cat > keystore.properties <<EOF
-          storeFile=keystore/release.jks
-          storePassword=${KEYSTORE_PASSWORD}
-          keyAlias=${KEY_ALIAS}
-          keyPassword=${KEY_PASSWORD}
-          EOF
+            {
+              printf 'storeFile=keystore/release.jks\n'
+              printf 'storePassword=%s\n' "$KEYSTORE_PASSWORD"
+              printf 'keyAlias=%s\n' "$KEY_ALIAS"
+              printf 'keyPassword=%s\n' "$KEY_PASSWORD"
+            } > keystore.properties
             echo "signed=true" >> "$GITHUB_OUTPUT"
           else
             echo "signed=false" >> "$GITHUB_OUTPUT"
@@ -85,7 +85,13 @@ jobs:
           APK_NAME=$(basename "$APK")
           (cd "$OUT_DIR" && sha256sum "$APK_NAME" > SHA256SUMS.txt)
           if [ "${{ steps.sign.outputs.signed }}" = "true" ]; then
-            CERT_INFO=$("$ANDROID_HOME/build-tools/36.0.0/apksigner" verify --print-certs "$OUT_DIR/$APK_NAME")
+            SDK_DIR="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
+            APKSIGNER="${SDK_DIR}/build-tools/36.0.0/apksigner"
+            if [ ! -x "$APKSIGNER" ]; then
+              echo "ERROR: apksigner not found at $APKSIGNER"
+              exit 1
+            fi
+            CERT_INFO=$("$APKSIGNER" verify --print-certs "$OUT_DIR/$APK_NAME")
             echo "$CERT_INFO"
             CERT_SHA256=$(echo "$CERT_INFO" | grep -m1 'SHA-256 digest:' | awk '{print $NF}')
             {

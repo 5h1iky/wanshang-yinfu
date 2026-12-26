@@ -36,9 +36,9 @@ flowchart TD
 - **私信通道（`chat/`、`chat/api/`）**：默认走 `ApiChatPort`（原生 Protobuf 协议收发），仅在需要发送且凭证过期时通过临时无头 WebView（`CredExtractor`）提取一次短期签名凭证并立即销毁；用户可在设置中切换回网页通道（`WebViewChatPort` / `FallbackChatPort`）。
 - **登录与互动写操作（`login/`、`chat/ChatEngine`）**：扫码登录（`LoginActivity`）与点赞/收藏/发评论复用受安全基线保护的 WebView 页面上下文，确保风控与签名行为与官方网页一致。
 
-### 2.3 统一安全与隐私边界（`web/`、`net/CookieHostGuard`）
-- `WebOriginPolicy` 作为单一受信任域名真源，同时约束 OkHttp 跨跳 Cookie 剥离、全部 WebView（`ChatEngine`、`LoginActivity`、`CredExtractor`）主框架导航与 `GeckoKernel` 导航拦截。
-- `WebViewBaseline` 统一关闭文件/内容访问与混合内容，`BridgeToken` 为所有 `@JavascriptInterface` 提供 128-bit 随机防伪令牌。
+### 2.3 分级安全与隐私边界（`web/`、`net/CookieHostGuard`）
+- `WebOriginPolicy` 按最小权限显式拆分三层域名口径：出站 Cookie 守卫（5 域）、主框架导航白名单（4 域，拒绝 `ixigua.com` 与非 HTTPS/userinfo 伪装）及 JS 桥注入白名单（默认仅 `*.douyin.com`，`CredExtractor` 收窄至 `www.douyin.com`）。
+- `WebViewBaseline` 统一关闭文件/内容访问与混合内容，`BridgeToken` 为 WebView `@JavascriptInterface` 提供 128-bit 随机令牌（登录校验由 `LoginVerifyGate` 独立管理一次性令牌与超时复位）；`kernel` 变体依靠 WebExtension 隔离世界与 `background.js` 顶层来源校验。
 - `BridgeLog` 与 `KernelSendTracker` 采用白名单摘要落盘，禁止记录 Cookie、昵称、uid 及私信/评论正文。
 
 ### 2.4 播放与手表适配（`feed/`、`cache/`、`ui/`）

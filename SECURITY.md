@@ -2,7 +2,7 @@
 
 ## 1. 官方发布包校验
 
-腕上音符（`com.dywatch.app`）的所有官方 Release APK 均使用同一把发布证书签名，并建议结合每次 Release 附带的 `SHA256SUMS.txt` 进行完整性与签名双重核验。
+腕上音符（`com.dywatch.app`）的所有官方 Release APK（含历史及当前版本）均使用同一把发布证书签名，可直接通过 `apksigner` 核验证书指纹；自后续版本起，每次 Release 还将同步附带 `SHA256SUMS.txt` 以供文件哈希与证书双重校验。
 
 ### 官方签名证书指纹
 
@@ -29,10 +29,15 @@ apksigner verify --print-certs wanshang-yinfu-vX.Y.Z-webview-release.apk
 - **会话仅存本机**：登录会话（Cookie / IM 发送凭证）只保存在本机应用私有目录；清单强制 `android:allowBackup="false"`，并通过 `res/xml/data_extraction_rules.xml` 全量排除云备份与换机直传。
 - **最小暴露面**：全应用仅 `MainActivity` 为 `exported="true"`；所有 Release 构建由 Gradle 发布闸门校验合并清单不包含 `android:debuggable="true"`。
 - **出站域名守卫**：OkHttp 网络层通过 `CookieHostGuard` 逐跳校验重定向主机，非受信任第一方域名自动剥离 `Cookie` 头。
-- **WebView 统一安全基线（`com.dywatch.app.web`）**：
+- **分级域名与 WebView 安全基线（`com.dywatch.app.web`）**：
   - 全站 WebView 统一关闭 `allowFileAccess`、`allowContentAccess`、跨源文件访问、地理定位与混合内容（`MIXED_CONTENT_NEVER_ALLOW`）。
-  - 主框架导航在 API 21+ 与 API 24+ 双重载下均受 `WebOriginPolicy` 白名单约束，仅放行受信任 HTTPS 第一方域名。
-  - 所有 `@JavascriptInterface` 桥回调均要求携带每次注入生成的 128-bit `SecureRandom` 令牌并以常量时间比对，防止第三方 iframe 伪造回调。
+  - 三个安全边界显式分层，不混用同一宽松白名单：
+    - **出站 Cookie 守卫（`CookieHostGuard`）**：仅放行 5 个第一方域名（`douyin.com`、`snssdk.com`、`bytedance.com`、`amemv.com`、`ixigua.com`）。
+    - **主框架导航白名单（WebView API 21+/24+ 与 GeckoView `NavigationDelegate`）**：仅放行 4 个 HTTPS 导航/验证域名（`douyin.com`、`snssdk.com`、`bytedance.com`、`amemv.com`，拒绝 `ixigua.com`、非 HTTPS 协议及 userinfo 伪装）。
+    - **JS 桥注入白名单**：默认仅限 `*.douyin.com`（不向 `snssdk.com` / `bytedance.com` / `amemv.com` 验证页注入桥脚本）；`CredExtractor` 进一步收窄至 `www.douyin.com`。
+  - **JS 桥防伪与已知边界**：
+    - `webview` 变体的三处 `@JavascriptInterface`（`ChatEngine`、`LoginActivity.FitBridge`、`CredExtractor.DyCred`）均要求携带 128-bit `SecureRandom` 令牌并以常量时间比对（登录校验使用独立一次性令牌并配超时复位），用于防止跨域 iframe 或未受信任页面伪造桥回调。因 Android WebView 主文档共享同一 JS 全局上下文，该机制**不能**防御主文档本身发生 XSS 或同源第三方脚本伪造回调。
+    - 本地调试用的 `kernel`（GeckoView）变体不复用主文档共享令牌，其通道隔离依赖内置 WebExtension 隔离世界（`matches: *://*.douyin.com/*`、`all_frames: false`）、`background.js` 顶层来源校验（`frameId === 0` + `https://*.douyin.com`）与 `GeckoSession.NavigationDelegate` 导航白名单。
 - **日志脱敏**：应用日志与 `logcat` 采用白名单摘要机制，严禁写入 Cookie 值、账号昵称/uid、私信正文、评论正文或敏感查询参数。
 - **明文传输限制**：`res/xml/network_security_config.xml` 仅对本地回环地址（`127.0.0.1` / `localhost`）放行明文 HTTP 以供视频缓存代理使用，外部请求一律强制 HTTPS。
 - **退出登录彻底清理**：退出登录时同步清除 `SharedPreferences`、WebView Cookie / WebStorage、IM 签名凭证、进程内聊天静态缓存、单例 WebView 及 `kernel` 变体会话数据目录。
