@@ -84,7 +84,7 @@ public class ImSendTest {
 
     @Test
     public void sendResponseOkParsed() {
-        // 真机成功响应：顶层 f3=0 f4="OK" f14=""（decision 空）
+        // 成功响应样例：顶层 f3=0 f4="OK" f14=""（decision 为空）
         byte[] resp = Pb.writer()
                 .varint(1, 100)
                 .varint(3, 0)

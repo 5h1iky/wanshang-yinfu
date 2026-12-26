@@ -1,11 +1,6 @@
 package com.dywatch.app.ui;
 
-// 「我的」页：喜欢（服务端只读接口） + 看过（本地账本）。
-//
-// 为什么这两个能走原生 API 而不是 WebView 引擎：
-// 风控严的是**写入**（裸 digg 实测 403 → 会话当场死亡），读取宽松。
-// 2026-09-26 实测 /aweme/v1/web/aweme/favorite/ 直连拿到 13 条真数据。
-// 而"看过"压根没有服务端接口（抖音 Web 端无观看历史 API），用本地 HistoryStore 拼。
+// 「我的」页：整合服务端只读「喜欢」列表、本地「看过」观看历史以及收藏/关注入口。
 
 import android.os.Bundle;
 import android.view.View;
@@ -217,15 +212,9 @@ public class MineActivity extends UiActivity {
     /** 点条目 → 进播放页（把整批传过去，可以上下滑着看） */
     private void openAt(int index) {
         if (index < 0 || index >= mVideos.size()) return;
-        // 看过的记录只存了 id/标题/封面（没有播放地址）→ 先按 aweme/detail 换址再播。
-        //
-        // ⚠️ 2026-11-07 审计 M8：原来把**整个历史列表**逐条 fetchDetail 完才进播放页，
-        //    历史越长等越久（50 条 = 50 次串行请求，手表上要几十秒），而且连点会叠加多批。
-        //    现在只换**当前点的那一条**，进播放页后其余条目由 FeedActivity 的
-        //    resolveAndPlayDetail 按需单条换址（它自带 mDetailInFlight 去重）。
+        // 观看历史仅存条目元数据，点击时按需换取当前条播放地址，其余条目由播放页按需懒加载
         if (mTab == TAB_HISTORY) {
-            // 2026-11-07 审计：历史条目换址是慢网络请求，连点会重复 fetch + 重复 startActivity。
-            // CAS 闸门保证一次只在途一个；成功/失败/页面结束都会在 UI 回调里 release。
+            // 使用 InFlightGuard 防止弱网下连续点击触发重复请求与多开播放页
             if (!mHistoryOpenGuard.tryAcquire()) return;
             final FeedVideo stub = mVideos.get(index);
             final int targetIndex = index;

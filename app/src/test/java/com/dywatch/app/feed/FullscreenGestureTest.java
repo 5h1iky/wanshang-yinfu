@@ -4,15 +4,7 @@ import static org.junit.Assert.assertEquals;
 
 import org.junit.Test;
 
-/**
- * 全屏手势的纯数学单测（软件内问题 ⑤，2026-10-01）。
- *
- * 为什么单测这两条：缩放/平移的**夹取**是"手感对不对"的根，也是唯一能在 JVM 里证伪的部分
- * （真机上双指捏合的注入 adb 做不到，见台账 §8.4 的验证限制）。
- * 两条规则来自方案 §5.3（照 BiliClient）：
- *   · 缩放 1x~5x
- *   · 平移不许把画面拖出可视区 → 以中心为轴缩放，最大平移量 = size*(scale-1)/2
- */
+/** 全屏缩放（1x~5x）与平移边界夹取数学单元测试。 */
 public class FullscreenGestureTest {
 
     private static final float EPS = 0.0001f;

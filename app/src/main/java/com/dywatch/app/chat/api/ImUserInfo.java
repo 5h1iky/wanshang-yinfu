@@ -1,15 +1,6 @@
 package com.dywatch.app.chat.api;
 
-// 昵称/头像查询（www-hj.douyin.com/aweme/v1/web/im/user/info/）。
-//
-// 为什么需要它：get_message_by_init 的会话里**只有 uid / sec_uid，没有昵称**
-// （2026-11-07 实测），而 UI 的列表行要显示昵称。页面自己也是靠这个接口批量查的。
-//
-// ⚠️ 这个接口和 imapi 的 protobuf 接口不同：
-//   · 它是普通 JSON 表单接口，在 www-hj 域；
-//   · **要带签名参数**（a_bogus/msToken/uifid 等）—— 但实测只带 uifid 也能通过，
-//     说明它对签名是"弱校验"。这里保守起见带上 uifid（从 cookie 的 UIFID_TEMP 取）。
-//   · 一次可传多个 sec_uid（实测 2 个 → 返回 3KB），适合批量补昵称。
+// 批量查询 IM 会话参与者昵称与头像（get_message_by_init 响应仅含 uid/sec_uid）。
 
 import com.dywatch.app.util.AppLog;
 
@@ -91,7 +82,7 @@ public final class ImUserInfo {
                     AppLog.i(TAG, "昵称查询 status=" + code + " msg=" + j.optString("status_msg", ""));
                     return out;
                 }
-                // ⚠️ data 可能是对象（实测 {"0":{...}}）也可能是数组（客户端/版本差异），两种都吃
+                // 兼容 data 为索引对象（{"0":{...}}）或数组两种返回结构
                 JSONObject data = j.optJSONObject("data");
                 org.json.JSONArray dataArr = data == null ? j.optJSONArray("data") : null;
                 if (data == null && dataArr == null) {

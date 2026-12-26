@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 登录页（架构 A：WebView 官方登录页，扫码即登）。返回键浮在画面顶部，与其他页一致。 -->
+<!-- 网页扫码登录页：顶部浮层返回键 + 底部状态提示 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -18,8 +18,7 @@
         android:layout_height="wrap_content"
         android:layout_gravity="top" />
 
-    <!-- 加载小圆圈：预热 www.douyin.com / 打开登录页期间 WebView 是白屏，
-         光靠顶部一行字看不出进度（2026-09-27 加；onPageFinished 时收掉） -->
+    <!-- 登录页加载指示器（页面就绪后隐藏） -->
     <include layout="@layout/include_loading" />
 
     <!-- 登录状态提示（拍照排障用） -->

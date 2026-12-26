@@ -3,13 +3,10 @@ package com.dywatch.app.chat.api;
 import java.util.List;
 
 /**
- * 会话解析（纯逻辑，JVM 可测）。
+ * 会话精确解析器（纯 Java，支持 JVM 单元测试）。
  *
- * 2026-11-07 审计：原 ApiChatPort 用 name + 双向 startsWith 找会话，
- * “张三”会命中“张三丰”，同名会话会串。这里把规则钉死：
- *   1. 稳定 key（conversation_id）精确命中优先；
- *   2. name 只做**唯一精确匹配**的兜底；
- *   3. 同名多个 → 返回 null（拒绝猜），绝不按前后缀猜。
+ * 规则：优先按 conversation_id 精确匹配；其次仅在名称唯一精确命中时兜底；
+ * 同名存在多条时返回 null，绝不做前缀模糊猜测。
  */
 public final class ConvResolver {
 

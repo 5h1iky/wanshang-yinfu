@@ -13,26 +13,10 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 public class ProxyVideoCacheManager {
 
-    /**
-     * 视频缓存上限（2026-10-02，代码审计 M7：512MB → 128MB）。
-     *
-     * 先说清楚上一版审计里说错的地方：这个库**确实**会淘汰（LruDiskUsage 按 lastModified
-     * 从旧到新删，到总量 ≤ 上限为止），所以不是"只涨不降"。真正的问题是**上限本身**：
-     *   ① 手表整机存储本来就只有几 GB，给视频缓存划 512MB 是手机的量级；
-     *   ② 淘汰只在"一次播放会话结束 / 下载完成 / 命中已缓存 URL"时才跑，
-     *      而 FileCache.append 不看上限 —— 下载中可以远远冲过 512MB 再一口气删；
-     *   ③ 淘汰是**异步单线程**、失败还被静默吞掉（库里的 Logger 默认全关）。
-     * 128MB 对"预加载 + 回看最近几条"完全够用（单条约 1MB），且离危险区更远。
-     */
+    /** 视频缓存上限（128MB，兼顾手表存储空间与预加载命中率） */
     private static final long MAX_CACHE_BYTES = 128L * 1024 * 1024;
 
-    /**
-     * 连续多少条"走代理播放失败"才判定这台设备上的代理不可用（2026-10-17）。
-     *
-     * 一条坏缓存只该影响那一条：先删缓存 + 改直连重播（见 FeedActivity.fallbackToDirectPlay）。
-     * 连续两条都失败，才说明问题不在单条缓存上——这时把整个代理关掉、后续一律直连，
-     * 避免用户滑到一条失败一次、反复看到"这个视频打不开"。
-     */
+    /** 连续代理播放失败达到该阈值后，当前进程自动降级为直连播放 */
     private static final int PROXY_FAILURE_LIMIT = 2;
 
     /** 代理实例；构造失败时为 null。 */
@@ -48,11 +32,7 @@ public class ProxyVideoCacheManager {
     }
 
     /**
-     * 取代理实例。
-     *
-     * 构造失败（端口占用、缓存目录不可写、系统限制明文回环等）时**不再把异常抛给宿主**：
-     * 记一次日志、置 broken、返回 null，调用方一律按"没有代理"走直连。
-     * 这是 2026-10-17 修掉的一个真问题：原来构造失败会直接从 FeedActivity.onCreate 崩出去。
+     * 获取本地视频缓存代理实例；构造失败时标记不可用并返回 null，调用方自动降级为直连。
      */
     public static synchronized HttpProxyCacheServer getProxy(Context context) {
         if (sharedProxy == null && !sProxyBroken) {
@@ -159,19 +139,8 @@ public class ProxyVideoCacheManager {
     }
 
     /**
-     * 清空视频缓存（2026-10-02，代码审计 M7）。
-     *
-     * 实现取舍（真机实测踩到的）：预加载只读 1MB 就停，所以缓存目录里**绝大多数是
-     * `xxx.download` 临时文件**（只有整条下完才会改名成最终文件）。第一版我为了"别删
-     * 正在下载中的文件"跳过了全部 .download —— 真机上点"清空视频缓存"的实测结果是
-     * 容量纹丝不动（3.3MB → 3.3MB），等于这个按钮是假的。
-     *
-     * 现在全删。最坏情况是什么？正在播的那条，它的下载线程已经持有文件句柄，
-     * 文件被 unlink 后仍然能继续读/写（Linux 语义），只是这一条的缓存没了 ——
-     * 正是这一行提示里写明的"正在播放的那条会重下"。用户按的就是"清空"，就按清空做。
-     *
-     * 注意：`AndroidVideoCache.db` 里的行（URL → mime/长度索引）这个库**没有任何删除 API**，
-     * 只能留着。它只存 URL 字符串，体积很小，不影响可用空间。
+     * 清空缓存目录下的全部视频文件（含 .download 预加载临时文件）。
+     * 正在播放中的下载流依赖已打开的文件描述符继续运行，不受 unlink 影响。
      */
     public static boolean clearAllCache(Context context) {
         try {

@@ -4,7 +4,6 @@ pluginManagement {
         maven { url 'https://maven.aliyun.com/repository/google' }
         maven { url 'https://maven.aliyun.com/repository/central' }
         maven { url 'https://maven.aliyun.com/repository/public' }
-        // 备用镜像（腾讯 nexus 本机不可达，已移除，勿加回）
         maven { url 'https://repo.huaweicloud.com/repository/maven/' }
         gradlePluginPortal()
         google()
@@ -15,13 +14,11 @@ pluginManagement {
 dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
-        // GeckoView 只在 Mozilla 自己的 maven（2026-10-24 探针工程实测国内可直连，无需镜像）。
-        // 只有 kernel 变体会真的解析它；webview 变体不会命中这里的坐标。
+        // GeckoView 构件托管于 Mozilla Maven（仅 kernel 变体解析）
         maven { url 'https://maven.mozilla.org/maven2/' }
         maven { url 'https://maven.aliyun.com/repository/google' }
         maven { url 'https://maven.aliyun.com/repository/central' }
         maven { url 'https://maven.aliyun.com/repository/public' }
-        // 备用镜像（腾讯 nexus 本机不可达，已移除，勿加回）
         maven { url 'https://repo.huaweicloud.com/repository/maven/' }
         google()
         mavenCentral()
@@ -31,7 +28,7 @@ dependencyResolutionManagement {
 rootProject.name = "dywatch"
 include ':app'
 
-// DKVideoPlayer（Apache-2.0，源码内嵌三模块，避开 jitpack；AGP 8.7 适配构建脚本在各 lib/ 目录）
+// 内嵌 DKVideoPlayer 播放器与视频缓存模块（Apache-2.0，见 lib/LICENSE-DKVideoPlayer.txt）
 include ':dkplayer-java'
 project(':dkplayer-java').projectDir = file('lib/dkplayer-java')
 include ':dkplayer-ui'

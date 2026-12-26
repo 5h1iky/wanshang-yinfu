@@ -20,10 +20,7 @@ import com.dywatch.app.login.LoginManager;
  */
 public class MainActivity extends UiActivity {
 
-    /**
-     * 公告闸门（软件内问题 ①）：免责声明通过前一律为 false。
-     * 说明：声明是红线且不可取消，公告是可延后的信息 → 只能 声明 → 公告 串行。
-     */
+    /** 免责声明确认闸门：确认通过后才放行公告弹窗，避免首启叠窗 */
     private boolean announceGateOpen;
     /** 发现新版本后暂存版本号，点击状态栏直达更新页。 */
     private String mPendingUpdateVersion;
@@ -51,14 +48,10 @@ public class MainActivity extends UiActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_main);
 
-        // 一次性设置迁移（必须早于任何设置读取；0.8.0 起：快捷回复条默认值变更的兜底，见 Settings）
+        // 一次性设置迁移（必须早于任何设置读取）
         com.dywatch.app.ui.Settings.migrateQuickReplyDefaultOnce(this);
 
-        // 首启强制免责声明（红线 #2：内嵌 + 确认）
-        // ⚠️ 弹窗串行化（软件内问题 ①）：**声明通过后才弹公告**。
-        // 老写法是 showIfNeeded(this, null) + 紧接着 setupAnnounce()——两个弹窗同时发起，
-        // 首启时公告盖在声明上（用户看到"两个弹窗叠一起"）。声明是红线且不可取消，
-        // 公告是可延后的信息 → 顺序只能是 声明 → 公告。
+        // 首启免责声明确认后才触发公告弹窗，保持弹窗串行
         com.dywatch.app.util.Disclaimer.showIfNeeded(this, new Runnable() {
             @Override public void run() {
                 announceGateOpen = true;   // 声明已通过（或本来已同意过）→ 放行公告
@@ -104,7 +97,7 @@ public class MainActivity extends UiActivity {
         TextView about = findViewById(R.id.tv_about);
         if (about != null) {
             about.setText("v" + versionName());
-            // 方案 F：版本行兼做关于页入口（主屏一级位已满 2×2，用最轻的方式加入口）
+            // 版本行兼作关于页入口
             about.setOnClickListener(new View.OnClickListener() {
                 @Override
                 public void onClick(View v) {
@@ -201,12 +194,8 @@ public class MainActivity extends UiActivity {
     /** 诊断面板已收进设置页（并补了 WebView 版本/屏形/缩放/看过条数），主屏不再留重复入口 */
 
     /**
-     * 公告（Cloudflare 三件之①）：**弹窗**形态（2026-09-30 用户拍板，banner 太不起眼）。
-     * 口径：启动时拉一次 + 进设置页拉一次；有未读公告才弹；任何关闭都记 lastReadId（不反复打扰）；
-     * 拉不到就静默。缓存里的公告回到主屏也能立刻弹（设置页拉到的新公告不用等下次启动）。
-     *
-     * ⚠️ 串行化（软件内问题 ①）：`announceGateOpen` 由免责声明的 onAccepted 置位。
-     * 下面两处都要判——**异步回调（网络回来）也要挡**，否则声明还开着的时候公告就冒出来了。
+     * 公告弹窗调度：启动与进设置页拉取，仅展示未读公告；关闭即记录 lastReadId，拉取失败静默跳过。
+     * 由 announceGateOpen 保证在免责声明通过后才弹出。
      */
     private void setupAnnounce() {
         if (!announceGateOpen) {

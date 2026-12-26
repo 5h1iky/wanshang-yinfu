@@ -32,14 +32,10 @@ public interface ChatPort {
     void openConversation(String name);
 
     /**
-     * 打开会话（稳定身份优先，2026-11-07 审计）。
+     * 按稳定身份打开会话。
      *
-     * @param key  会话的稳定定位键（{@link com.dywatch.app.chat.model.Conversation#key}）：
-     *             原生 API 通道就是 conversation_id；DOM 通道是页面内定位键（可能只是行号）。
-     * @param name 会话显示名，仅用于展示 / 老通道兼容。**禁止**用名称前缀匹配来选会话。
-     *
-     * 默认实现只把 name 传给老通道（WebView / kernel 的桥只认名字）。
-     * ApiChatPort 会覆盖它，用 key 精确查 conversation_id，name 只做唯一精确兜底。
+     * @param key  稳定定位键（原生通道为 conversation_id，网页通道为页面行键）
+     * @param name 显示名称，仅用于展示或网页通道兼容，禁止前缀模糊匹配
      */
     default void openConversation(String key, String name) {
         openConversation(name);
@@ -56,15 +52,10 @@ public interface ChatPort {
     }
 
     /**
-     * 发一条文本。
+     * 发送一条文本消息。
      *
-     * @param cb 可为 null。非 null 时通道在**服务端给出结果**后回调；
-     *           通道不支持结果回传（WebView/kernel）时不会调它，UI 按超时兜底。
-     * @return **false = 这次根本没发出去**（通道未就绪/未登录/目标缺失），调用方不要显示本地气泡；
-     *         true = 已交给通道，结果再看 {@code cb}。
-     *
-     * ⚠️ 2026-11-07 代码审计 H4：原来是 void，UI 无条件追加"我"的气泡 ——
-     *    未登录/引擎未就绪时用户看到消息已发出，其实服务端根本没收到。现在必须能区分。
+     * @param cb 非空时在收到服务端/通道终态或超时后回调
+     * @return false 表示通道未就绪或参数无效未发出（UI 不应追加本地回声）；true 表示已受理
      */
     boolean sendText(String text, SendCallback cb);
 
@@ -77,12 +68,7 @@ public interface ChatPort {
     /** 页面销毁时解除监听（引擎本身可能复用，不能连带销毁） */
     void setListenerDetached(ChatEngine.Listener listener);
 
-    /**
-     * 发送结果（2026-11-07 审计 H4 新增；0.9.3 起原生/WebView/kernel 三通道均已接入确定性回调）。
-     *
-     * {@link #sendText} 返回 true 只代表"已交给通道"；真正的发送结果（或超时）从这里回来。
-     * UI 在 ok=false 时撤回乐观气泡并回填输入框，不能继续显示成已发出。
-     */
+    /** 文本发送终态回调；ok=false 时 UI 应撤回乐观气泡并回填草稿 */
     interface SendCallback {
         /**
          * @param ok     true = 服务端已接受；false = 已尝试但失败

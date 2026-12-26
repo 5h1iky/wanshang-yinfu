@@ -1,17 +1,9 @@
 package com.dywatch.app.chat.api;
 
-// IM 原生实现：读（会话/消息/历史）+ 发（文本）。
-//
-// 协议基线全部来自 2026-11-07 真机实测（`调研\19`、`调研\20`），要点：
-//   · 会话列表 + 每个会话最近 20 条：POST /v1/message/get_message_by_init     (cmd=2043)
-//   · 更早的历史消息：            POST /v1/message/get_message_by_index_v2_range (cmd=2041)
-//   · 发送文本：                  POST /v1/message/send                        (cmd=100，见 ImSend)
-//   · 读接口 URL **零参数**、请求头只要 4 个、鉴权纯靠 cookie —— 没有 a_bogus 障碍
-//
-// ⚠️ 三条纪律：
-//   1. **节流**。读接口有限频（高频重放触发 "too many requests"），相邻请求 ≥3s。
-//   2. **不打日志正文**。消息内容属隐私，日志只记条数与状态。
-//   3. **发送必须凭证齐全**。残缺的票据链会被 KICK（见 ImSend 的硬闸门）。
+// 原生 IM 协议读取接口：
+// - 会话列表与最近消息：POST /v1/message/get_message_by_init (cmd=2043)
+// - 历史消息分页：POST /v1/message/get_message_by_index_v2_range (cmd=2041)
+// 约束：内置最小请求间隔节流；日志仅记条数与状态，不记录消息正文。
 
 import com.dywatch.app.util.AppLog;
 
@@ -40,7 +32,7 @@ public final class ImApi {
 
     private static final MediaType PROTO = MediaType.parse("application/x-protobuf");
 
-    /** cmd 常量（实测值） */
+    /** IM 协议命令号常量 */
     private static final int CMD_INIT = 2043;
     private static final int SUB_INIT = 10001;
     private static final int CMD_RANGE = 2041;
@@ -48,7 +40,7 @@ public final class ImApi {
     private static final String SDK_VERSION = "0.1.8";
     private static final String FEAT = "0d50935:feat/pc-im-group";
 
-    /** 节流：相邻两次请求的最小间隔（真机实测有限频，保守取 3s） */
+    /** 相邻读请求的最小节流间隔（3 秒） */
     private static final long MIN_INTERVAL_MS = 3000L;
 
     /** MessageDirection.OLDER */
@@ -140,13 +132,7 @@ public final class ImApi {
 
     // ---------- 请求体构造（纯函数，可单测） ----------
 
-    /**
-     * 通用信封（字段与真机抓包逐一对齐）。
-     *
-     * ⚠️ 2026-11-07 实测踩坑：漏掉 f18/f21/f22 时服务端返回 **"empty token"**（误导性错误，
-     * 与编码 bug 的表现一模一样）。这三个字段是平台标识，必须带：
-     *   f18 = 1 / f21 = "douyin_web" / f22 = "web_sdk"
-     */
+    /** 构建 IM 请求通用信封；f18/f21/f22 为必需平台标识字段 */
     static byte[] buildEnvelope(int cmd, int sub, int seq, byte[] cmdPayload) {
         return buildEnvelope(cmd, sub, seq, cmdPayload, 393, 873);
     }
@@ -168,7 +154,7 @@ public final class ImApi {
                 .string(11, "douyin_pc")
                 .string(14, "360000");
 
-        // f15：设备/环境 kv（实测 17 组；顺序与键名照抄真实请求）
+        // f15：客户端环境键值对
         env.message(15, kv("session_aid", "6383"));
         env.message(15, kv("session_did", "0"));
         env.message(15, kv("app_name", "douyin_pc"));
@@ -180,7 +166,7 @@ public final class ImApi {
         env.message(15, kv("browser_name", "Chrome"));
         env.message(15, kv("browser_version", "135.0.0.0"));
         env.message(15, kv("browser_online", "true"));
-        // ⚠️ 这两组实测不是桌面分辨率，而是**渲染窗口**尺寸；写 2560x1440 会被服务端判为不一致
+        // 这两组参数代表渲染视口尺寸，需与客户端环境参数保持一致
         env.message(15, kv("screen_width", String.valueOf(screenW)));
         env.message(15, kv("screen_height", String.valueOf(screenH)));
         env.message(15, kv("referer", ""));
@@ -241,7 +227,7 @@ public final class ImApi {
     /**
      * 解析单个会话。
      *
-     * ⚠️ 实测结构有两层：
+     * 响应结构分两层：
      *   f1 (约 1KB) = 会话容器 ← 里面才是真正的会话元信息（ConversationInfoV2）
      *   f2 × N      = 最近消息（MessageBody）
      * 早期版本把外层 f1 直接当 conversation_id，解析出的是带前缀字节的乱串。
@@ -282,9 +268,7 @@ public final class ImApi {
                 if (m.wire != Pb.W_LEN) continue;
                 ImModels.Msg msg = parseMsg(m.asBytes());
                 if (msg != null) {
-                    // 方向在**解析时**就定好（selfUid 来自响应顶层 f13）。
-                    // 放在这里而不是 UI 层，是因为它纯属协议语义，能在 JVM 里被单测钉住；
-                    // 2026-11-07 真机"消息全判成我"就是这条判据没被覆盖到。
+                    // 解析阶段依据响应顶层 selfUid 直接确定消息收发方向
                     if (c.selfUid != 0 && msg.senderUid != 0) {
                         msg.direction = msg.senderUid == c.selfUid ? ImModels.Msg.OUT : ImModels.Msg.IN;
                     }
@@ -345,22 +329,10 @@ public final class ImApi {
     }
 
     /**
-     * 解析单条消息。字段号以**官方 proto**（MessageBody）为准：
-     *
-     *   f1  = conversation_id (string)
-     *   f2  = conversation_type
-     *   f3  = server_message_id
-     *   f4  = index_in_conversation      ← 序号，不是时间戳
-     *   f5  = conversation_short_id
-     *   f6  = message_type               （7=文本 5=表情 17=语音 27=图片 8=分享视频）
-     *   f7  = sender (uid)
-     *   f8  = content (JSON 字符串)
-     *   f9  = ext (map，重复的 {f1,f2})
-     *   f10 = create_time                ← 时间戳在这里（毫秒）
-     *   f14 = sec_sender
-     *
-     * ⚠️ 2026-11-07 教训：我最初手工解析把 f4 当时间戳、f13 当序号，全部错位。
-     *    上游 proto 就在 `tools/douyin-spider-ref/`，**应先读定义再解析**。
+     * 解析单条消息体（MessageBody）：
+     * f1=conversation_id, f2=conversation_type, f3=server_message_id,
+     * f4=index_in_conversation, f5=conversation_short_id, f6=message_type,
+     * f7=sender, f8=content, f9=ext, f10=create_time(ms), f14=sec_sender。
      */
     static ImModels.Msg parseMsg(byte[] buf) {
         try {
@@ -484,7 +456,7 @@ public final class ImApi {
         }
     }
 
-    /** 简单节流：保证相邻请求间隔 ≥ MIN_INTERVAL_MS（实测限频） */
+    /** 请求节流：确保相邻读请求间隔不少于 MIN_INTERVAL_MS */
     private void throttle() throws IOException {
         long now = System.currentTimeMillis();
         long wait = MIN_INTERVAL_MS - (now - mLastRequestAt);

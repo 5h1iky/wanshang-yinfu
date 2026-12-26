@@ -60,7 +60,7 @@ public class NewFeatureParseTest {
         assertEquals("r2", partition.get(0).webRid);
         assertEquals("n2", partition.get(0).ownerName);
 
-        // 手机实测：搜索结果 data[].lives 是对象，web_rid 位于字符串化 rawdata。
+        // 兼容 lives 为对象且 web_rid 位于字符串化 rawdata 中的结构
         List<DouyinApi.LiveRoom> wrapped = DouyinApi.parseLiveRooms(json(
                 "{\"data\":[{\"lives\":{\"rawdata\":"
                         + "\"{\\\"room\\\":{\\\"web_rid\\\":\\\"r3\\\",\\\"title\\\":\\\"t3\\\"}}\","
@@ -83,7 +83,7 @@ public class NewFeatureParseTest {
     }
 
     @Test public void notice_usesRealGeneralNoticeAndCommentAwemeShape() {
-        // 结构与手机实测一致（仅保留键名，不含用户数据）。
+        // 使用脱敏结构样本（仅保留键名，不含用户数据）。
         String json = "{\"notice_list_v2\":["
                 + "{\"nid_str\":\"a\",\"create_time\":0,\"general_notice\":{\"sender_name\":\"n\",\"content\":\"c\"},"
                 + "\"aweme_id\":\"1\"},"

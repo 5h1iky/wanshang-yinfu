@@ -1,7 +1,6 @@
 package com.dywatch.app.chat;
 
-// M3 聊天页（自写极简三件套，ChatKit 评估结论：手机尺寸假设过重、圆表小屏需重写大半布局 → 按预案自写）。
-// 协议层走架构 A：ChatEngine（隐藏 WebView + JS 桥）承载页面 SDK，本页只做手表友好 UI。
+// 手表聊天页：负责消息气泡列表、快捷回复及基于确定性发送状态机的消息收发。
 
 import android.os.Bundle;
 import android.text.TextUtils;
@@ -41,7 +40,7 @@ public class ChatActivity extends UiActivity implements ChatEngine.Listener {
     /** 稳定会话 key（原生通道=conversation_id）；可能为 null（老 WebView 通道只有 name） */
     private String mConvKey;
     private String mConvName;
-    /** 本次发送的草稿：成功才丢，失败/超时回填（审计 M6 同款思路） */
+    /** 当前在途发送草稿：成功时清除，失败或超时时回填输入框 */
     private String mDraft;
     /** 本次发送的本地回声：失败时要撤回，不能留“已发送”假象 */
     private ChatMessage mLocalEcho;
@@ -82,7 +81,7 @@ public class ChatActivity extends UiActivity implements ChatEngine.Listener {
         mInput = findViewById(R.id.et_input);
         mHint = findViewById(R.id.tv_chat_hint);
         mSendButton = findViewById(R.id.btn_send);
-        // 方案 C：输入框 = 正文面，吃「字体大小」（发送键/快捷回复条等 chrome 不跟）
+        // 输入框属于正文阅读面，跟随全局字号缩放
         com.dywatch.app.ui.Fonts.scale(mInput, R.dimen.t_body);
         mConvKey = getIntent().getStringExtra(EXTRA_CONV_KEY);
         mConvName = getIntent().getStringExtra(EXTRA_CONV_NAME);
@@ -120,11 +119,7 @@ public class ChatActivity extends UiActivity implements ChatEngine.Listener {
             }
         });
 
-        // 手表快捷回复（输入层自研部分：先给常用短语，语音后补）
-        // ⚠️ 传页面根（this）而不是 bar 自己：wire() 里要按 id 找 bar 来控制整条显隐，
-        //    传 bar 时靠"findViewById 命中自身"这条边角行为才能work，太脆。
-        // ⚠️ 文案不再写死（软件内问题 ③b）：从 Settings 读用户自己编辑的那 4 个槽位，
-        //    默认值就是原来写死这套（好/在忙/稍等/😂）；留空的槽位 wire() 会自动隐藏按钮。
+        // 绑定可自定义 4 槽位快捷回复条（传入 Activity 根视图以便控制整条显隐，留空槽位自动隐藏）
         com.dywatch.app.ui.QuickReply.wire(this,
                 com.dywatch.app.ui.Settings.quickReplyTexts(this),
                 new com.dywatch.app.ui.QuickReply.Pick() {
@@ -150,16 +145,11 @@ public class ChatActivity extends UiActivity implements ChatEngine.Listener {
     }
 
     /**
-     * 发送状态机（2026-11-07 审计 H4 + 私信链路修复）。
+     * 发送状态机：获取在途锁 -> 暂存草稿并插入本地回声 -> 交由通道发送；
+     * 发送拒绝、失败或超时均撤回本地回声并回填草稿。
      *
-     * 顺序很关键：
-     *   ① 先拿 in-flight 锁（同一时刻只允许一条）；
-     *   ② 记住草稿、清空输入框、插入本地回声；
-     *   ③ 调用通道；返回 false（根本没发）或回调失败 → 撤回回声 + 回填草稿；
-     *   ④ 超时也走同一个终态，绝不让按钮永久锁死。
-     *
-     * @param clearInput true=发送键（清空输入框）；false=快捷回复（保留用户原草稿）
-     * @return true = 通道已接手；false = 根本没发出去
+     * @param clearInput true 表示手动发送并清空输入框；false 表示快捷回复保留原草稿
+     * @return true 表示通道已受理；false 表示未能发送
      */
     private boolean submitSend(final String text, boolean clearInput) {
         if (TextUtils.isEmpty(text)) return false;
@@ -354,20 +344,16 @@ public class ChatActivity extends UiActivity implements ChatEngine.Listener {
 
     @Override
     public void onAuth(boolean ok, String message) {
-        // 脱敏（审计 H3）：成功那一路的 message 是"已登录 <昵称>"，昵称属于账号身份，不落盘；
-        // 失败那一路的 message 是诊断信息（状态码/异常），过一遍 safeText 去掉可能夹带的内容。
+        // 仅记录脱敏后的登录状态，不输出账号昵称
         AppLog.i("chat", "登录态: ok=" + ok + (ok ? "（已带昵称）" : " " + BridgeLog.safeText(message)));
-        // 登录正常不占提示行；只有异常才提示（旧版一律写一行，白吃手表高度）
+        // 登录正常时隐藏提示行以节省表盘高度
         if (!ok) {
             hint("⚠ " + message);
             com.dywatch.app.ui.Loading.show(this, false);
         }
     }
 
-    /**
-     * 引擎还在热身（2026-10-01）：等待 ≠ 失败。
-     * 会话列表页同样改过这一点——用户反馈"刚进页面就报通道异常，几秒后自己又好了"。
-     */
+    /** 引擎预热中属于正常等待态，展示加载进度而非错误提示 */
     @Override
     public void onEngineWaiting(String why) {
         if (System.currentTimeMillis() - mOpenedAt < LegacyKernel.FIRST_LOAD_BUDGET_MS) {
@@ -376,10 +362,7 @@ public class ChatActivity extends UiActivity implements ChatEngine.Listener {
         }
     }
 
-    /**
-     * 真·错误：**首屏预算内不当失败显示**（真机实测这类错误常常只是"页面还没就绪"的连带反应），
-     * 预算内显示加载进度并继续转圈；真错误照原样进日志。预算耗尽才是终态。
-     */
+    /** 首屏预算内将初始化期异常降级为等待提示（原始错误记入日志），超预算后展示终态 */
     @Override
     public void onEngineError(String err) {
         AppLog.i("chat", "通道异常: " + err);

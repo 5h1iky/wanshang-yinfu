@@ -13,12 +13,7 @@ import java.io.FileOutputStream;
 import java.nio.charset.Charset;
 import java.nio.file.Files;
 
-/**
- * 日志文件裁剪的单测（2026-10-01，用户问"日志会不会一直存着、应用不会变大吗"）。
- *
- * 老实现只追加、永不清理；这里锁死"到线就砍、留下的是完整的行、文件确实变小"。
- * 纯 java.io，不碰 Android（AppLog.trim 是可测的静态方法）。
- */
+/** AppLog.trim 日志文件按行裁剪单元测试。 */
 public class AppLogTrimTest {
 
     private static final Charset UTF8 = Charset.forName("UTF-8");

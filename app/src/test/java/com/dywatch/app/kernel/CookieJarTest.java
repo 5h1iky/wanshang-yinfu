@@ -9,13 +9,7 @@ import org.junit.Test;
 import java.util.List;
 import java.util.Map;
 
-/**
- * 内核版 cookie 传递的纯逻辑单测（2026-10-25，kernel 变体）。
- *
- * 为什么值得测：内核版要把 `LoginManager` 存的 cookie 头灌进 Gecko 的 cookie 仓，
- * 这段解析一旦出错（少一条 ttwid / 值被截断），现象是"页面能开但没登录"，
- * 排查成本极高。纯函数先锁住。
- */
+/** kernel 变体 Cookie 头解析与结构转换纯逻辑单元测试。 */
 public class CookieJarTest {
 
     @Test

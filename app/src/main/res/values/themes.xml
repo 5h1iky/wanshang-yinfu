@@ -1,9 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
-    <!--
-      全站深色。Material3 默认 colorPrimary 是薰衣草紫，会把 Button/控件染成
-      与深蓝配色冲突的淡紫（真机实测：发送键、快捷回复都变紫）——这里统一换成我们的 accent。
-    -->
+    <!-- 深色主题：使用色板 accent 覆盖 Material3 默认 colorPrimary -->
     <style name="Theme.Dywatch" parent="Theme.Material3.DayNight.NoActionBar">
         <item name="android:windowBackground">@color/bg_base</item>
         <item name="colorPrimary">@color/accent</item>

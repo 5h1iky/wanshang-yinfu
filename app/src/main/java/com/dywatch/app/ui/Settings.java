@@ -31,15 +31,7 @@ public final class Settings {
         sp(c).edit().putFloat("ui_scale", WatchPreviewSpec.clampUiScale(v)).apply();
     }
 
-    /**
-     * 字号缩放（2026-09-27 新增，用户要求"能调字体大小"）。
-     *
-     * 与「界面缩放」的分工（两者可叠加，互不干扰）：
-     *   - 界面缩放 = 改逻辑密度 → dp 和 sp **一起**变大（整体变大，控件也变大）
-     *   - 字体大小 = 只改 Configuration.fontScale → **只有 sp 文字**变大，控件尺寸不动
-     * 所以"字看不清但控件够大"时调这个，"整页都太小"时调界面缩放。
-     * 上限 1.6：再大 11sp 的小字会挤成两行，手表上反而更难读。
-     */
+    /** 正文字号缩放系数（上限 1.6，与全局界面缩放独立叠加） */
     public static float fontScale(Context c) {
         float v = sp(c).getFloat("font_scale", 1.0f);
         if (v < 0.7f || v > 1.6f) return 1.0f;   // 脏数据兜底（改坏了不至于起不来）
@@ -50,13 +42,7 @@ public final class Settings {
         sp(c).edit().putFloat("font_scale", v).apply();
     }
 
-    /**
-     * 快捷回复条是否显示。
-     * ⚠️ 默认 **false**（软件内问题 ③a，2026-10-01 用户拍板"默认改关"）：
-     * 它是"省打字"的辅助，不是每个人都想要，默认别占那一行。
-     * 注意这里**只改默认值**：老用户 SharedPreferences 里已经有这个键（true/false），
-     * 读取时一律以存的值为准 → 已装旧版的人不会因为升级而突然发现快捷条消失。
-     */
+    /** 快捷回复条是否显示（新装默认关闭，已有偏好保持原值） */
     public static boolean quickReplyVisible(Context c) {
         return sp(c).getBoolean("quick_reply_visible", false);
     }
@@ -65,19 +51,7 @@ public final class Settings {
         sp(c).edit().putBoolean("quick_reply_visible", v).apply();
     }
 
-    /**
-     * 一次性迁移（0.8.0 起，软件内问题 ③a）。
-     *
-     * 起因：把「快捷回复条」的默认值从 true 改成 false 时，**只改默认值是不够的**——
-     * 老用户里凡是**从没点过那个开关**的人，存储里压根没有这个键，于是升级后
-     * 会跟着新默认值变成"关"，快捷条凭空消失。方案里承诺的"老用户不受影响"就不成立。
-     *
-     * 做法：老安装（判定 = 免责声明已同意过，说明这个 App 数据早就存在）若从没存过这个键，
-     * 就补写 `true`——保持它原来的观感；全新安装（还没同意过声明）不写 → 用新默认 false，
-     * 这就是用户要的"默认改关"。用独立键记"迁移已做"，只跑一次，之后用户怎么改都不会被覆盖。
-     *
-     * 调用点：MainActivity.onCreate 最前面（早于任何设置读写）。
-     */
+    /** 首次升级一次性迁移：为已同意过免责声明且未显式保存该键的旧安装补写默认开启值 */
     public static void migrateQuickReplyDefaultOnce(Context c) {
         SharedPreferences p = sp(c);
         if (p.getBoolean("migrate_qr_default_080", false)) return;
@@ -89,11 +63,7 @@ public final class Settings {
         e.apply();
     }
 
-    /**
-     * 快捷回复的 4 个槽位文案（软件内问题 ③b，2026-10-01）。
-     * 聊天页与评论页**共用这一套**；某个槽位留空 → 该按钮隐藏（所以无需"数量"设置）。
-     * 键是 4 个独立的 `qr_1..qr_4`（不拼字符串、无转义坑）。
-     */
+    /** 读取 4 个快捷回复槽位文案（聊天与评论共用，留空槽位自动隐藏） */
     public static String[] quickReplyTexts(Context c) {
         SharedPreferences p = sp(c);
         String[] raw = new String[QuickReplyTexts.SLOTS];
@@ -156,7 +126,7 @@ public final class Settings {
                 .apply();
     }
 
-    /** 越界不保存（照抄 BiliClient 的保护思路，但给个明确上限而不是静默丢弃） */
+    /** 将边距百分比限制在合法区间 [0, 30] */
     private static int clampPercent(int p) {
         if (p < 0) return 0;
         return Math.min(p, 30);
@@ -191,7 +161,7 @@ public final class Settings {
 
     /**
      * 表冠滚动：默认关。有的手表表冠本来就能靠焦点导航滚动，我们再抢一次事件会双重滚，
-     * 所以做成开关 + 灵敏度，而不是无条件接管（方案 §10.5：表冠是加分项，不依赖）。
+     * 提供独立开关与灵敏度配置，按需启用。
      */
     public static boolean rotaryEnabled(Context c) {
         return sp(c).getBoolean("rotary_enabled", false);
@@ -241,13 +211,7 @@ public final class Settings {
         sp(c).edit().putBoolean("kernel_interaction", v).apply();
     }
 
-    /**
-     * 全屏手势开关（软件内问题 ⑤，2026-10-01，默认开）。
-     *
-     * 借鉴 BiliClient 的 `player_scale` / `player_doublemove` 开关思路：双指缩放/平移是"用得上的人
-     * 很需要、用不上的人会误触"的功能，给一个总开关比争论默认值省事。
-     * 关掉后全屏里仍可单击显隐控件条、按钮照常可用，只是不再缩放/平移。
-     */
+    /** 全屏双指缩放与平移手势开关（默认开启） */
     public static boolean fullscreenGesture(Context c) {
         return sp(c).getBoolean("fullscreen_gesture", true);
     }

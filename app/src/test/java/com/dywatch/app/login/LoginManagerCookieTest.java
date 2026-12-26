@@ -6,13 +6,7 @@ import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
-/**
- * cookie 回写的域名补全（2026-10-01 真实踩坑：会话"回写成功"却拉不到会话）。
- *
- * 背景：`CookieManager.setCookie(url, "k=v")` 写出的是 **host-only** cookie（只对 www.douyin.com 生效），
- * 而登录会话是 `.douyin.com` 的**域 cookie**（imapi 等子域也要带）。只回写 host-only 时：
- * 页面能开、脚本正常、就是没有会话数据。所以回写时必须显式补 Domain/Path。
- */
+/** 验证回写 Cookie 时自动补全 Domain=.douyin.com 与 Path=/，保证子域共享会话。 */
 public class LoginManagerCookieTest {
 
     @Test

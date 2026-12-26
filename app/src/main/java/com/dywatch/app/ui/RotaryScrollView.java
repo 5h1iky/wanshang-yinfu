@@ -4,7 +4,7 @@ package com.dywatch.app.ui;
 //
 // 为什么默认关：部分手表的表冠本来就能通过焦点导航滚动，这里再抢一次事件会双重滚动。
 // 所以做成设置里的开关 + 灵敏度，而不是无条件接管。
-// 方案 §10.5：表冠是加分项，功能上不依赖它——没有表冠的设备这些页面靠触摸照常滚。
+// 表冠滚动为可选增强能力，无表冠设备仍可正常触摸滚动。
 
 import android.content.Context;
 import android.graphics.Canvas;

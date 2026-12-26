@@ -1,10 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  手表主屏 = 导航根（方案 §10）。
-  旧版是 5 条全宽按钮，纵向约 400dp，186dpi 圆屏可用高只有约 275dp —— 必然溢出。
-  现在：一级功能做成 2×2 图标卡，次要动作压成底部一行；整体再套 ScrollView 兜底，
-  这样即使某块表更矮也只是能滚，不会把「退出」挤出屏幕。
--->
+<!-- 手表主屏导航入口：2x2 主功能卡片、次级入口与底部退出行 -->
 <com.dywatch.app.ui.RotaryScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
@@ -22,10 +17,7 @@
         android:paddingTop="@dimen/s3"
         android:paddingBottom="@dimen/s4">
 
-        <!--
-          公告改为弹窗形态（2026-09-30 用户拍板）：顶部细 banner 太不起眼，已移除。
-          弹窗由 ui/AnnounceDialog 统一负责（有未读公告才弹，任何关闭都记 lastReadId）。
-        -->
+        <!-- 未读公告通过 AnnounceDialog 弹窗展示 -->
 
         <TextView
             android:id="@+id/tv_title"
@@ -170,14 +162,7 @@
                 android:textSize="@dimen/t_caption" />
         </LinearLayout>
 
-        <!--
-          次要动作：只留退出。原先这里还有个「诊断」，但诊断已经收进设置页
-          （且比主屏版更全，多了缩放/屏形/边距/看过条数），同一功能两个入口白占一格一级位。
-          手表无手势无按键，退出必须显式存在（方案 §10）。
-          ⚠️ 2026-09-27 v2：Button 改 TextView——Material3 的 Button 会拿 colorPrimary
-             染自定义背景（backgroundTint=@null 也压不住，真机实测「退出应用」变成
-             浅灰底+浅灰字不可见）。SettingsActivity 的 addBase() 一直是 TextView，从没出过事。
-        -->
+        <!-- 底部退出入口：使用 TextView 避免 Material3 Button 覆盖自定义深色背景 -->
         <TextView
             android:id="@+id/btn_exit"
             android:layout_width="match_parent"

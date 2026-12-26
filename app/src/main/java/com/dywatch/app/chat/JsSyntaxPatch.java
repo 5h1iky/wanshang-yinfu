@@ -1,32 +1,13 @@
 package com.dywatch.app.chat;
 
-// 老内核语法补丁（方案 A）：把抖音私信 JS 里 Chromium 83 解析不了的语法**就地改写**，
-// 让老内核也能加载。零新增依赖、零 APK 体积增加。
+// 旧版系统 WebView（Chromium < 92）JS 语法兼容改写器（纯 Java，无第三方依赖）。
 //
-// 为什么要这个（真机坐实的根因，2026-10-01）：
-//   手表 WebView = Chromium 83；抖音私信微前端（pcim）用了更新的语法，解析直接失败：
-//     Uncaught SyntaxError: Unexpected token '='  → ??=          （需 Chrome 85）
-//     Uncaught SyntaxError: Unexpected token '('  → 类私有方法   （需 Chrome 84）
-//     （还有类字段无初始化 value;                 需 Chrome 93）
-//   解析失败 → 整个私信模块不执行 → 桥抓到 conversations: items[] → 界面永远"等待中"。
+// 就地改写三类高版本语法：
+// 1. 类私有标识符 (#x -> __dy_x)
+// 2. 逻辑空值赋值 (a ??= b -> a = a ?? b)
+// 3. 无初始化值类字段 (x; -> x = undefined;)
 //
-// 三类改造：
-//   ① 私有标识符 #x     → __dy_x         （声明处与使用处用同一规则，故自动同步）
-//   ② 逻辑赋值 a ??= b  → a = a ?? b
-//   ③ 类字段无初始化 x; → x = undefined; （有初始化的不动，Chrome 72+ 已支持）
-//
-// ⚠️ 设计取舍：真正的语义降级（Babel）要用 WeakMap/WeakSet 模拟私有性，产物 +22KB 且需
-//    整套运行时辅助，跑不进 Android。本项目只是加载第三方页面做 DOM 抓取，不依赖私有语义，
-//    所以**重命名即可**（只要不撞名就行为等价）。已用 __dy_ 前缀降低撞名概率。
-//
-// ⚠️ 扫描器设计（本类最易错处，真机踩了三次坑才定稿）：
-//   这是个**字符状态机**，不是真正的 JS 解析器。压缩后的 bundle 是超长单行，
-//   一旦某处误判（正则里的 /\sedg\//i、转义的 \\ 、URL 的 //），状态会"永不结束"
-//   → 从该点起后面全部被跳过 → 数百处目标一处都找不到（且现象极具迷惑性）。
-//   因此**每个状态都带"破坏半径"上限**：超过上限就判定误判并强制退出。
-//   宁可偶尔把注释/字符串当代码，也绝不能把整个文件吞掉。
-//
-// 纯 Java、无 Android 依赖 → 可直接 JVM 单测（见 JsSyntaxPatchTest，含真实 bug 的回归用例）。
+// 词法状态机对注释/正则/字符串均设最大扫描半径，防止压缩单行脚本误判导致吞掉后续代码。
 
 public final class JsSyntaxPatch {
 
@@ -265,11 +246,7 @@ public final class JsSyntaxPatch {
         return -1;
     }
 
-    /**
-     * 判断 pos 处的 `/` 是不是注释起点。
-     * 只看 `//` 会误伤 URL（"http://x"）；而压缩 bundle 是超长单行，
-     * 一旦误判，状态永不结束 → 后面全被吞。故用"前一个有意义字符"做启发式判别。
-     */
+    /** 结合前一个有效字符启发式判断 / 是否为注释起点，避免误伤字符串中的 URL 协议头 */
     private static boolean isCommentStart(StringBuilder sb, int pos) {
         for (int k = pos - 1; k >= 0; k--) {
             char p = sb.charAt(k);
@@ -282,11 +259,7 @@ public final class JsSyntaxPatch {
         return true;
     }
 
-    /**
-     * 判断 pos 处字符是否被反斜杠转义。
-     * ⚠️ 不能只写 `prev != '\\'`：`"a\\"`（字符串以两个反斜杠结尾）会被误判成引号被转义
-     *    → 字符串状态永不结束。正确做法：往前数连续反斜杠，**奇数**才是转义。
-     */
+    /** 统计 pos 之前连续反斜杠数量，奇数表示被转义，避免将末尾双反斜杠误判为转义引号 */
     private static boolean escapedBefore(StringBuilder sb, int pos) {
         int bs = 0;
         for (int k = pos - 1; k >= 0 && sb.charAt(k) == '\\'; k--) bs++;

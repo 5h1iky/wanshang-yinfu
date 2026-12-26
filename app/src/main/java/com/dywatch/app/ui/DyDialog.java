@@ -1,16 +1,6 @@
 package com.dywatch.app.ui;
 
-// 自绘弹窗组件（2026-09-30）。
-//
-// 为什么不用 AlertDialog：用户反馈「怎么又用系统自带的那个了」——系统弹窗的灰底、
-// 系统按钮字体、系统圆角，跟 App 的深色卡片 + 胶囊按钮完全不是一套语言。
-// 这里用 android.app.Dialog + 自绘布局，视觉与「设置行」一致（bg_dialog / DyDialogButton）。
-//
-// 行为约定：
-//   - 宽度 = 屏宽 92%（手表圆屏也不贴边），高度自适应，正文超高则限高滚动（手表屏矮必须有）
-//   - 正文是"阅读面" → 交给 Fonts.scale 跟随「字体大小」设置；标题/按钮属 chrome，不缩放
-//   - 任何关闭方式（按钮 / 返回键 / 点外部）都会回调 onDismiss，供调用方记账（如公告记已读）
-//   - 用 Activity 做 Context（弹窗要挂在 Activity 上，且需要主题）
+// 统一深色手表自绘弹窗组件（宽度按视口 92% 自适应，正文区按屏高限高滚动并跟随正文字号缩放）。
 
 import android.app.Activity;
 import android.app.Dialog;

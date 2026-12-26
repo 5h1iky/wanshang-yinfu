@@ -25,18 +25,8 @@ import xyz.doikki.videoplayer.player.VideoView;
 import xyz.doikki.videoplayer.util.L;
 
 /**
- * 抖音式 item 控制视图（方案 D；2026-09-27 六修：面板控件并入本视图）。
- *
- * 交互（用户拍板 + 两轮实测反馈定稿）：
- *   单击画面 = 呼出/收起面板（中央暂停键 + 进度条，4s 无操作自动收，暂停时常显）；
- *   点暂停键 = 暂停/继续；拖进度条 = seek——两者都是**本视图的直接子视图**，
- *   触摸天然可达（上一版放 controller 层被本视图盖住：键点不动、条拖不动，用户两连报）；
- *   双击左右半屏 = ±10s；上下滑切视频 = ViewPager。
- *
- * 面板显隐仍走 BaseVideoController 的 show()/hide()（自带 4s fadeOut 计时），
- * 本类实现 IControlComponent.onVisibilityChanged 同步子视图显隐——
- * controller 的 handleVisibilityChanged 会把事件分发给所有注册过的 component。
- */
+     * 单个视频页交互控制视图：处理单击显隐面板、暂停/续播、拖动进度、双击 ±10s 及全屏入口。
+     */
 public class TikTokView extends FrameLayout implements IControlComponent {
 
     private final ImageView thumb;
@@ -127,8 +117,7 @@ public class TikTokView extends FrameLayout implements IControlComponent {
             });
         }
 
-        // 全屏入口（2026-10-01 软件内问题 ⑤）：进度条左侧那个键。
-        // 只发通知，进/退全屏由页面（FeedActivity）统一处理——播放器实例在页面手里。
+        // 全屏切换按钮，委托宿主页统一操作播放器状态
         if (mFullscreenBtn != null) {
             mFullscreenBtn.setOnClickListener(new OnClickListener() {
                 @Override
@@ -157,9 +146,7 @@ public class TikTokView extends FrameLayout implements IControlComponent {
                 }
             });
         }
-        // 进度条：面板呼出后直接拖。⚠️ 拖动期间只记目标位置、松手才 seek 一次——
-        // （用户实测：逐次 seekTo 会让内核高频进 BUFFERING，最后一跳落在未缓冲区时
-        //   状态收不回来 = 拖完变暂停；单次 seek 无此问题，还省一堆无用流量）
+        // 拖动进度条时仅实时更新预览时间，松手后执行单次 seek 避免频繁触发缓冲
         if (mSeekBar != null) {
             mSeekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
                 @Override
@@ -243,11 +230,7 @@ public class TikTokView extends FrameLayout implements IControlComponent {
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
-        // 手表适配：**进度行**收窄到父宽 70% 水平居中（圆屏左右是圆形裁切区，铺满必被切）。
-        // ⚠️ 2026-10-01（软件内问题 ⑤）连带修复：进度条挪进横向容器后，SeekBar 的
-        //    LayoutParams 变成 LinearLayout.LayoutParams —— 老代码在这里强转成
-        //    FrameLayout.LayoutParams 会**直接 ClassCastException 崩掉**。
-        //    现在只改"行"自己的参数（行是 FrameLayout 的孩子），SeekBar 宽度交给 weight。
+        // 圆屏适配：进度条行收窄至父宽 70% 并居中，避免边缘裁切
         if (mProgressRow != null && w > 0) {
             FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) mProgressRow.getLayoutParams();
             int target = (int) (w * 0.76f);

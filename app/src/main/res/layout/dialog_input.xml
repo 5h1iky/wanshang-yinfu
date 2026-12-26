@@ -1,10 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  单行输入弹窗（软件内问题 ③b，2026-10-01）：给快捷回复槽位改文案用。
-  视觉沿用 DyDialog 一套：深色圆角卡 + 胶囊按钮。
-  ⚠️ 不能用系统 AlertDialog（用户否定过两次的红线）。
-  EditText 用 bg_pill 与聊天页输入框同语言；单行 + IME 动作键=完成。
--->
+<!-- 自绘单行输入弹窗布局 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"

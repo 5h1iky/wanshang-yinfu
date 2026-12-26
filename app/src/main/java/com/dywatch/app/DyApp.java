@@ -18,7 +18,7 @@ public class DyApp extends Application {
         AppLog.init(this);
         CrashShield.install(this);
         // webview 变体不再使用 GeckoView：旧 kernel 版本留下的 qgahcyt6 缓存
-        // 在升级后仍然占空间（实测可达数百 MB），启动时后台清掉，不阻塞首屏。
+        // 升级后可能残留较大体积，启动时在后台清理，不阻塞首屏。
         if (!"kernel".equals(BuildConfig.FLAVOR)) {
             new Thread(() -> {
                 long freed = com.dywatch.app.util.CacheManager.clearLegacyGeckoCache(DyApp.this);
@@ -30,7 +30,7 @@ public class DyApp extends Application {
         }
         // 会话 cookie 回写 WebView CookieStore（进程重启丢 cookie 的修复，见 LoginManager v2 注释）
         com.dywatch.app.login.LoginManager.restoreToCookieManager(this);
-        // debug 包开启 WebView 远程调试（CDP）：真机 DOM 校准聊天选择器用；release 包自动关闭
+        // 仅在可调试构建下开启 WebView 远程调试，release 构建自动关闭
         if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             android.webkit.WebView.setWebContentsDebuggingEnabled(true);
             AppLog.i("app", "WebView CDP 调试已开启（仅 debug 包）");

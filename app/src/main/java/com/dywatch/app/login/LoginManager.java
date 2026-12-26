@@ -1,12 +1,8 @@
 package com.dywatch.app.login;
 
-// 登录态管理（架构 A）：WebView 官方登录页完成后从 CookieManager 取会话存本机。
-// 红线 3：登录态只存用户自己的手表（SharedPreferences），开发者不持有任何凭证；不上传、不打日志。
-//
-// v2（真机踩坑修复）：WebView CookieStore 进程重启后会丢会话 cookie（实测：登录成功后
-// 重启 App，/chat 出登录墙、profile/self=用户未登录，而 SharedPreferences 备份完好）。
-// 对策两件套：①登录保存后 CookieManager.flush() 落盘；②App 启动/引擎启动前把备份 cookie
-// 回写 CookieManager（只补缺失键，不覆盖 WebView 里的新值）。
+// 登录会话本地存储与跨内核同步工具。
+// 会话仅存本机 SharedPreferences 与 WebView CookieManager，绝不上传或写入日志；
+// 启动引擎前幂等回写备份 Cookie，退出登录时全链路彻底清理。
 
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -49,7 +45,7 @@ public final class LoginManager {
         return c.contains("sessionid=");
     }
 
-    /** 证据式标记：会话经过 profile/self 实测通过才算已验证（防中间态/秒死会话误报） */
+    /** 会话验证标记：仅当 profile/self 返回有效 uid 后才置为 true */
     public static void setVerified(Context ctx, boolean ok) {
         ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().putBoolean(KEY_VERIFIED, ok).apply();
     }
@@ -97,28 +93,10 @@ public final class LoginManager {
     }
 
     /**
-     * 退出登录。
-     *
-     * ⚠️ 2026-10-01 用户反馈"清登录状态它清的只是软件，没清里面 Web 内核的登录状态"——**属实**，
-     * 而且不只是"显示不一致"，是隐私问题：会话的真正载体是 WebView 的 CookieManager
-     * （登录本来就是在这个 WebView 里做的），老实现只清了 SharedPreferences 里的**备份**，
-     * 于是：App 界面显示"未登录"，可 WebView 引擎照样是登录态 —— 私信还能收发，
-     * 把这块表给别人用，对方直接进的是你的账号。
-     *
-     * 所以这里必须三件一起做：
-     *   ① 清 SharedPreferences（老逻辑）
-     *   ② 清 WebView 的 cookie + WebStorage（localStorage 里也留过东西）
-     *   ③ **把引擎销毁**：内存里已经加载的页面还带着旧会话，只删 cookie 不重建，页面照样能用
+     * 退出登录：同步清理本地会话备份、WebView Cookie 与 WebStorage、IM 凭证、
+     * 聊天静态缓存、单例网页引擎及 kernel 变体会话数据目录。
      */
-    /**
-     * 给回写的 cookie 补上 `Domain=.douyin.com`（纯函数，可 JVM 单测）。
-     *
-     * ⚠️ 为什么必须补（2026-10-01 实测踩到）：`CookieManager.setCookie(url, "k=v")` 写出来的是
-     * **host-only** cookie，只对 `www.douyin.com` 生效；而原始登录会话是 `.douyin.com` 的**域 cookie**
-     * （`imapi.*`、`lf*.douyinstatic.com` 等子域请求也要带上）。
-     * 现象：页面能打开、私信页脚本也正常，**就是拉不到会话**——因为带会话的 API 请求没带上 cookie。
-     * 修法：回写时显式带 Domain/Path。已有 Domain 的不重复追加。
-     */
+    /** 为回写的 Cookie 补全 Domain=.douyin.com 与 Path=/，确保子域请求共享登录态 */
     static String withDouyinDomain(String cookiePair) {
         if (cookiePair == null || cookiePair.isEmpty()) return cookiePair;
         String lower = cookiePair.toLowerCase(java.util.Locale.US);
@@ -144,8 +122,7 @@ public final class LoginManager {
         } catch (Throwable t) {
             AppLog.i("login", "退出登录：清 WebStorage 失败 " + t);
         }
-        // ⚠️ 2026-11-07 代码审计 H2：发送凭证（EC 私钥 / ticket）也是账号级敏感数据，必须一起清。
-        //    只清 cookie 不清它，等于把"能不能发消息"的钥匙留在设备上。
+        // 清除本地保存的 IM 发送凭证（EC 私钥与 ticket）
         try {
             com.dywatch.app.chat.api.ImCreds.clear(ctx);
             AppLog.i("login", "退出登录：已清除 IM 发送凭证");
@@ -157,9 +134,7 @@ public final class LoginManager {
         } catch (Throwable t) {
             AppLog.i("login", "退出登录：重置聊天引擎失败 " + t);
         }
-        // ⚠️ 2026-11-07 代码审计 H2：静态聊天缓存（FallbackChatPort）+ kernel 会话/扩展 cookie
-        //    原来一条都没清 —— 界面上"已退出"，可内核页仍带旧会话，同进程再进聊天还会先秒显
-        //    上一个账号的会话列表（隐私事故）。两处都要走反射，保持 webview 变体可编译。
+        // 清除进程内聊天静态缓存与 kernel 变体会话
         try {
             com.dywatch.app.chat.ChatCache.clearAll();
         } catch (Throwable t) {

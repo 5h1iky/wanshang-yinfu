@@ -11,16 +11,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.util.List;
 
-/**
- * 用真机抓到的**脱敏**响应做回归（fixture: resources/im/init_conv_list.bin）。
- *
- * 数据来源：2026-11-07 真机 init 请求的响应（29,538B），
- * 已做等长脱敏（uid → 1000000000000001 / 2000000000000000002），结构原封不动。
- *
- * 这份 fixture 是"协议基线"的守门人：
- *   · 抖音改字段 → 断言红，立刻知道要跟进；
- *   · 解析逻辑改错 → 断言红。
- */
+/** 使用脱敏二进制样本（resources/im/init_conv_list.bin）回归校验 IM Protobuf 解析。 */
 public class ImApiParseTest {
 
     private static byte[] fixture() throws Exception {
@@ -71,7 +62,7 @@ public class ImApiParseTest {
 
     @Test
     public void errorStatusIsReportedNotSilentlyEmpty() {
-        // 服务端非 OK（实测见过 "empty token" / "too many requests"）必须报告，
+        // 服务端返回非 OK 状态（如 "empty token" / "too many requests"）时必须上报错误，
         // 绝不能当成"空会话列表"——那会让 UI 显示"没有会话"这种假事实。
         byte[] fake = Pb.writer()
                 .varint(1, 2043)
@@ -92,15 +83,8 @@ public class ImApiParseTest {
     }
 
     /**
-     * 字段语义锁定（对齐官方 proto 定义）。
-     *
-     * ⚠️ 这条测试是为 2026-11-07 的一次真实错误立的碑：
-     * 我最初手工解析把 MessageBody.f4 当时间戳、f13 当序号，两个都错位。
-     * 官方 proto 一直在 tools/douyin-spider-ref/dy_live/protobuf/proto/default/im_proto.proto，
-     * 正确映射是：
-     *   f4  = index_in_conversation（序号，值很大但不是时间）
-     *   f10 = create_time（毫秒时间戳，1.6e12 量级）
-     *   f13 = order_in_conversation
+     * 校验 MessageBody 字段映射：
+     * f4=index_in_conversation, f10=create_time(ms), f13=order_in_conversation。
      */
     @Test
     public void messageFieldSemanticsMatchOfficialProto() throws Exception {

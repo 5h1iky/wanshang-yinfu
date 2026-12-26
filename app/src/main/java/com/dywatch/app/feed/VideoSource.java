@@ -91,8 +91,7 @@ public final class VideoSource implements Serializable {
                 searchId = page.searchId();
                 break;
             case LIKES:
-                // 2026-11-07 审计 P1-4：游标只认服务端 max_cursor，不再 cursor += list.size()；
-                // 去重与“游标不前进就停”由 LikesPager 统一处理。
+                // 严格按服务端 max_cursor 推进，去重与终止判断交由 LikesPager
                 if (mLikesPager == null) mLikesPager = new LikesPager(cursor, hasMore);
                 String secUid = api.fetchSelfSecUid();
                 page = api.fetchFavorite(secUid, mLikesPager.cursor());

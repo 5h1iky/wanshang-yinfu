@@ -1,8 +1,6 @@
 package com.dywatch.app.net;
 
-// DouyinApi 里几个纯函数/解析边界的单测（离线，不联网）。
-// 重点：JsonNull 边界——带登录态拉到的内容里混有图文贴（video 为 null），
-// Gson 的 getAsJsonObject 遇到 JsonNull 会抛 ClassCastException，真机踩过。
+// DouyinApi JSON 解析与 JsonNull 边界单元测试。
 
 import com.dywatch.app.feed.FeedVideo;
 
@@ -91,12 +89,7 @@ public class DouyinApiParseTest {
         assertTrue(DouyinApi.parseFeed(json).isEmpty());
     }
 
-    // ---- 2026-09-27 新增：头像与封面（用户报"作者头像一直没加载出来"） ----
-    //
-    // ⚠️ 断言必须能证伪：老测试只断言 coverUrl.startsWith("http")——而 bug 版本拼出来的
-    //    https://www.douyin.com/aweme/v1/play/?video_id=<封面uri> 同样以 http 开头，
-    //    所以那条断言在 bug 存在时**照样通过**，等于没断言（项目文档里记过这个坑）。
-    //    这里改用"宿主必须是图床、且绝不能是播放端点"来判定。
+    // ---- 头像与封面直链解析（确保封面来自图床而非播放端点）----
 
     /** 封面：必须是图床直链，不能是播放端点（urlFromAddr 误用于图片的回归） */
     @Test

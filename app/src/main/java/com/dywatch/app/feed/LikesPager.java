@@ -10,16 +10,10 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * 「喜欢」列表的翻页状态机（纯 JVM 逻辑，可单测）。
+ * 「喜欢」列表翻页状态机（纯 Java，支持 JVM 单元测试）。
  *
- * <p>2026-11-07 审计 P1-4：旧实现用 {@code cursor += list.size()}，把本地已展示条数
- * 当成抖音的服务端 max_cursor。只要解析阶段过滤了不可播/图文/重复项，本地条数就小于
- * 服务端消费条数，下一页必然重页或漏页；同时 {@code hasMore = !list.isEmpty()} 在
- * 服务端一直返回同一批内容时会无限请求。</p>
- *
- * <p>现在只认 {@link PageResult#cursor()} / {@link PageResult#hasMore()}：
- * 游标不前进、页为空、服务端说没有更多，任一条成立就停止；另外用 awemeId 做跨页去重，
- * 重复条目不会再交给播放页。</p>
+ * 严格使用服务端返回的 {@link PageResult#cursor()} 与 {@link PageResult#hasMore()} 推进分页，
+ * 并基于 awemeId 跨页去重，在游标停滞或结果为空时自动终止，防止重复翻页。
  */
 public final class LikesPager implements Serializable {
 

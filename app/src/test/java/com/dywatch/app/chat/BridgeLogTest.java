@@ -1,10 +1,6 @@
 package com.dywatch.app.chat;
 
-// 桥事件脱敏回归测试（2026-10-02，代码审计 H3）。
-//
-// 这一条测试的意义不是"函数算得对"，而是**锁死一句承诺**：
-// app.log 与 logcat 里不会出现用户的私信正文、评论正文、会话昵称、账号 uid。
-// 桥的字段以后再加新的，只要没人改白名单，正文就不会漏出去。
+// BridgeLog 事件脱敏回归测试：确保日志白名单不会泄露私信正文、评论正文、昵称或 uid。
 
 import org.junit.Test;
 
@@ -110,8 +106,7 @@ public class BridgeLogTest {
         assertTrue("应截断: " + s.length(), s.length() <= 81);
     }
 
-    // ---- 文档密钥（2026-10-02，代码审计 H4-c）----
-    // 页面里的第三方框架拿不到主文档的 __dywatch_key，于是无法伪造事件。
+    // ---- 文档密钥校验 ----
     @Test
     public void 密钥相符才认事件() {
         String json = "{\"type\":\"ready\",\"doc\":\"abc123\"}";

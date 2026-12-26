@@ -1,10 +1,6 @@
 package com.dywatch.app.ui;
 
-// 作者主页：作品列表 + 用户信息。
-//
-// 纯只读：/aweme/v1/web/aweme/post/（作品，实测 5 条）+ /aweme/v1/web/user/profile/other/（信息）。
-// 都走原生 API 直连——风控严的是写入，读取宽松（本项目 2026-09-26 实测结论）。
-// 播放复用 FeedActivity 的"预置列表"模式，不必再写一套播放页。
+// 作者主页：通过原生只读接口加载作者资料与作品列表，点选作品复用 FeedActivity 预置列表播放。
 
 import android.os.Bundle;
 import android.view.View;

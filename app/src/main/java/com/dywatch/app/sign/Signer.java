@@ -1,9 +1,7 @@
 package com.dywatch.app.sign;
 
-// a_bogus 签名器：用 Rhino（Java 实现的 JS 引擎）执行 ylcangel/douyin_sign 的算法实现（Apache-2.0，SPDX 见各 JS 头部）。
-// 纯 Java、不依赖 Android API —— 可在 JVM 单元测试直接验证（SignerTest）。
-// 用法：加载 assets/sign/{utils.js,sm3.js,vm_decode.js} 三个源码后调 makeABogus(query)。
-// 注意：签名对象必须是最终发送的原始 query 串，签完再追加 &a_bogus=（M0.5① 实测教训）。
+// 基于 Mozilla Rhino 的本地 a_bogus 签名器（执行 assets/sign/ 下的算法脚本，Apache-2.0）。
+// 纯 Java 无 Android 依赖，签名对象必须为最终发送的原始 query 字符串。
 
 import org.mozilla.javascript.Context;
 import org.mozilla.javascript.Function;
@@ -13,7 +11,7 @@ import java.util.List;
 
 public final class Signer {
 
-    /** 浏览器环境打桩（算法采集 window/navigator/screen 的值参与计算，数值与工具链实测一致） */
+    /** 浏览器环境打桩（为签名算法提供标准桌面端 window/navigator/screen 字段） */
     private static final String ENV_PRELUDE =
             "var window = this; var self = this;\n"
                     + "var console = { log: function(){}, info: function(){}, warn: function(){}, error: function(){} };\n"
@@ -46,16 +44,7 @@ public final class Signer {
         }
     }
 
-    /**
-     * 对原始 query 串生成 a_bogus。
-     *
-     * ⚠️ 2026-10-02 加 synchronized（代码审计 M3）：整个 App 只建一个 Signer（"我的"页喜欢/看过
-     * 两条线程共用一个 mApi），而 Rhino 的 `scope` 是**共享可变对象**——两个线程同时在一个
-     * scope 上执行 JS，会互相踩隐式全局变量（assets/sign/utils.js 里就有 `x = ...` 这种写法），
-     * 结果是签名算错 → 服务端返回空数据 / 拉取失败。
-     * 症状极像"抖音改版了"，会把真正的失效信号淹没，所以在这里一刀切掉。
-     * 签名本身是毫秒级，串行化的代价可以忽略。
-     */
+    /** 对原始 query 生成 a_bogus（Rhino scope 非线程安全，需串行化访问） */
     public synchronized String makeABogus(String query) {
         return makeABogusWithMagic(query, 14);
     }

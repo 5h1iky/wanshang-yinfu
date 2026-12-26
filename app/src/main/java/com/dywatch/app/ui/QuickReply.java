@@ -29,7 +29,7 @@ public final class QuickReply {
      */
     public static void wire(Activity page, final String[] texts, final Pick cb) {
         if (page == null) return;
-        // 设置里把快捷回复条关了 → 整条收掉（用户反馈"太占位置"，给他一个总开关）
+        // 按设置项控制快捷回复条整体显隐
         View bar = page.findViewById(R.id.quick_reply_bar);
         if (bar != null) {
             bar.setVisibility(Settings.quickReplyVisible(page) ? View.VISIBLE : View.GONE);

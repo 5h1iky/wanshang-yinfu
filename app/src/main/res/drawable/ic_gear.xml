@@ -1,13 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  设置齿轮（自绘）。
-  ⚠️ 2026-09-27 修：旧版 path 是"长脸齿轮"——横向半径 8.6、纵向半径 11，
-     且整体下移 1（中心在 y=13 而中心孔在 y=12），在 24 见方 viewport 里
-     被纵向拉长约 28%，真机上一眼就是被拉长的椭圆。
-  现在由 tools/gen-gear-path.js 按极坐标生成为严格对称的 8 齿齿轮：
-     齿顶半径 9.5 / 齿根半径 7.2 / 中心孔 3.6，包围盒 18.76×18.76，中心 (12,12)。
-  改齿轮形状请改脚本重跑，不要手改坐标。
--->
+<!-- 设置齿轮矢量图（24x24 居中对称 8 齿） -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="24dp" android:height="24dp"
     android:viewportWidth="24" android:viewportHeight="24"

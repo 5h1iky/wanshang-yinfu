@@ -1,20 +1,7 @@
 package com.dywatch.app.chat.api;
 
-// 发送链路的凭证（2026-11-07 真机全链路验证）。
-//
-// 来源 **全部是抖音网页 SDK 自己存在浏览器里的东西**，我们只是"读出来存一份"：
-//   IndexedDB `secure-store` / objectStore `cryptvalues`
-//     · security-sdk/s_sdk_crypt_sdk        → {"ec_privateKey": PEM}     客户端 EC 私钥
-//     · security-sdk/s_sdk_sign_data_key/web_protect → {"ticket","ts_sign","client_cert"}
-//   localStorage
-//     · security-sdk/s_sdk_server_cert_key  → {"cert": PEM, "sn": …}     服务端 ECIES 证书
-//
-// ⚠️ 这些是**账号级敏感凭证**，与 cookie 同级：
-//   1. 只存本机 SharedPreferences（与 LoginManager 同一套口径，不加密但不出设备）；
-//   2. 绝不写日志（连长度都只在调试时打）；
-//   3. 退出登录必须一起清（见 LoginManager.clear）。
-//
-// ⚠️ ticket/ts_sign 会过期。过期后发送会失败，此时由 {@link CredExtractor} 重新从网页读一次。
+// 原生 IM 发送所需签名凭证本地模型（来源为同源 IndexedDB secure-store 与 localStorage 服务端证书）。
+// 属于账号级敏感数据：仅存本机 SharedPreferences、绝不写入日志，并在退出登录时随会话一同清除。
 
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -30,7 +17,7 @@ public final class ImCreds {
     /** 提取时间戳（用于判断是否需要刷新） */
     private static final String K_AT = "extracted_at";
 
-    /** ticket 组的有效期：保守按 30 分钟（真机实测远超这个窗口，但宁可多刷一次） */
+    /** 本地凭证缓存有效期（30 分钟），过期后由 CredExtractor 重新提取 */
     private static final long TTL_MS = 30 * 60 * 1000L;
 
     public String ecPrivateKey = "";

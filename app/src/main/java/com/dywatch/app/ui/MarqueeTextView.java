@@ -1,22 +1,7 @@
 package com.dywatch.app.ui;
 
-// 手表专用的单行滚动文本。
-//
-// 为什么需要它：手表屏窄（1.4 寸），视频标题、页名经常一行放不下。原生 TextView 的
-// marquee 只在**拿到焦点**时才滚，而刷视频页根本没有可聚焦控件。
-//
-// ⚠️ 2026-09-27 三修（方案 B 复盘）：前两版都没修好的真根因——
-//   setEllipsize(MARQUEE) 让 TextView 的 TextLayout 按"可用宽度"排版并把溢出文本
-//   替换成省略号。之后无论 onDraw 里怎么 translate、limit 怎么算，画出来的永远是
-//   **被截断后的那串文本**——后半段字符在 Layout 层就没了，画布位移救不回来。
-//   这就是用户两轮报"往左移之后后面的文字出不来"的实锤。
-//
-//   三修 = 不再依赖 TextView 的 Layout 机制：
-//   1) 去掉 ellipsize，滚动帧用 canvas.drawText 直画整条文本（画布上画多少是
-//      自己说了算，不经过 Layout 截断）；
-//   2) 位移终点 limit = 文本宽 - 可用宽：终点时刻末尾字符右端贴视口右缘，
-//      末段完整静止可读 1 秒（前版 limit=textW 是滚过头，末尾反而滑出左缘）；
-//   3) 静止帧走 super.onDraw（行为与普通 TextView 一致）。
+// 手表小屏专用无焦点单行跑马灯文本视图。
+// 滚动帧通过 canvas.drawText 直接绘制完整文本以避免系统 Layout 省略号截断，静止帧复用 super.onDraw。
 
 import android.content.Context;
 import android.graphics.Canvas;
@@ -43,18 +28,7 @@ public class MarqueeTextView extends AppCompatTextView implements Runnable {
     /** 已离开视口（用于"只记一次状态变化"的日志取证） */
     private boolean mOffscreen;
 
-    /**
-     * 离开视口时的轮询间隔（2026-10-02，代码审计 L4）。
-     *
-     * 问题：刷视频页的 VerticalViewPager 设了 offscreenPageLimit=3，最多 7 个页面同时挂在
-     * 视图树里，而它们**同属一个窗口** → onWindowVisibilityChanged 全是 VISIBLE，
-     * 于是每页标题各跑一条 25Hz 的跑马灯（STEP_DELAY=40ms），7 页 ≈ 175 次
-     * post+invalidate/秒，绝大多数在屏幕上根本看不见。手表上这就是白耗电。
-     *
-     * 解法：滚动前先问一句"我真在视口里吗"（getLocalVisibleRect 会把祖先的滚动/裁剪算进去）。
-     * 不在就改成低频轮询（2Hz 而不是 25Hz，省 12 倍），等滑回来自己续上——
-     * 不需要页面配合，也不会出现"滑回来标题永远不滚了"的死状态。
-     */
+    /** 视图移出可见区域时的低频检测间隔（2Hz），避免离屏页持续高频重绘耗电 */
     private static final int OFFSCREEN_CHECK_DELAY = 500;
 
     public MarqueeTextView(Context c) {
@@ -157,8 +131,7 @@ public class MarqueeTextView extends AppCompatTextView implements Runnable {
             mRunning = false;   // 文本没超宽：不再自我调度，避免空转耗电
             return;
         }
-        // 不在视口里就别画了（审计 L4）：ViewPager 的相邻页同属一个可见窗口，
-        // 光靠 onWindowVisibilityChanged 挡不住它们空转。
+        // 离屏页暂停高频绘制，滑回视口后自动恢复
         if (!isVisibleInViewport()) {
             if (!mOffscreen) {
                 mOffscreen = true;

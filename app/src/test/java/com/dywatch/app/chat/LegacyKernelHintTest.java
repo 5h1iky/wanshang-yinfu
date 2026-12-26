@@ -6,15 +6,7 @@ import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
-/**
- * 提示状态机的纯逻辑单测（2026-10-01，用户反馈"三个提示里两个在否定加载成功"）。
- *
- * 锁死的是三条口径：
- *   ① 首屏预算内一律算"加载中"（真机实测数据 10~60s 才回来，早下结论必误报）；
- *   ② 加载中的文案**不许出现否定词**（失败 / 异常 / 过旧 / 不可用 / 卡在）——
- *      那些只在预算耗尽后的终态里说；
- *   ③ 预算边界不含糊（29.999s 算加载中，30.000s 才算超时）。
- */
+/** LegacyKernel 提示状态机单元测试：验证首屏预算、加载态无否定词及超时分级诊断。 */
 public class LegacyKernelHintTest {
 
     private static final String[] NEGATIVE_WORDS = {
@@ -32,9 +24,7 @@ public class LegacyKernelHintTest {
 
     @Test
     public void 首屏预算是一百八十秒() {
-        // 产品口径（2026-10-25 改）：手表两次冷启动实测 —— ①165s 成功（会话 7 条）；
-        // ②293s+ 挂死。根因是抖音 pcim 微前端包要到 2.5~3 分钟才开始下载。
-        // 90s 那版一到点就弹"内核过旧、无法加载"，与事实相反 → 放到 180s。
+        // 首屏等待预算固定为 180 秒，预算内不输出终态失败结论
         assertEquals(180_000L, LegacyKernel.FIRST_LOAD_BUDGET_MS);
         assertTrue("165s 那次成功必须落在预算内", LegacyKernel.stillLoading(165_000L));
     }
@@ -138,7 +128,7 @@ public class LegacyKernelHintTest {
     @Test
     public void 决策函数_补丁生效时预算后给卡点而不是内核过旧() {
         LegacyKernel.Kernel old = new LegacyKernel.Kernel(83, "83.0.4103.120", "com.android.webview");
-        // 补丁生效 → isKernelDeadEnd 恒 false → 走 stuckHint（"卡在…"），不再甩锅内核
+        // 语法补丁生效时 isKernelDeadEnd 恒为 false，进入数据级诊断
         LegacyKernel.Hint h = LegacyKernel.decideHint(old, true, true, 9, true, 190_000L);
         assertFalse("预算耗尽后应停下转圈", h.loading);
         assertFalse("不许说无法加载：" + h.text, h.text.contains("无法加载"));
@@ -166,7 +156,7 @@ public class LegacyKernelHintTest {
     @Test
     public void 断网时先说网络而不是骗用户去重登() {
         LegacyKernel.Kernel old = new LegacyKernel.Kernel(83, "83.0.4103.120", "com.android.webview");
-        // 真机现场：断网 180s 后给了「卡在登录态，请回主屏重新登录」——用户明明登录着，只是没网
+        // 断网超时后应优先提示网络未连接，而非误导用户重新登录
         LegacyKernel.Hint term = LegacyKernel.decideHint(old, false, false, 9, true, 190_000L, false);
         assertFalse(term.loading);
         assertTrue("应报网络：" + term.text, term.text.contains("网络未连接"));

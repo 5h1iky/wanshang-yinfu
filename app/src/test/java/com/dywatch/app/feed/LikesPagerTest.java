@@ -12,7 +12,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
-/** 「喜欢」列表服务端游标推进 + 跨页去重 + 防死循环的回归测试（审计 P1-4）。 */
+/** 「喜欢」列表服务端游标推进、跨页去重与防死循环回归测试。 */
 public class LikesPagerTest {
 
     private static FeedVideo video(String id) {

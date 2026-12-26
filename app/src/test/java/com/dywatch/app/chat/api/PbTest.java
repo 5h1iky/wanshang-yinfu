@@ -40,7 +40,7 @@ public class PbTest {
 
     @Test
     public void malformedThrows() {
-        // 截断的 varint 必须抛，而不是静默返回错值（真机上这会表现为"服务端说 token 无效"）
+        // 截断的 varint 必须显式抛出异常，避免静默产出错误字段
         byte[] bad = new byte[]{(byte) 0x80};
         boolean threw = false;
         try {

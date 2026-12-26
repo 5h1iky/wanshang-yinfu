@@ -12,7 +12,7 @@
     <dimen name="t_title">17sp</dimen>
     <dimen name="t_display">22sp</dimen>
 
-    <!-- 媒体卡（对齐界面草案 .video-card）：标题 12、元信息 10、摘要 11 -->
+    <!-- 媒体卡片文字尺寸 -->
     <dimen name="t_card_title">12sp</dimen>
     <dimen name="t_card_meta">10sp</dimen>
     <dimen name="t_card_summary">11sp</dimen>
@@ -47,9 +47,7 @@
     <dimen name="spinner_size">32dp</dimen>
     <dimen name="spinner_thickness">3dp</dimen>
 
-    <!-- 快捷回复条：手表上它只是"省打字"的辅助，不该跟聊天内容抢高度。
-         2026-09-27 用户反馈"太占位置"：原来 4 个按钮等宽铺满（各 minHeight=42dp），
-         现在压成一条细的横向滚动胶囊条，高度只有 28dp。 -->
+    <!-- 快捷回复胶囊条高度（28dp） -->
     <dimen name="qr_height">28dp</dimen>
     <dimen name="qr_text">12sp</dimen>
 

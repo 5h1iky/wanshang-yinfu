@@ -1,12 +1,6 @@
 package com.dywatch.app.ui;
 
-// 单行输入弹窗（软件内问题 ③b，2026-10-01）。
-//
-// 为什么不用系统 AlertDialog + EditText：用户否定过两次——系统弹窗的灰底/按钮字体跟
-// App 的深色卡片 + 胶囊按钮不是一套语言。这里自绘（DyDialog 同款卡片语言 + bg_pill 输入框）。
-//
-// 用途：快捷回复槽位改文案；以后"给某个设置项输文本"也能复用。
-// 行为：确定 → 回调清洗后的文本；取消/返回/点外部 → 什么都不做（不回调）。
+// 深色自绘单行输入弹窗，用于自定义快捷回复文案等短文本输入场景。
 
 import android.app.Activity;
 import android.app.Dialog;
@@ -68,9 +62,7 @@ public final class DyInputDialog {
         if (w != null) {
             w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
             w.addFlags(Window.FEATURE_NO_TITLE);
-            // ⚠️ 只用 ADJUST_RESIZE，**不要**带 SOFT_INPUT_STATE_ALWAYS_VISIBLE：
-            //    实测那样写，用户按返回收起键盘后系统会立刻把全屏键盘又弹回来，
-            //    「保存/取消」永远点不到（真机踩过）。这里改成 show 之后手动显示一次。
+            // 仅使用 ADJUST_RESIZE，避免收回全屏输入法后自动重新弹出遮挡按钮
             w.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
         }
 
@@ -84,13 +76,7 @@ public final class DyInputDialog {
                 if (cb != null) cb.onText(QuickReplyTexts.sanitize(text));
             }
         });
-        // ⚠️ 真机查到的事实（2026-10-01，手表自带搜狗输入法是**全屏 T9**，把弹窗整个盖住）：
-        //    · 全屏键盘的「→ / 收起」键会让 IME 报一次 **IME_ACTION_DONE**，于是带 actionDone 时
-        //      "点动作键"和"收起键盘"都走保存分支 → **不会丢字**（用户打完字怎么离开都存上）。
-        //    · 试过改成 actionNone 想让"收键盘/保存"分开：结果「→」成了死键，用户以为存上了其实没存
-        //      ——比"不能取消"更糟，已放弃。
-        //    · 也试过在返回键里"只收键盘"：实测按键根本到不了弹窗（被 IME 先消费），日志可证，已删。
-        //    结论：提交点交给 IME 的动作键；弹窗上的「保存 / 取消」是键盘收起后的备用路径。
+        // 兼容手表全屏输入法：IME_ACTION_DONE 与弹窗「保存」按钮均触发保存回调
         et.setOnEditorActionListener(new TextView.OnEditorActionListener() {
             @Override
             public boolean onEditorAction(TextView v, int actionId, android.view.KeyEvent e) {
@@ -118,7 +104,7 @@ public final class DyInputDialog {
         }
         et.requestFocus();
         // 打开就弹键盘（要改文案的用户不用再点一下输入框）。
-        // ⚠️ 必须延迟：show() 刚返回时窗口还没有输入焦点，立刻 showSoftInput 会被丢掉（实测收不到）。
+        // show() 刚返回时窗口尚未获得焦点，需延后触发 showSoftInput。
         // 用户按返回收掉键盘后不会被强制弹回（没带 ALWAYS_VISIBLE），此时弹窗上的「保存」可点。
         et.postDelayed(new Runnable() {
             @Override public void run() {

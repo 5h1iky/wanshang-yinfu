@@ -16,7 +16,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
-/** 分页结果不可变/并发隔离的回归测试（2026-11-07 审计 P1-3）。 */
+/** PageResult 不可变性与并发分页隔离单元测试。 */
 public class PageResultTest {
 
     @Test
@@ -54,11 +54,7 @@ public class PageResultTest {
         assertEquals(PageResult.END, page.cursor());
     }
 
-    /**
-     * 并发发起多个“搜索请求”，每个请求的 items/cursor/searchId 必须各归各的。
-     * 这条测试锁定的是旧实现的根因：共享 lastSearch* 字段会让后返回的请求覆盖先返回的，
-     * 现在每个请求构造自己的 PageResult，不应存在任何交叉。
-     */
+    /** 并发请求各自持有独立 PageResult，items / cursor / searchId 互不干扰。 */
     @Test
     public void concurrentPages_doNotCrossTalk() throws Exception {
         final int count = 40;

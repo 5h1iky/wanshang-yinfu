@@ -1,20 +1,7 @@
 package com.dywatch.app.feed;
 
-// 看过历史（给「我的」页展示用）。
-//
-// 为什么不复用 SeenStore：两者职责不同——
-//   SeenStore 是 feed 去重的**账本**，只存 aweme_id，上限 1200，为的是"别重复推"；
-//   HistoryStore 是给**人看的**记录，要带标题/封面才能显示，条数也不用那么多。
-// 混在一起会让"清去重账本"变成"清观看历史"，反之亦然（账本清了会集体回炉，很痛）。
-//
-// 存储：JSON 数组字符串（按时间倒序，最新在前），LRU 上限 CAP 条。
-// 用 JSON 而不是自己拼分隔符——标题里什么字符都可能有（换行、竖线、emoji），
-// 自己拼迟早被标题里的分隔符咬到。
-//
-// ⚠️ 2026-10-02（代码审计 M16）：加进程内镜像 + 落盘挪到后台线程。
-// 老实现每次"播放即记账"都在主线程上做：读 100~180KB JSON 串 → 全量 parse 成对象数组
-// → 重拼 JSON 串 → 写回。而它就在 startPlay() 的换条路径上（用户滑一屏就要付好几次）。
-// 现在：内存里保序存一份 Entry 列表，记账只改内存；序列化与落盘交给 AsyncDisk 单线程。
+// 本地观看历史记录（供「我的」页展示，按时间倒序 LRU 保存标题与封面，与 SeenStore 去重账本职责独立）。
+// 内存保序镜像保证主线程零磁盘 I/O，序列化落盘交由 AsyncDisk 单线程队列执行。
 
 import android.content.Context;
 import android.content.SharedPreferences;
@@ -34,10 +21,7 @@ public final class HistoryStore {
 
     /** 进程内镜像（最新在前）。null = 尚未从磁盘读过 */
     private static List<Entry> sCache;
-    /**
-     * 代次（2026-11-07 审计 M12）：每次 clear() 自增，排队中的旧任务发现代次不符就丢弃。
-     * 用来让"清空"与"写盘"在同一条 AsyncDisk 队列里严格有序、且旧快照不会复活。
-     */
+    /** 清空代次：每次 clear 自增，用于丢弃清空前排队的旧写盘快照 */
     private static int sGeneration;
 
     private HistoryStore() {}
@@ -80,18 +64,7 @@ public final class HistoryStore {
         }
     }
 
-    /**
-     * 清空历史。
-     *
-     * ⚠️ 2026-11-07 审计 M12：原来在主线程直接改缓存 + `prefs.remove().apply()`，
-     * 而记账走的是 AsyncDisk 单线程队列 —— 两条路径之间**没有任何顺序保证**。
-     * 现场：播放一条（提交一个写盘任务）→ 马上去设置里清空 → 排队中的写盘任务在清空之后
-     * 才执行，读的是"已清空的缓存"（一般无害），但若期间又有一次 mark()，就可能
-     * "清完又冒出来"。真正的病根是 clear 不在同一条串行队列里。
-     *
-     * 修法：clear 也走 AsyncDisk（与写盘同队列 → 严格有序），并带**代次**：
-     * 清空时 ++sGeneration，旧代次的任务执行时发现代次不符就丢弃（不做无用的旧快照写回）。
-     */
+    /** 清空观看历史：推进代次并在 AsyncDisk 同队列执行磁盘清除，保证并发顺序一致 */
     public static void clear(Context ctx) {
         final Context app = app(ctx);
         final int generation;

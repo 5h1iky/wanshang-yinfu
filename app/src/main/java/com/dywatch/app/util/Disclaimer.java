@@ -1,6 +1,6 @@
 package com.dywatch.app.util;
 
-// 免责声明（红线 #2：应用内必须内嵌）。首次启动强制确认，之后可在"诊断"里重看。
+// 内嵌免责声明：首次启动需确认后进入主界面，后续可在关于页重看。
 // 内容要点：与官方无关 / 非官方应用 / 风险自负 / 不收费不广告 / 登录态只存本机 / 仅供学习交流。
 
 import android.content.Context;
@@ -11,12 +11,7 @@ public final class Disclaimer {
     private static final String PREF = "dywatch_disclaimer";
     private static final String KEY_ACCEPTED = "accepted";
 
-    /**
-     * ⚠️ 2026-10-02（代码审计 L2）：正文里原本带着 Markdown 的 `**` 强调标记，
-     * 而它是丢给普通 TextView 显示的（不渲染 Markdown）—— 用户首启看到的第一屏、
-     * 以及"关于/诊断"里重看的全文，都是"**无任何官方关系**"这种带星号的句子。
-     * 星号一律去掉，改用中文引号做强调（手表窄屏上更省字符）。
-     */
+    /** 免责声明纯文本正文（展示于普通 TextView，不使用 Markdown 标记） */
     public static final String TEXT =
             "【免责声明】\n\n"
                     + "1. 本应用「腕上音符」为个人开发的兴趣项目，与抖音及其关联公司"

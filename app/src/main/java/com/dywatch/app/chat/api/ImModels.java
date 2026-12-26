@@ -1,12 +1,6 @@
 package com.dywatch.app.chat.api;
 
-/**
- * IM 链路的数据模型（纯数据，无 Android 依赖，可 JVM 单测）。
- *
- * 字段来源见 `调研\19` §3 与 `调研\20` §2：
- *   会话 = get_message_by_init 响应的 f1（ConversationMessage.conversations）
- *   消息 = 会话内 f2 列表 / get_message_by_index_v2_range 响应的 f1.f2
- */
+/** 原生 IM 协议会话与消息数据模型（纯 Java，支持 JVM 单元测试） */
 public final class ImModels {
 
     private ImModels() {}

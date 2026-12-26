@@ -12,7 +12,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
-/** 「我的」页历史点击 in-flight 防重的回归测试（审计 M8 后续）。 */
+/** InFlightGuard 单飞防重闸门单元测试。 */
 public class InFlightGuardTest {
 
     @Test

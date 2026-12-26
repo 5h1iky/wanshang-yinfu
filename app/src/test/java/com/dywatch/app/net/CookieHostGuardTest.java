@@ -1,15 +1,6 @@
 package com.dywatch.app.net;
 
-// Cookie 出站守卫的端到端回归测试（2026-10-02，代码审计 M2）。
-//
-// 不是"调一下 isAllowedHost 看返回值"那种测法 —— 这里**真的起两个本地 HTTP 服务**，
-// 让 OkHttp 自己走一遍 302 重定向，然后断言目标服务器到底有没有收到 Cookie。
-// 因为要复现的正是"OkHttp 在重定向时把手工塞的请求头原样复制到新主机"这个行为：
-// 只有走完整条链（含 RetryAndFollowUpInterceptor → 网络拦截器）才能证明它被挡住了。
-//
-// 两个服务分别绑 127.0.0.1 与 127.0.0.2（整个 127.0.0.0/8 都是回环）：
-// 对拦截器来说这是两个不同的 host，但不需要 DNS、不需要改 hosts、不用 wildcard 绑定。
-// 用裸 ServerSocket 而不是 com.sun.net.httpserver —— 后者在 AGP 的编译参数下不可见。
+// CookieHostGuard 端到端重定向回归测试：启动本地回环 HTTP 服务模拟 302 跳转并校验出站 Cookie 剥离。
 
 import org.junit.Test;
 

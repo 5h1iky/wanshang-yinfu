@@ -1,7 +1,6 @@
 package com.dywatch.app.feed;
 
-// SeenStore 的 LRU 纯逻辑单测（不碰 Context）。
-// 旧实现是"满 1200 就 set.clear()"，等于账本一次性作废、用户立刻遭遇集体回炉。
+// SeenStore LRU 淘汰逻辑纯单元测试（验证超上限按最旧顺序逐条淘汰而非整批清空）。
 
 import org.junit.Test;
 

@@ -127,8 +127,7 @@ public class LiveActivity extends UiActivity {
                     if (generation != mGeneration || isFinishing() || isDestroyed()) return;
                     mLoadingRoom = false;
                     mStreams.clear();
-                    // HLS 优先、低分辨率档优先；不会因为“原画”默认拉最大流量。
-                    // ⚠️ 2026-11-07 审计 M1：List.sort 是 API 24 → 用 Collections.sort（minSdk 21 可用）
+                    // HLS 与低码率线路优先；使用 Collections.sort 保持 minSdk 21 兼容
                     java.util.Collections.sort(streams, (a, b) -> {
                         if (a.hls != b.hls) return a.hls ? -1 : 1;
                         return streamRank(a) - streamRank(b);
@@ -230,10 +229,7 @@ public class LiveActivity extends UiActivity {
     }
 
     private void toggleRotation() {
-        // 2026-11-07 审计 P2-3：旋转和全屏必须共用同一套状态机。
-        // 旧实现只改 requestedOrientation，mFullscreen 仍是 false，于是：
-        //   · 按钮文案/沉浸式状态不对；
-        //   · 横屏后按返回键会直接 finish，而不是像“全屏”那样先回竖屏。
+        // 横竖屏旋转与全屏状态机统一联动，确保返回键优先退出全屏
         boolean toLandscape = getRequestedOrientation()
                 != android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE;
         applyFullscreenState(toLandscape);

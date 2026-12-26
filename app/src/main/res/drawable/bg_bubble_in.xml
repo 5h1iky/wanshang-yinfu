@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 对方气泡底（原本就是中性深色，仅把写死色值收进色板） -->
+<!-- 对方聊天气泡背景 -->
 <shape xmlns:android="http://schemas.android.com/apk/res/android" android:shape="rectangle">
     <solid android:color="@color/bubble_in" />
     <corners android:radius="12dp" />

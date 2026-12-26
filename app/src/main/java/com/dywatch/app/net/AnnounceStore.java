@@ -1,13 +1,6 @@
 package com.dywatch.app.net;
 
-// 公告本地缓存与已读记账（Cloudflare 三件之① 的存储侧）。
-//
-// 为什么要有缓存：用户拍板的频率是"启动时拉一次 + 进设置页拉一次"，但主屏 onResume 会多次触发——
-// 缓存让"设置页拉到的新公告"回到主屏立刻可见，也避免弱网下反复打网络。
-//
-// 存两样：
-//   last_read_id —— 点击 banner 关闭后记 id，同一条不再提醒（用户拍板口径）
-//   cached_json  —— 最近一次成功拉到的公告原文（无公告时清空）
+// 公告本地持久化缓存与已读状态存储（last_read_id 与 cached_json）。
 
 import android.content.Context;
 import android.content.SharedPreferences;

@@ -1,7 +1,6 @@
 package com.dywatch.app.sign;
 
-// Signer 的 JVM 单元测试：不启动 Android，直接验证 App 内签名能力（M2 数据层前置）。
-// JS 源码从 app/src/main/assets/sign/ 读取（与打进 APK 的完全一致）。
+// Signer JVM 单元测试：加载 assets/sign/ 脚本验证本地 a_bogus 生成能力。
 
 import org.junit.Test;
 

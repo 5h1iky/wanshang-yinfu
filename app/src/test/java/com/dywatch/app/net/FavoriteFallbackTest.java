@@ -6,15 +6,7 @@ import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
-/**
- * 「喜欢列表」失败路径的纯逻辑单测（2026-10-25，P0-2）。
- *
- * 锁死三条口径：
- *   ① 上游风控（403 + ArgusSecurityPlugin）必须识别成"被风控拦截"，不能说成网络错误；
- *   ② 界面文案**不许**把英文异常/类名甩给用户（历史 bug：Gson 的
- *      "MalformedJsonException: Use JsonReader.setLenient(true)..." 直接出现在表盘上）；
- *   ③ 日志要留响应原文（限长），否则下次定案又没有证据。
- */
+/** 「喜欢」列表异常与风控提示翻译单元测试。 */
 public class FavoriteFallbackTest {
 
     private static final String ARGUS_403 =

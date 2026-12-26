@@ -1,17 +1,6 @@
 package com.dywatch.app.ui;
 
-// 公告弹窗（2026-09-30 用户两次拍板后的形态）：
-//   第一版 → 主屏顶部细 banner（用户："太不起眼/我根本没看到"）
-//   第二版 → 系统 AlertDialog（用户："怎么又用系统自带的那个了"）
-//   现在   → 自绘弹窗 DyDialog：深色圆角卡 + 胶囊按钮，与「设置行」同一套视觉
-//
-// 口径：
-//   - 有"未读且未过期"的公告才弹（AnnounceStore.pending 判定），同一条读过就不再打扰
-//   - 任何关闭方式（按钮 / 返回键 / 点外部）都记 lastReadId，避免反复弹
-//   - **同一时刻只允许一个公告在显示**（sShowing 守卫，2026-10-01 软件内问题 ①）
-//   - 有 link 时给次按钮「查看详情」（手表上多半没浏览器，失败只提示不崩）
-//   - level 只影响**标题颜色**（info 常规白 / warn 品牌粉 / danger 浅红）——
-//     不铺装饰色：色板纪律规定品牌粉只允许出现在状态栏/进度条/点赞激活三处
+// 公告弹窗展示器：基于 DyDialog 展示未读且未过期公告，关闭即记为已读，同一时刻仅允许展示一个实例。
 
 import android.app.Activity;
 import android.content.Intent;
@@ -23,16 +12,7 @@ import com.dywatch.app.net.AnnounceStore;
 
 public final class AnnounceDialog {
 
-    /**
-     * "正在显示"守卫（软件内问题 ①，2026-10-01）。
-     *
-     * 为什么需要：老流程是「先用缓存弹一次 → 网络回来再弹一次」，而 `markRead` 只在 onDismiss 里写，
-     * 第一个还开着时 `AnnounceStore.pending()` 仍返回同一条 → **又弹一个盖在上面**，
-     * 用户点掉上面那个才发现下面还有一个，观感就是"公告要点两次才消失"。
-     * 一个根因（重复弹）两个现象（叠窗、点两次）。
-     *
-     * 用 WeakReference 记持有者：万一 Activity 先没了（弹窗未正常回调），守卫不会永久卡死后续公告。
-     */
+    /** 防叠窗守卫：以 WeakReference 跟踪当前正在展示的公告弹窗 */
     private static boolean sShowing;
     private static java.lang.ref.WeakReference<Activity> sShowingOwner;
 
@@ -79,8 +59,7 @@ public final class AnnounceDialog {
             o.negative("查看详情", new Runnable() {
                 @Override public void run() {
                     try {
-                        // 双保险（审计 M4）：AnnounceApi 已按白名单过滤过 link，这里再确认一次
-                        // scheme 是 https —— 无论如何不让 http/自定义 scheme 进 ACTION_VIEW。
+                        // 二次校验仅放行 https 链接进入外部浏览器 Intent
                         android.net.Uri u = android.net.Uri.parse(a.link);
                         if (u == null || !"https".equalsIgnoreCase(u.getScheme())) {
                             android.widget.Toast.makeText(act, "链接不可用",

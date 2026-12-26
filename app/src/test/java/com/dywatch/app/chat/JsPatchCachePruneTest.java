@@ -12,12 +12,7 @@ import org.junit.rules.TemporaryFolder;
 import java.io.File;
 import java.io.FileOutputStream;
 
-/**
- * 补丁缓存清理的单测（2026-10-01，用户问"这东西会不会一直留在本地"）。
- *
- * 真机实测：v2 与 v3 各存一份，同一个 4.9MB 的 bundle 存了两遍，目录 ~13MB 且永不回收。
- * 这里锁死三件事：旧版本必删、当前版本必留、总量超线从最旧的删。
- */
+/** JsPatchCache 清理逻辑单元测试：验证旧补丁版本清理、当前版本保留及超容量按修改时间淘汰。 */
 public class JsPatchCachePruneTest {
 
     @Rule

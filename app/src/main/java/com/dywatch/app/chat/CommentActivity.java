@@ -1,8 +1,6 @@
 package com.dywatch.app.chat;
 
-// 视频评论页（用户方案：互动全走 WebView 引擎，全局单例复用）。
-// 收 = DOM 抓取评论列表（昵称/文本/时间/赞数）；发 = 激活 Draft.js 框 → 粘贴注入 → 回车。
-// 验证友好：评论内容肉眼可见（用户点名优先做评论的原因）。
+// 视频评论页：读取优先走原生直连分页接口，发表评论复用单例网页协议引擎。
 
 import android.graphics.Color;
 import android.os.Bundle;
@@ -45,10 +43,7 @@ public class CommentActivity extends UiActivity implements ChatEngine.Listener {
     private boolean mSending;
     /** 本次发送的请求号（onDestroy 时撤销登记，防结果回调到已销毁的页面） */
     private String mSendReqId;
-    /**
-     * 发送中的草稿（2026-11-07 审计 M6）。
-     * 发送前存一份，成功才丢；失败/超时回填输入框，避免断网时整段评论永久丢失。
-     */
+    /** 在途评论草稿：发送成功清空，失败或超时回填输入框 */
     private String mDraft;
     /** 手表内存有限，评论攒到 300 条就停，别无限往下拉 */
     private static final int MAX_COMMENTS = 300;
@@ -74,7 +69,7 @@ public class CommentActivity extends UiActivity implements ChatEngine.Listener {
         mHint = findViewById(R.id.tv_comment_hint);
         mFooter = findViewById(R.id.tv_comment_footer);
         mInput = findViewById(R.id.et_comment);
-        // 方案 C：输入框 = 正文面，吃「字体大小」
+        // 输入框跟随正文字号缩放
         com.dywatch.app.ui.Fonts.scale(mInput, R.dimen.t_body);
         // 滚到接近底部就自动续拉，不用用户去点按钮
         mList.addOnScrollListener(new androidx.recyclerview.widget.RecyclerView.OnScrollListener() {
@@ -101,10 +96,7 @@ public class CommentActivity extends UiActivity implements ChatEngine.Listener {
         mEngine = ChatEngine.getInstance(this, this);
         // 直连是主路（只读接口风控宽松、结构稳定）；引擎 DOM 抓取只在直连失败时兜底
         fetchCommentsFromApi(0, false);
-        // 发评论的结果回调改成**每次发送单独注册**（2026-10-02，代码审计 M17）。
-        // 原来是 onCreate 里注册一个常驻回调，而引擎侧那个槽是全局唯一的单槽：
-        // 信息流页点一次赞就能把本页的回调顶掉 → 本页永远收不到"发送结果"，
-        // 20 秒后提示"发送无回应，可重试"，用户一重发就是**两条一模一样的评论**（评论不可撤回）。
+        // 每次发送评论使用独立请求号登记回调，避免与信息流其他互动互相覆盖
 
         mSendBtn = findViewById(R.id.btn_send_comment);
         mSendBtn.setOnClickListener(new View.OnClickListener() {
@@ -120,7 +112,7 @@ public class CommentActivity extends UiActivity implements ChatEngine.Listener {
             @Override public void afterTextChanged(android.text.Editable s) { updateSendButtonState(); }
         });
 
-        // 文案与聊天页**共用一套**（软件内问题 ③b：原来两页各写死一份）
+        // 与聊天页共用 4 槽位快捷回复配置
         com.dywatch.app.ui.QuickReply.wire(this,
                 com.dywatch.app.ui.Settings.quickReplyTexts(this),
                 new com.dywatch.app.ui.QuickReply.Pick() {
@@ -130,8 +122,7 @@ public class CommentActivity extends UiActivity implements ChatEngine.Listener {
                         mInput.setText(t);
                         mInput.setSelection(t.length());
                         mInput.requestFocus();
-                        // 用 Toast 而不是状态行：render() 每来一批就会把提示行收掉，
-                        // 写在那儿会被下一次自动加载冲掉（真机实测到就是这个现象）。
+                        // 使用轻提示反馈，避免被列表刷新时的状态行收起逻辑覆盖
                         com.dywatch.app.ui.UiToast.show(CommentActivity.this, "已填入，按发送发布");
                     }
                 });
@@ -180,8 +171,7 @@ public class CommentActivity extends UiActivity implements ChatEngine.Listener {
         }
         mSending = true;
         updateSendButtonState();
-        // ⚠️ 2026-11-07 审计 M6：**先记下草稿再清空**，失败/超时要能回填。
-        //    原来一进来就 setText("")，断网或桥无响应时长评论直接永久丢失。
+        // 先保存草稿再清空输入框，失败或超时时自动回填
         mDraft = text;
         mInput.setText("");
         mHint.setVisibility(View.VISIBLE);
@@ -232,11 +222,7 @@ public class CommentActivity extends UiActivity implements ChatEngine.Listener {
         }, 20000);
     }
 
-    /**
-     * 把上一次没发出去的草稿放回输入框（审计 M6）。
-     *
-     * 只在输入框为空时回填 —— 用户已经重新打了字，就不要覆盖他新的内容。
-     */
+    /** 发送失败或超时时将草稿回填至空输入框（不覆盖用户已重新输入的内容） */
     private void restoreDraft() {
         if (mDraft == null || mDraft.isEmpty()) return;
         if (mInput == null) return;
@@ -246,14 +232,7 @@ public class CommentActivity extends UiActivity implements ChatEngine.Listener {
         mDraft = null;
     }
 
-    /**
-     * 渲染：只更新页名/按钮/提示这些"外壳"，列表内容交给 RowAdapter 按语义通知。
-     *
-     * 旧版这里是 removeAllViews + 逐条 addView 的全量重建（300 条就要 new 300 个
-     * LinearLayout + 900 个 TextView），还要靠 keepY hack 把滚动位置救回来。
-     * 现在评论分页是纯追加，走 notifyItemRangeInserted —— 位置天然不丢，
-     * 也不再每来一批就把整屏视图重搭一遍。
-     */
+    /** 仅更新页头、按钮与提示外壳；列表项通过适配器增量追加，保留滚动位置 */
     private void render() {
         if (mAll.isEmpty()) {
             setPageTitle("评论");
@@ -333,7 +312,7 @@ public class CommentActivity extends UiActivity implements ChatEngine.Listener {
      */
     private void maybeAutoLoadMore() {
         // ⚠️ 这里的守卫不能依赖 mEngine：直连模式下评论根本不经引擎，
-        //    写成 mEngine == null 就直接返回，自动续拉永远不触发（真机踩到过）。
+        //    原生直连模式不依赖 mEngine，不应以 mEngine == null 阻断自动续拉。
         if (mLoadingMore || mApiLoading || mAtEnd) return;
         if (mAll.size() >= MAX_COMMENTS) { mAtEnd = true; return; }
         final androidx.recyclerview.widget.LinearLayoutManager lm =
@@ -519,8 +498,7 @@ public class CommentActivity extends UiActivity implements ChatEngine.Listener {
     @Override
     public void onAuth(boolean ok, String message) {
         if (!ok) {
-            // ⚠️ 2026-09-27 修：原来只 mHint.setText() 没置 VISIBLE —— 提示行默认是 GONE 的，
-            //    于是"登录失效"这种情况下用户**什么都看不到**（页面上没有任何反馈）。
+            // 登录失效时显式显示提示行
             hint("⚠ " + message);
             com.dywatch.app.ui.Loading.show(this, false);
         }
@@ -533,11 +511,7 @@ public class CommentActivity extends UiActivity implements ChatEngine.Listener {
         AppLog.i("chat", "评论页异常: " + err);
     }
 
-    /**
-     * 引擎还在热身（2026-10-01）：等待 ≠ 失败。
-     * 评论页本来就有"正在加载评论…"的常规提示，这里只在还没拿到数据时补一句，
-     * **不显示"异常/失败"字样**（用户反馈过"刚进页面就报通道异常、几秒后又好了"）。
-     */
+    /** 引擎初始化等待期仅展示中性加载提示，不显示异常字样 */
     @Override
     public void onEngineWaiting(String why) {
         if (mAdapter == null || mAdapter.getItemCount() == 0) {

@@ -1,17 +1,7 @@
 package com.dywatch.app.chat.api;
 
-// 最小 protobuf wire 编解码器（纯 Java，无第三方依赖）。
-//
-// 为什么自己写而不引 protobuf-java：
-//   1. 我们只需要 wire 层（读字段/写字段），不需要 .proto 编译、不需要反射消息类；
-//   2. 引 protobuf-java 约 +1MB 体积，手表 APK 体积敏感（32 位基线 6.3MB）；
-//   3. IM 的字段结构是"打补丁"用法（读几个字段、拼一个请求体），全量消息类反而累赘。
-//
-// 端口自 tools/pb.js（项目内已验证，selftest-pb 10/10 PASS）。
-// ⚠️ 落地纪律：只做本文件需要的 wire 操作，别扩成通用库。
-//
-// wire type：0=varint 1=64bit 2=len-delimited 5=32bit
-// ⚠️ 字段边界一旦错位，服务端会回"token 无效"这类误导性错误——见 调研\19 §2。
+// 轻量级 Protobuf Wire 编解码器（纯 Java 零依赖，保持 APK 体积精简）。
+// 支持 wire type：0=varint, 1=64-bit, 2=length-delimited, 5=32-bit。
 
 import java.io.ByteArrayOutputStream;
 import java.nio.charset.Charset;

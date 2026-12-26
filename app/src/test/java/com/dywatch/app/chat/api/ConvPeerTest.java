@@ -10,13 +10,7 @@ import java.io.ByteArrayOutputStream;
 import java.io.InputStream;
 import java.util.List;
 
-/**
- * 会话里的"对方身份"必须解析出来（昵称查询靠它）。
- *
- * 2026-11-07 真机发现：原生通道会话列表显示的是 uid 而不是昵称。
- * 根因是参与者列表（ParticipantsPage）没解析对，`peerSecUid` 为空 →
- * 昵称批量查询被整段跳过。这条测试把 `peerUid` / `peerSecUid` 钉住。
- */
+/** 验证会话参与者 peerUid / peerSecUid 解析，供批量昵称查询使用。 */
 public class ConvPeerTest {
 
     private static byte[] fixture() throws Exception {
@@ -66,8 +60,7 @@ public class ConvPeerTest {
 
     @Test
     public void messageDirectionFromProtocol() throws Exception {
-        // 方向必须在解析阶段定好（sender == selfUid → OUT），而不是靠 UI 猜。
-        // 2026-11-07 真机"消息全显示成我"就是这里缺席。
+        // 解析阶段依据 sender 与 selfUid 确定消息收发方向
         ImApi.Init r = ImApi.parseInit(fixture());
         int out = 0, in = 0;
         for (ImModels.Conv c : r.convs) {
@@ -82,7 +75,7 @@ public class ConvPeerTest {
                 }
             }
         }
-        // 真机样本里两个方向都有（自己发的 + 5h1iky 回的）
+        // 样本包含收发双向消息
         assertTrue("样本里应有自己发的消息（实际 " + out + "）", out > 0);
         assertTrue("样本里应有对方的消息（实际 " + in + "）", in > 0);
     }

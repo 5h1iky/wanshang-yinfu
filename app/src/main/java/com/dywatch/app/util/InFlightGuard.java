@@ -2,13 +2,7 @@ package com.dywatch.app.util;
 
 import java.util.concurrent.atomic.AtomicBoolean;
 
-/**
- * 一次只允许一个后台任务在途的轻量闸门。
- *
- * <p>「我的」页历史条目第一次点击要先用 aweme/detail 换播放地址，手表上网络慢，
- * 用户很容易连点。原实现每次点击都新起线程，结果重复 fetch、重复 startActivity。
- * 这里用 CAS 保证只有第一次点击能拿到执行权，任务结束（成功/失败）必须 release。</p>
- */
+/** 基于 CAS 的轻量单飞防重闸门，防止慢网络操作连点触发重复请求或重复跳转。 */
 public final class InFlightGuard {
 
     private final AtomicBoolean inFlight = new AtomicBoolean(false);

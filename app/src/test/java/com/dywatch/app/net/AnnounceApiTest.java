@@ -1,8 +1,6 @@
 package com.dywatch.app.net;
 
-// AnnounceApi 纯逻辑单测（离线）：解析与"该不该显示"的判定。
-// 口径来源（用户拍板）：enabled=false / 缺 id / 缺 title / 已过期 → 都算"无公告"；
-// 同一条读过（lastReadId 相同）不再提示。
+// AnnounceApi 解析与展示策略单元测试（覆盖禁用、缺字段、过期与已读过滤）。
 
 import org.junit.Test;
 
@@ -36,8 +34,7 @@ public class AnnounceApiTest {
         assertEquals(0L, a.showUntil);
     }
 
-    // ---- 外链白名单（2026-10-02，代码审计 M4）----
-    // 公告 JSON 来自网络，link 会被直接交给 ACTION_VIEW。只认 https + GitHub 域。
+    // ---- 外链白名单（仅允许 https 协议下的 github.com 域名）----
     @Test
     public void safeLink_只放行https的github链接() {
         assertEquals(RELEASE_URL, AnnounceApi.safeLink(RELEASE_URL));
@@ -129,7 +126,7 @@ public class AnnounceApiTest {
 
     @Test
     public void endpoints_orderedByFreshnessThenReachability() {
-        // 顺序是"新鲜度 + 可达性"双重实测的结论，改了必须重新测：
+        // 锁定端点优先级顺序（实时 API 优先，其次 CDN 与备用 Worker）：
         //   gh-api（无 CDN 缓存、每次都新鲜、国内可达）→ jsdelivr（可达但有 12h 分支缓存）
         //   → jsdelivr-fastly → worker（KV 即时但本网络不可达，故排最后避免拖慢）
         assertEquals(4, AnnounceApi.ENDPOINTS.length);
@@ -160,8 +157,7 @@ public class AnnounceApiTest {
 
     @Test
     public void githubContents_rawVariantFallsBackToPlainParse() {
-        // 实测坑：Accept 带 vnd.github.raw+json 时 GitHub 直接返回裸文件内容（没有 content 字段）。
-        // 解析器必须兼容这种形态，否则会误判成"无有效公告"（真机 diagnostics 里就是这么暴露的）。
+        // 兼容 GitHub raw 响应形态（直接返回公告 JSON 而非 base64 content 包装）
         AnnounceApi.Announcement a = AnnounceApi.parseGithubContents(FULL, NOW);
         assertNotNull(a);
         assertEquals("2026-09-27-01", a.id);

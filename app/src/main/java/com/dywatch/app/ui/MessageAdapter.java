@@ -43,10 +43,7 @@ public class MessageAdapter extends RecyclerView.Adapter<MessageAdapter.Holder> 
         notifyItemRangeInserted(from, list.size());
     }
 
-    /**
-     * 撤回一条本地回声（2026-11-07 私信修复）：发送失败时不能把乐观气泡留成“已发送”。
-     * 按对象身份定位；如果服务端数据已经整批替换过列表，这里自然找不到（返回 false），无副作用。
-     */
+    /** 按对象身份撤回发送失败的本地乐观回声气泡 */
     public boolean remove(ChatMessage msg) {
         if (msg == null) return false;
         int i = mItems.indexOf(msg);
@@ -73,9 +70,7 @@ public class MessageAdapter extends RecyclerView.Adapter<MessageAdapter.Holder> 
         ChatMessage m = mItems.get(position);
         boolean out = m.direction == ChatMessage.OUT;
 
-        // 我方靠右、对方靠左：根布局本身就是 LinearLayout，直接设 gravity 即可。
-        // ⚠️ 不要去改 getLayoutParams()——RV 给 item 根的是 RecyclerView.LayoutParams，
-        //    强转 LinearLayout.LayoutParams 会 ClassCastException（真机踩过）。
+        // 通过根 LinearLayout gravity 区分左右对齐，避免强转 RecyclerView.LayoutParams
         h.col.setGravity(out ? Gravity.END : Gravity.START);
         int side = Rows.dp(h.col.getContext(), 80);
         int edge = Rows.dp(h.col.getContext(), 8);
@@ -85,7 +80,7 @@ public class MessageAdapter extends RecyclerView.Adapter<MessageAdapter.Holder> 
         h.text.setText(m.text);
         h.text.setGravity(out ? Gravity.END : Gravity.START);
         h.text.setTextColor(ContextCompat.getColor(h.text.getContext(), R.color.text_primary));
-        // 方案 C：气泡正文 = 阅读面，吃「字体大小」设置（chrome 的 meta 行不跟）
+        // 气泡正文跟随字号缩放设置
         Fonts.scale(h.text, R.dimen.t_body);
 
         h.meta.setText((out ? "我" : "对方")

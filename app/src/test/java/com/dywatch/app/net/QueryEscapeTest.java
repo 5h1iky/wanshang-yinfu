@@ -4,16 +4,7 @@ import static org.junit.Assert.assertEquals;
 
 import org.junit.Test;
 
-/**
- * query 转义（2026-11-07 代码审计 M10）。
- *
- * 背景：`joinAndSign` 原来对 key/value 原样拼接，搜索词里的 `&` `#` `+` `%` 空格
- * 会破坏 query 结构（搜 `a&b` 实际只搜了 `a`）。修法是**只转义会破坏结构的 5 个字符**，
- * 其余保持原样 —— 因为 `filter_selected` 这类参数里带着 JSON（`{}" :,`），
- * 一旦全量编码就会改变 a_bogus 的输入、把签名算错。
- *
- * 这一组测试就是那条边界：**该转的一个不落，不该转的一个不动**。
- */
+/** 验证查询参数仅转义会破坏结构的字符（& # + % 空格），保持 JSON 类参数原文不变。 */
 public class QueryEscapeTest {
 
     @Test

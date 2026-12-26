@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 作者头像占位（圆形 + 人形，自绘；真实头像后续接 Glide）。
-     2026-09-27 v2：底色对齐 Bili 层次（暗卡底上的人形浅白，色值随 Bili 色板走） -->
+<!-- 作者头像默认占位矢量图 -->
 <vector xmlns:android="http://schemas.android.com/apk/res/android"
     android:width="44dp" android:height="44dp"
     android:viewportWidth="44" android:viewportHeight="44">

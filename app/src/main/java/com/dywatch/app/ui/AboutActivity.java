@@ -8,15 +8,7 @@ import android.widget.TextView;
 
 import com.dywatch.app.R;
 
-/**
- * 关于页（方案 F，2026-09-27）：
- * 应用身份（图标/名称/版本读包信息）+ GitHub 仓库 + 作者个人主页 + GPL-3.0 + 免责声明。
- *
- * ⚠️ 素材口径（用户更正过，别写错）：
- * - GitHub 账号 = 5h1iky（发布仓库 5h1iky/wanshang-yinfu）
- * - 个人主页 = https://5h1iky.github.io/portfolio/
- * - www.cetools.com 是项目名（SAChat）不是个人网站，禁止当链接用。
- */
+/** 关于页：展示应用版本、开源仓库、作者主页、GPL-3.0 协议与免责声明。 */
 public class AboutActivity extends UiActivity {
 
     private static final String REPO_URL = "https://github.com/5h1iky/wanshang-yinfu";

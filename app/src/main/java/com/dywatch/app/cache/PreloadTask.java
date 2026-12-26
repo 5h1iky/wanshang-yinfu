@@ -35,10 +35,7 @@ public class PreloadTask implements Runnable {
      */
     public HttpProxyCacheServer mCacheServer;
 
-    /**
-     * 是否被取消（2026-10-02：加 volatile —— 写它的是主线程的 cancel()，
-     * 读它的是预加载线程的 run()/start()，没有可见性保证时"取消"可能迟迟不生效）
-     */
+    /** 是否已取消（主线程写、预加载线程读，需保证内存可见性） */
     private volatile boolean mIsCanceled;
 
     /**
@@ -46,14 +43,7 @@ public class PreloadTask implements Runnable {
      */
     private volatile boolean mIsExecuted;
 
-    /**
-     * 预加载失败过的地址（"小黑屋"，不再重试）。
-     *
-     * ⚠️ 2026-10-02（代码审计 M7 同类）：这是个**静态列表**，原来只增不减 ——
-     * 进程活得越久、遇到失败的 URL 越多，它就越大（每个 URL 一两百字节，外加常驻字符串）。
-     * 而且它是进程级的、清不掉。加个上限，只保留最近失败的这批：
-     * 目的只是"别对同一个坏地址反复重试"，不需要记住历史上所有的失败。
-     */
+    /** 预加载失败地址的有界黑名单，防止同一失效链接反复重试且避免进程级无限增长 */
     private final static List<String> blackList = new ArrayList<>();
     private static final int BLACKLIST_MAX = 300;
 
@@ -74,11 +64,7 @@ public class PreloadTask implements Runnable {
         synchronized (blackList) {
             if (blackList.contains(mRawUrl)) return;
         }
-        // ⚠️ 2026-10-02（代码审计 M7 延伸）：这三行日志是**必须**的。
-        // 原来整条预加载链路的成败全靠 dkplayer 的 L 日志，而 L 默认关闭、全工程没人打开它 ——
-        // 于是"预加载到底跑了没有、失败在哪一步"在日志里一个字都看不到（失败被 catch 后
-        // 只丢进一个看不见的黑名单）。真机实测：缓存目录与 AndroidVideoCache.db 压根没被创建过，
-        // 而整个系统对此完全沉默。本项目全靠 logcat/落盘日志取证，这种黑盒必须先拆掉。
+        // 记录预加载起止与失败原因，便于排查本地视频缓存代理状态
         com.dywatch.app.util.AppLog.i("cache", "预加载开始 #" + mPosition + " " + tail(mRawUrl));
         L.i("预加载开始：" + mPosition);
         HttpURLConnection connection = null;

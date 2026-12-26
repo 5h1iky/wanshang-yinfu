@@ -1,11 +1,7 @@
 package com.dywatch.app.ui;
 
-// 全局缩放 + 手机端手表预览等效密度。
-// 用 createConfigurationContext 而不是逐个控件乘系数——后者要改遍所有布局还漏掉三方库视图。
-//
-// ⚠️ 2026-09-27 方案 C：「字体大小」不走 Configuration.fontScale，只作用于正文视图（Fonts.scale）。
-// ⚠️ 2026-12-18 纠偏：Android 中 px = dp * (densityDpi / 160)，因此 scale > 1（控件更大）必须乘以
-//    scale（baseDpi * scale）而不是除以 scale（旧代码写反导致"特大"反而缩小）。
+// 全局界面密度缩放与手机端手表预览等效密度包装。
+// 遵循 px = dp * (densityDpi / 160)，放大界面时乘以 scale；正文字号缩放由 Fonts 独立处理。
 
 import android.content.Context;
 import android.content.res.Configuration;

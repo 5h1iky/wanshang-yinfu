@@ -1,10 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  聊天气泡行：元信息（我/对方 · 时间）+ 气泡正文。
-  原先由 ChatActivity.addBubble() 在代码里 new；改成 XML 后由 ViewHolder 复用。
-  ⚠️ 文字颜色必须显式给：主题是 Material3.DayNight，浅色模式下默认字色是深色，
-     配深色气泡会几乎看不见（真机踩过，见 ChatActivity 原注释）。
--->
+<!-- 聊天气泡行布局（显式指定深色主题文字色以兼容系统浅色模式） -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/msg_col"
     android:layout_width="match_parent"

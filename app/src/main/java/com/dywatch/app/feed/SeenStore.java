@@ -9,20 +9,9 @@ import java.util.List;
 import java.util.Set;
 
 /**
- * 看过历史（feed 去重的跨会话账本）。
- *
- * 存成「按新旧排序、\n 分隔」的单个字符串而不是 StringSet：StringSet 无序，做不了
- * "淘汰最旧的"这件事。上限 CAP 条，超了从头（最旧）丢，而不是一键清空——
- * 清空等于账本作废，用户会立刻遭遇一次集体回炉。
- *
- * ⚠️ 2026-10-02（代码审计 M16）：加了**进程内镜像** + 落盘改到后台线程。
- * 老实现每次 isSeen() 都把整串（上限 1200 个 id ≈ 24KB）split 成 List，
- * 而刷视频页换一条要走「1 次 markSeen + applyNewItems 里逐条 isSeen」——
- * 一屏十几条就是十几次 24KB 的字符串切分，全在主线程。
- * 现在：内存里保序保存一份，isSeen 是 O(1) 查表；写盘交给 AsyncDisk 单线程。
- * 代价：进程被强杀时最后几次记账可能没落盘（与 SharedPreferences.apply() 的语义一致，
- * 没有变得更差）——最坏后果是那几条视频下次还会出现一次。
- */
+     * 跨会话视频去重账本（按时间顺序 LRU 淘汰最旧记录，上限 CAP 条）。
+     * 使用内存镜像提供 O(1) 查询，异步落盘交由 AsyncDisk 单线程队列执行。
+     */
 public final class SeenStore {
 
     private static final String PREF = "feed_seen";
@@ -34,10 +23,7 @@ public final class SeenStore {
     private static List<String> sCache;
     /** isSeen 用的查表集合，与 sCache 同步重建 */
     private static Set<String> sLookup;
-    /**
-     * 代次（2026-11-07 审计 M12）：每次 clear() 自增。
-     * 排队中的写盘任务发现自己代次过期就丢弃，避免"清空后又被旧快照写回来"。
-     */
+    /** 清空代次：每次 clear 自增，丢弃清空前已排队的旧写盘任务 */
     private static int sGeneration;
 
     private SeenStore() {}
@@ -59,13 +45,7 @@ public final class SeenStore {
         persistAsync(app);
     }
 
-    /**
-     * 清空去重账本。
-     *
-     * ⚠️ 2026-11-07 审计 M12（与 HistoryStore 同一病根）：原来主线程直改缓存 + `prefs.clear()`，
-     * 而记账走 AsyncDisk 队列，两者之间没有顺序保证 → "清完又出现"。
-     * 现在清空也进同一条串行队列，并用代次丢弃"清空前提交、清空后才执行"的旧快照。
-     */
+    /** 清空去重账本：递增代次并在 AsyncDisk 同队列清理持久化存储 */
     public static void clear(Context ctx) {
         final Context app = app(ctx);
         final int generation;

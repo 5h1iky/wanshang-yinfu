@@ -6,10 +6,7 @@ import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.junit.Assert.*;
 
-/**
- * {@link KernelSendTracker} 单测：验证内核发送回调的单飞 reqId 匹配、迟到事件忽略、超时与清理，
- * 以及审计 H3 日志脱敏函数。
- */
+/** {@link KernelSendTracker} 单飞 reqId 匹配、超时与日志脱敏单元测试。 */
 public class KernelSendTrackerTest {
 
     @Test

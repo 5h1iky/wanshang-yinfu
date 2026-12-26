@@ -7,14 +7,7 @@ import static org.junit.Assert.assertTrue;
 
 import org.junit.Test;
 
-/**
- * 快捷回复文案纯逻辑单测（软件内问题 ③b，2026-10-01）。
- *
- * 锁死的是产品口径而不是实现细节：
- *   · 默认值必须是老版本聊天页那套（升级用户观感不变）
- *   · 留空 = 隐藏该按钮（所以不需要"数量"设置）
- *   · 槽位数固定 4（布局里就是 4 个按钮），越界输入不能让页面崩
- */
+/** QuickReplyTexts 默认值、空槽隐藏与越界清洗单元测试。 */
 public class QuickReplyTextsTest {
 
     @Test

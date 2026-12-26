@@ -19,7 +19,7 @@ import okhttp3.Response;
 
 public final class UpdateChecker {
 
-    /** 发布仓库（M5 分发时定稿；先占位） */
+    /** GitHub Releases 最新版本查询端点 */
     public static final String RELEASES_API =
             "https://api.github.com/repos/5h1iky/wanshang-yinfu/releases/latest";
 
@@ -42,15 +42,7 @@ public final class UpdateChecker {
             .readTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
             .build();
 
-    /**
-     * 解析 GitHub Releases latest JSON；纯函数，非法输入返回 null。
-     *
-     * ⚠️ 2026-10-02 修（代码审计 M5）：Gson 的 getAsJsonArray/getAsJsonObject/getAsString
-     * 在**类型不符**时抛的是 UnsupportedOperationException / IllegalStateException，
-     * 而这里原来一个 try 都没有 —— 只要 GitHub 那边的 JSON 形状变一点（限流返回对象、
-     * assets 变成 null/字符串），异常就会一路穿到 "update-check" 线程顶层 →
-     * **启动瞬间闪退**，且用户完全不知道为什么。现在所有取值都过类型判断 + 兜底。
-     */
+    /** 解析 GitHub Releases latest JSON（纯函数，对异常字段形状做容错兜底，非法输入返回 null） */
     public static UpdateInfo parseRelease(String json) {
         return parseRelease(json, null);
     }

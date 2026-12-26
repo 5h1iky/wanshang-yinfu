@@ -56,12 +56,10 @@ public class UpdateCheckerTest {
         assertNull(UpdateChecker.parseRelease("not json"));
     }
 
-    // ---- 形状守卫（2026-10-02，代码审计 M5）----
-    // 这几条原来会**抛异常**而不是返回 null，而 check() 跑在一个裸线程上 →
-    // 异常 = 启动瞬间闪退。GitHub 的返回形状不由我们控制（限流/降级/字段改名都会变）。
+    // ---- 异常 JSON 形状防御测试 ----
     @Test
     public void parseRelease_assets形状异常不炸() {
-        // assets 是对象 → 旧实现 getAsJsonArray 直接抛 UnsupportedOperationException
+        // assets 为对象而非数组时应安全降级返回空下载链接而非抛异常
         UpdateChecker.UpdateInfo a = UpdateChecker.parseRelease(
                 "{\"tag_name\":\"v0.3.0\",\"assets\":{\"oops\":1}}");
         assertNotNull("应该保住版本号，只是没有下载地址", a);

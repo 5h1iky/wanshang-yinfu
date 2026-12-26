@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 媒体通用行：严格对齐界面草案 .video-card / .person / .folder / .notify。
-     视频卡 = 89×63 封面 + 10dp 间距 + 12sp 两行标题 + 10sp 元信息。 -->
+<!-- 通用媒体列表行（封面 + 标题 + 元信息） -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"

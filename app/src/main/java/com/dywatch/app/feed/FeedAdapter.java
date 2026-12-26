@@ -53,11 +53,7 @@ public class FeedAdapter extends PagerAdapter {
         return mVideos == null ? 0 : mVideos.size();
     }
 
-    /**
-     * 数据变更后的位置映射（真机踩坑：不覆写它 = notifyDataSetChanged 对已有页面不重绑，
-     * 旧标题/旧封面留在页面上、播放器却播新列表的 URL = "内容与简介不一致"）。
-     * 按条目身份追踪：条目还在新列表 → 返回新位置（页面跟着挪）；不在（列表被替换）→ POSITION_NONE 重建。
-     */
+    /** 按条目身份返回新位置或 POSITION_NONE，确保数据变更后视图标题与播放器严格一致 */
     @Override
     public int getItemPosition(@NonNull Object object) {
         View view = (View) object;
@@ -103,10 +99,7 @@ public class FeedAdapter extends PagerAdapter {
                 .placeholder(android.R.color.black)
                 .listener(imageLog("封面", item.awemeId))
                 .into(viewHolder.mThumb);
-        // 作者头像（2026-09-27 修）：此前这里只加载了封面，一行代码都没给 iv_avatar 加载过图，
-        // 所以视频页的头像永远是布局里那张静态占位矢量图 = 用户报的"头像一直没加载出来"。
-        // 头像 URL 来自 author.avatar_thumb（douyinpic.com，实测裸链可取而无需 Referer）。
-        // circleCrop：抖音头像本身是方的，不裁圆在圆屏上很硬。
+        // 加载作者圆形头像（直链无需附加 Referer）
         if (viewHolder.mIvAvatar != null) {
             if (item.authorAvatar == null || item.authorAvatar.isEmpty()) {
                 viewHolder.mIvAvatar.setImageResource(R.drawable.ic_avatar);
@@ -123,8 +116,7 @@ public class FeedAdapter extends PagerAdapter {
         // 标题带作者名（抖音本体口径）：@昵称 + 标题。作者名缺失时退回纯标题。
         viewHolder.mTitle.setText(item.authorName == null || item.authorName.isEmpty()
                 ? item.title : "@" + item.authorName + "  " + item.title);
-        // 方案 C：视频标题 = 阅读面，吃「字体大小」设置（MarqueeTextView.onMeasure 会随
-        // 字号重算滚动范围，行高锁死由固定 padding 保证）
+        // 视频标题属于正文阅读面，跟随字号缩放设置
         com.dywatch.app.ui.Fonts.scale(viewHolder.mTitle, R.dimen.t_lede);
         viewHolder.mPosition = pos;
         viewHolder.mItem = item;
@@ -176,10 +168,7 @@ public class FeedAdapter extends PagerAdapter {
         h.mTvLikeCount.setText(FeedVideo.formatCount(v.diggCount));
         h.mTvCommentCount.setText(FeedVideo.formatCount(v.commentCount));
         h.mTvCollectCount.setText(v.collected ? "已藏" : "收藏");
-        // 激活态：2026-09-27 v2 恢复彩色激活（方案 A.4）——品牌点缀色 Bili 粉点亮 icon，
-        // 未激活保持 45% 白。v7 的 setImageAlpha 亮度方案随单色方案一起退役：
-        // 点缀色上 icon 的可读性经真机对比确认够好（深色视频画面上粉色实心 icon 清晰）。
-        // 实现注意：setColorFilter 必须在未激活时 clear 掉，否则复用视图会把粉色带到下一页。
+        // 激活态使用品牌点缀色并显式恢复满不透明度，未激活态清滤镜并置半透明
         bindActivation(h.mIvLike, v.liked);
         bindActivation(h.mIvCollect, v.collected);
     }
@@ -188,10 +177,7 @@ public class FeedAdapter extends PagerAdapter {
     private static void bindActivation(ImageView iv, boolean active) {
         if (iv == null) return;
         if (active) {
-            // ⚠️ 2026-10-02 修（代码审计 L1）：激活分支原本只 setColorFilter，**没把透明度调回来**。
-            // 而 STATE_OFF_ALPHA 是设在 ImageView 自己身上的（不是 drawable），setColorFilter(null)
-            // 并不会重置它 —— 于是"点过赞 → 取消 → 再点赞"或者复用视图时，图标会停在
-            // 45% 透明上：明明已激活，看着却发暗，用户会以为没点上。
+            // 恢复满不透明度，防止复用未激活视图时残留半透明状态
             iv.setImageAlpha(255);
             iv.setColorFilter(androidx.core.content.ContextCompat
                     .getColor(iv.getContext(), R.color.accent));
@@ -242,9 +228,7 @@ public class FeedAdapter extends PagerAdapter {
     public void destroyItem(@NonNull ViewGroup container, int position, @NonNull Object object) {
         View itemView = (View) object;
         container.removeView(itemView);
-        // ⚠️ PagerAdapter 契约：notifyDataSetChanged 后回收旧页面时，传入的 position 是
-        // 数据变更前的旧序号——用 mVideos.get(position) 取数必然越界/错位（真机 4 次
-        // IndexOutOfBounds 闪退的根因，2026-09-26）。数据一律从视图标签取。
+        // 销毁回调的 position 可能为数据变更前的旧索引，统一从视图 tag 取条目对象
         Object tag = itemView.getTag();
         if (tag instanceof ViewHolder) {
             FeedVideo item = ((ViewHolder) tag).mItem;

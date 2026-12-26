@@ -6,10 +6,7 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
-/**
- * JsSyntaxPatch 单测（方案 A 的语法补丁）。
- * 纪律：新断言先让它红一次（确认能证伪），这里用"替换前非法 / 替换后合法"的对照来表达。
- */
+/** JsSyntaxPatch 词法改写单元测试。 */
 public class JsSyntaxPatchTest {
 
     // ---- ① 私有标识符 ----
@@ -104,7 +101,7 @@ public class JsSyntaxPatchTest {
         assertEquals(src, r.js);
     }
 
-    /** ⚠️ 真机踩出来的 bug：switch 里的 `break;` 曾被误判成类字段，把文件改崩 */
+    /** switch 中的 break; 不得被误判为无初始化值类字段 */
     @Test
     public void switchBreak_notTreatedAsField() {
         String src = "switch(x){ case 1: f(); break; default: g(); }";
@@ -144,7 +141,7 @@ public class JsSyntaxPatchTest {
     // ---- 转义处理（真实 bundle 踩出来的 bug）----
 
     /**
-     * ⚠️ 真机致命 bug：字符串以双反斜杠结尾 `"a\\"` 时，
+     * 回归用例：字符串以双反斜杠结尾 `"a\\"` 时，
      * 旧的 `prev != '\\'` 判断会误认为引号被转义 → 字符串状态永不结束
      * → 其后所有内容被当成字符串吞掉 → 4187.js 的 431 处私有标识符一处都找不到。
      */
@@ -164,7 +161,7 @@ public class JsSyntaxPatchTest {
     }
 
     /**
-     * ⚠️ 真机致命 bug 2：URL 里的 `//` 被当成行注释 → 超长单行的 bundle 从该点起
+     * 回归用例：URL 协议头中的 `//` 不得被误判为单行注释导致吞掉后续代码
      * 全部被吞掉（4187.js 的 431 处私有标识符因此一处都找不到）。
      */
     @Test

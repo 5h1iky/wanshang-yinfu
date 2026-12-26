@@ -36,8 +36,7 @@ public class SettingsActivity extends UiActivity {
             }
         });
         buildRows();
-        // 公告（Cloudflare 三件之①）：用户拍板的第二个拉取点——进设置页刷新一次，
-        // 回到主屏即可看到新公告（主屏只负责显示，不重复打网络）。
+        // 进入设置页时静默刷新一次公告缓存
         com.dywatch.app.net.AnnounceStore.refreshInBackground(this, true, null);
     }
 
@@ -123,8 +122,7 @@ public class SettingsActivity extends UiActivity {
                 buildRows();
             }
         });
-        // ⚠️ 2026-11-07 审计 M14：这一行只是说明——主屏/设置/关于/更新四个长页面
-        //    已经换成 RotaryScrollView 了（原来开了开关对它们无效，用户以为表冠坏了）。
+        // 表冠滚动开关作用于全站 RotaryScrollView 与 RotaryRecyclerView
         if (Settings.rotaryEnabled(this)) {
             row("表冠生效页面", "主屏/设置/关于/更新 · 列表页", null);
             row("表冠灵敏度", sensitivityLabel(), new Runnable() {
@@ -138,8 +136,7 @@ public class SettingsActivity extends UiActivity {
         }
 
         section("快捷回复");
-        // 快捷回复条：压成 28dp 细条之后仍给一个总开关（用户反馈"太占位置"）
-        // ⚠️ 默认值已改「关」（软件内问题 ③a）；老用户存过键的仍按存的来，不会突然消失
+        // 快捷回复条显隐开关（新装默认关闭）
         row("快捷回复条", onOff(Settings.quickReplyVisible(this)), new Runnable() {
             @Override public void run() {
                 boolean v = !Settings.quickReplyVisible(SettingsActivity.this);
@@ -148,7 +145,7 @@ public class SettingsActivity extends UiActivity {
                 buildRows();
             }
         });
-        // 内容可编辑（软件内问题 ③b）：聊天/评论共用这 4 个槽位
+        // 编辑聊天与评论共用的 4 个快捷回复槽位
         row("快捷回复内容", QuickReplyTexts.summary(Settings.quickReplyTexts(this)), new Runnable() {
             @Override public void run() {
                 QuickReplyEditDialog.show(SettingsActivity.this, new QuickReplyEditDialog.OnChanged() {
@@ -208,8 +205,7 @@ public class SettingsActivity extends UiActivity {
                 buildRows();
             }
         });
-        // 视频缓存（2026-10-02，代码审计 M7）：库里只会按上限自动淘汰，且淘汰是异步的、
-        // 失败还是静默的；用户此前**没有任何手动回收空间的手段**。
+        // 手动清理本地视频缓存目录
         actionRow("清空视频缓存", com.dywatch.app.cache.ProxyVideoCacheManager
                 .formatSize(com.dywatch.app.cache.ProxyVideoCacheManager.cacheSize(this))
                 + "（正在播放的那条会重下）", new Runnable() {
@@ -404,16 +400,7 @@ public class SettingsActivity extends UiActivity {
         }
     }
 
-    /**
-     * 边距行 → 点开调节面板（软件内问题 ②，2026-10-01）。
-     *
-     * 三条要点：
-     *  ① 步进 1%、范围 0~30%——上限跟 `Settings.clampPercent` 对齐（原来 UI 只到 14，存储允许 30，
-     *     两边不一致）；1% ≈ 3.7px（372px 宽），肉眼可见。
-     *  ② 面板每次改值都回调到这里：先落盘 → 再 `applyPageInsets()` 重放内缩（当场内缩/展开），
-     *     最后刷新本行文字（不再需要 recreate()，页面动画也不闪）。
-     *  ③ 行文字格式与其它行一致（"标签\n值"），面板关掉后设置页显示的就是当前真值。
-     */
+    /** 打开屏幕边距步进调节面板（0~30%，步进 1%），实时保存并重放当前页内缩 */
     private void addPaddingRow(final boolean horizontal) {
         final String label = horizontal ? "横向边距" : "纵向边距";
         final TextView tv = row(label, percentLabel(paddingOf(horizontal)), null);

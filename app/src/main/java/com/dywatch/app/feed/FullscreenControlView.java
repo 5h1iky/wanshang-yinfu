@@ -1,16 +1,7 @@
 package com.dywatch.app.feed;
 
-// 全屏控制层（软件内问题 ⑤，2026-10-01）。
-//
-// 为什么另做一层：信息流那套面板（TikTokView）是 **item 的视图**，全屏时播放器容器被搬到
-// DecorView，item 还留在 ViewPager 里 → 面板被全屏画面盖住，看不见也点不到。
-// 本视图作为"非游离"控制组件挂进 controller（`addControlComponent(v, false)`），
-// 于是它就在 mPlayerContainer 内部，跟着一起进全屏；非全屏时整体 GONE。
-//
-// 职责：
-//   · 全屏手势（双指缩放/平移/双击复位——见 FullscreenGestureHelper；单击显隐底部条）
-//   · 底部控件条：退出全屏 / 进度条 / 旋转
-//   · 进度回调：controller 分发的 setProgress 驱动这里的进度条（与信息流各自独立）
+// 全屏播放控制层：作为非游离组件挂入播放器容器，随播放器进入 DecorView 全屏，
+// 提供双指缩放/拖动/双击复位、底部进度条与横竖屏旋转按钮；非全屏时自动隐藏。
 
 import android.content.Context;
 import android.util.AttributeSet;
@@ -111,7 +102,7 @@ public class FullscreenControlView extends FrameLayout implements IControlCompon
                 if (mListener != null) mListener.onRotate();
             }
         });
-        // 复位（用户真机验收时提的需求）：双击也能复位，但那个手势没有任何可见提示，
+        // 显式「复位」按钮与双击复位互补，放大画面后高亮显示便于单手还原，
         // 所以给一个看得见的按钮；没放大时点它给一句提示，别让人以为"点了没反应"。
         mReset.setOnClickListener(new OnClickListener() {
             @Override public void onClick(View v) {

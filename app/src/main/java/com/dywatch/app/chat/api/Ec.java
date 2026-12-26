@@ -1,30 +1,16 @@
 package com.dywatch.app.chat.api;
 
-// P-256 椭圆曲线 + ECDH + HKDF-SHA256 + HMAC-SHA256（纯 Java，无 Android 依赖）。
-//
-// 为什么自己实现曲线运算而不调 javax.crypto：
-//   1. 项目铁律「32 位必须可用」，而 Android 上 EC 的 KeyFactory/KeyAgreement 由厂商 Conscrypt
-//      提供，老机型（Android 5/6）行为不一致，出问题时是一团黑盒；
-//   2. 我们要的只是 P-256 一点乘 + 一个 ECDH，用 BigInteger 写死曲线参数反而**更可验证**——
-//      单测直接拿标准测试向量断言（见 EcTest）；
-//   3. 纯 Java ⇒ 同一份代码在 JVM 单测和手表上跑出完全相同的结果，不需要"真机才知道对不对"。
-//
-// ⚠️ 这里的 ECDH **不做**任何侧信道防护（不追求常数时间）。它的用途是复刻网页 SDK 的
-//    ticket-guard 握手，对端是抖音服务端而不是本地攻击者；私钥也只在本机内存里活几秒。
-//    这一点必须写清楚，免得后人误以为这是一个通用密码学库。
+// P-256 椭圆曲线点乘、ECDH、HKDF-SHA256 与 HMAC-SHA256（纯 Java，兼容 Android 5.0+ 全 ABI）。
+// 注意：本实现仅用于复刻网页端 ticket-guard 握手校验，不追求侧信道常量时间，请勿作为通用密码学库使用。
 
 import java.math.BigInteger;
 import java.nio.charset.Charset;
 import java.security.MessageDigest;
 
 /**
- * P-256 ECDH 与 DA 相关的小工具。
+ * P-256 ECDH 与 ticket-guard 客户端签名计算工具。
  *
- * 端点与用途（协议细节见 调研\20 §2.3）：
- *   客户端私钥（IndexedDB `ec_privateKey`，PEM PKCS#8）
- *     + 服务端证书（localStorage `security-sdk/s_sdk_server_cert_key`，PEM X.509）
- *     → ECDH 共享秘密 → HKDF-SHA256(salt="", info="") → 32B HMAC key
- *     → HMAC-SHA256 算 `bd-ticket-guard-client-data`
+ * 流程：客户端私钥（PEM PKCS#8）+ 服务端证书（PEM X.509）-> ECDH -> HKDF-SHA256 -> HMAC-SHA256。
  */
 public final class Ec {
 
@@ -165,16 +151,8 @@ public final class Ec {
     }
 
     /**
-     * 取出 P-256 公钥点（`04 || X(32) || Y(32)`，共 65 字节）。
-     *
-     * ⚠️ 2026-11-07 真机踩坑：传进来的往往是**整张 X.509 证书**（不是裸 SPKI），
-     *    直接按 SPKI 顺序读会读到 `tbsCertificate`（第一个孩子是 SEQUENCE 0x30 而不是 BIT STRING 0x03），
-     *    于是抛 "DER 标签期望 0x3 实际 0x30"。
-     *
-     * 修法：**不猜结构**，直接在字节里找 P-256 SPKI 的固定前缀
-     *     `3059301306072a8648ce3d020106082a8648ce3d030107034200`，
-     *    其后 65 字节就是公钥点。这段前缀由 OID（prime256v1）决定，位置在证书里是唯一的，
-     *    对"裸 SPKI"和"整张证书"两种输入都成立 —— 比按标签递归更省事也更稳。
+     * 提取 P-256 未压缩公钥点（04 || X(32) || Y(32)，共 65 字节）。
+     * 通过匹配 P-256 SPKI OID 固定前缀定位，同时兼容裸 SPKI 与完整 X.509 证书输入。
      */
     public static Pt parseSpkiPoint(byte[] der) {
         if (der == null || der.length < 65) throw new IllegalArgumentException("公钥数据太短");
@@ -256,7 +234,7 @@ public final class Ec {
     /**
      * HKDF-SHA256（RFC 5869），salt 与 info 均为空，输出 32 字节。
      *
-     * 实测抖音的用法就是 `HKDF(salt="", info="", len=32)`：
+     * 抖音协议固定使用 `HKDF(salt="", info="", len=32)`：
      *   PRK = HMAC(salt=0x00*32, ikm)
      *   OKM = HMAC(PRK, info || 0x01)     ← 只需 1 个块（32 字节）
      */

@@ -1,20 +1,10 @@
 package com.dywatch.app.chat.api;
 
-// IM 发送链路（2026-11-07 真机验证成功）。
-//
-// 完整链条（每一步都是实测踩出来的，改一行都要重新验）：
-//   ① GET  /passport/safe/get_identity_security_token/   ← 纯 cookie，**不需要 a_bogus**
-//   ② ECDH(客户端私钥, 服务端证书公钥) → HKDF-SHA256 → 32B HMAC key
-//   ③ req_sign = HMAC(key, "ticket=<t>&path=/v1/message/send&timestamp=<ts>")
-//   ④ 5 个 bd-ticket-guard-* 请求头
-//   ⑤ POST /v1/message/send  protobuf，identity token 放 f15（**JSON 包装**）
-//
-// ⚠️ 失败代价极高：漏了 identity_security_token 或 ticket-guard 头，服务端会回
-//    `decision: KICK` 并**把用户踢下线**（历史两次 KICK 的根因）。
-//    所以本类里任何"拿不到凭证"的情况都必须**提前放弃**，绝不带残缺的链去请求。
-//
-// ⚠️ 报错信息会骗人：发错会话会收到"你已不在群聊内"/"仅支持与互关朋友私信"这类
-//    业务错误，与协议无关（调研\20 §3.1）。判断是不是协议问题要看 `decision_type`。
+// 原生 IM 文本发送链路：
+// 1. 获取 identity_security_token；
+// 2. 使用本地凭证经 ECDH + HKDF + HMAC 计算 bd-ticket-guard 请求头；
+// 3. 拼装 Protobuf 信封并提交 POST /v1/message/send。
+// 凭证缺失或任何前置步骤失败时立即中止，绝不发送残缺请求。
 
 import com.dywatch.app.util.AppLog;
 
@@ -152,12 +142,7 @@ public final class ImSend {
 
     // ---------- identity token ----------
 
-    /**
-     * 领 identity_security_token。
-     *
-     * ⚠️ 2026-11-07 实测：**不带 a_bogus / msToken / verifyFp 也能拿到**（纯 cookie）。
-     *    这直接决定了全链路能否纯 Java——之前担心的"必须在有 SDK 的页面里才领得到"是错的。
-     */
+    /** 使用当前登录 Cookie 换取 identity_security_token */
     private String ensureToken(String convId) throws IOException {
         if (!mToken.isEmpty() && (System.currentTimeMillis() - mTokenAt) < TOKEN_TTL_MS) {
             return mToken;
@@ -276,7 +261,7 @@ public final class ImSend {
     }
 
     /**
-     * 发送信封。与读接口的信封有两处不同（实测）：
+     * 发送信封与读接口信封的差异：
      *   f2 = 随机 sequence_id（10000~11000）
      *   f6 = **0**（不是读接口的 1）
      *   f15 多 3 组 identity_security_*（token 要 **JSON 包装** {"token":"…"}）
@@ -369,7 +354,7 @@ public final class ImSend {
      * 谨慎采用发送响应里的轮换会话 ticket。
      *
      * 为什么只做“形态校验后短期采用”，不落 ImCreds：
-     *   · 会话 ticket（发送体 f7）实测约 121 字符、可见 ASCII；
+     *   · 会话 ticket（发送体 f7）为可见 ASCII 字符串；
      *   · 响应 f9 不在公开 proto 的 MessageInfo 里，无法确认它一定是会话 ticket；
      *   · ImCreds.ticket 是 ticket-guard 的账号级 HMAC 材料，写错的风险是发送全失败/KICK。
      * 因此只在候选值看起来确实像会话 ticket 时替换**内存里的 mConvTicket**；

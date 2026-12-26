@@ -1,20 +1,15 @@
-/* 内核版 background（2026-10-25，v2：中继版）
+/*
+ * GeckoView 内置扩展 background 中继脚本。
  *
- * 职责两件：
- *   ① 持有到原生的 native 端口（content script 在 gv100 里连不通，只能由 background 转发）；
- *   ② 把原生下发的 `invoke` 指令排队，等 content 的 poll 来取。
- *
- * 为什么用"content 轮询"而不是 background 主动推：GeckoView 里 `tabs.query` 查不到活动标签
- * （探针工程实测），background 拿不到 content 的去向；而 `runtime.sendMessage` 的应答是可靠的。
- * 250ms 的取指令延迟，对点赞/收藏这种秒级操作无感。
- *
- * cookie：K0 实测 `browser.cookies.set` 连 httpOnly 都能写，这里只负责把原生给的列表灌进去。
+ * 职责：
+ * 1. 维护到宿主原生的 native messaging 端口并缓存断连期间的出站事件；
+ * 2. 暂存原生下发的 invoke 指令，供 content script 轮询拉取执行；
+ * 3. 通过 browser.cookies API 注入或清理 .douyin.com 域会话 Cookie（含 httpOnly）。
  */
 'use strict';
 
 var port = null;
 var queue = [];
-/** 发往原生的待发箱：端口重连期间的消息不能丢（跨页导航后正好会撞上重连） */
 var outbox = [];
 
 function toNative(obj) {
@@ -22,7 +17,7 @@ function toNative(obj) {
     try {
       port.postMessage(obj);
       return;
-    } catch (e) { /* 落到发件箱 */ }
+    } catch (e) { /* 降级暂存至发件箱 */ }
   }
   outbox.push(obj);
   if (outbox.length > 50) {
@@ -73,8 +68,6 @@ function connect() {
       applyCookies(msg.cookies || []);
       return;
     }
-    // 2026-11-07（代码审计 H2）：退出登录时把 Gecko cookie 仓里 .douyin.com 的会话全部删掉。
-    // 不删的话 "退出登录 → 换个账号登录" 会继续用上一个人的 cookie 拉私信。
     if (msg.cmd === 'clearCookies') {
       clearCookies();
       return;
@@ -87,17 +80,13 @@ function connect() {
 }
 
 function applyCookies(list) {
-  // ⚠️ 只在 Gecko 的 cookie 仓里**还没有会话**时才灌。
-  // 每次启动都覆盖会把 Gecko 自己刷新过的 __ac_signature / ttwid / msToken 冲掉，
-  // 连"人机验证已通过"的状态也会被一起重置（真机现象：过了验证、重开 App 又回到"暂无会话"）。
+  // 已有 .douyin.com 域会话时跳过覆盖，保留内核自身刷新的风控与会话 Cookie
   var run = function () {
     applyCookiesNow(list);
   };
   try {
     browser.cookies.get({ url: 'https://www.douyin.com/', name: 'sessionid' })
       .then(function (found) {
-        // 已有 `.douyin.com` 域会话才跳过；如果只是旧的 host-only（www.douyin.com），
-        // 必须重灌一次，否则 IM 子域永远未登录（2026-10-31 实测）。
         var domainOk = !!(found && found.domain && found.domain.charAt(0) === '.');
         if (domainOk) {
           toNative({
@@ -119,7 +108,6 @@ function applyCookiesNow(list) {
   var failCount = 0;
   var firstErr = '';
   function done() {
-    // 回读一条关键 cookie：`cookies.set` 的失败会被 reject 吞掉（实测），只有回读能证明真写进去了
     var finish = function (found) {
       toNative({
         type: 'cookiesDone', n: list.length, ok: okCount, fail: failCount,
@@ -139,8 +127,7 @@ function applyCookiesNow(list) {
       return;
     }
     var c = list[i++];
-    // ⚠️ 必须写成 `.douyin.com` 域 cookie：IM 的接口在 www-hj.douyin.com / imapi.douyin.com
-    //    这些子域上；只写 www.douyin.com 是 host-only，子域请求全部"用户未登录"（2026-10-31 实测）。
+    // 写入 .douyin.com 域 Cookie，确保 imapi/www-hj 等子域接口共享登录态
     var base = {
       url: 'https://www.douyin.com/',
       name: c.name,
@@ -158,7 +145,6 @@ function applyCookiesNow(list) {
       next();
     };
     var fail = function (e) {
-      // 有些 cookie 不允许带 domain（或值不合法），退回 host-only，至少 www 主站能用
       try {
         browser.cookies.set(base).then(ok, function (e2) {
           failCount++;
@@ -176,8 +162,7 @@ function applyCookiesNow(list) {
       }
     };
     try {
-      // 先删同名旧 cookie（可能是上一版写入的 host-only），再写域 cookie；
-      // 否则同名的 host-only 与 .douyin.com 会同时存在，请求头里出现两份 sessionid。
+      // 先移除同名旧 host-only Cookie，避免请求头中出现重复键值
       browser.cookies.remove({ url: base.url, name: c.name }).then(function () {
         try {
           browser.cookies.set(withDomain).then(ok, fail);
@@ -198,13 +183,7 @@ function applyCookiesNow(list) {
   next();
 }
 
-/**
- * 清掉 .douyin.com 下的全部 cookie（2026-11-07，代码审计 H2）。
- *
- * 为什么必须由扩展来做：GeckoView 没有任何公开的 cookie 清理 API（11 号调研已确认），
- * 唯一能摸到 cookie 仓的就是这个内置扩展的 `browser.cookies`。
- * 退出登录时原生侧发 `{"cmd":"clearCookies"}` 过来。
- */
+/** 退出登录时清理 .douyin.com 及相关子域下的全部 Cookie */
 function clearCookies() {
   var domains = ['.douyin.com', 'www.douyin.com', 'imapi.douyin.com'];
   var done = 0;
@@ -224,7 +203,9 @@ function clearCookies() {
           return;
         }
         list.forEach(function (c) {
-          var url = (c.secure ? 'https://' : 'http://') + (c.domain || 'www.douyin.com').replace(/^\./, '') + (c.path || '/');
+          var url = (c.secure ? 'https://' : 'http://')
+            + (c.domain || 'www.douyin.com').replace(/^\./, '')
+            + (c.path || '/');
           try {
             browser.cookies.remove({ url: url, name: c.name }).then(function () {
               removed++;
@@ -246,7 +227,6 @@ function clearCookies() {
 }
 
 function chatFetch() {
-  // background 的扩展上下文不是页面：可用来区分"页面 JS/CSP 把请求吞了"与"网络/API 本身失败"。
   var url = 'https://www.douyin.com/aweme/v1/web/im/resource/list/aggregation/'
     + '?device_platform=webapp&aid=1128&channel=channel_pc_web&app_id=1128'
     + '&scenes=CUSTOM_STICKER_PAGE&custom_cursor=0&custom_limit=50&source=CUSTOM_STICKER_PAGE';
@@ -255,7 +235,7 @@ function chatFetch() {
       return r.text().then(function (t) {
         toNative({ type: 'chatFetch', status: r.status, len: t.length });
       });
-    }).catch(function (e) {
+    }).catch(function () {
       toNative({ type: 'chatFetch', status: -1, len: 0 });
     });
   } catch (e) {
@@ -278,10 +258,12 @@ browser.runtime.onMessage.addListener(function (msg) {
     case 'dyInfo':
       if (port) {
         try {
-          toNative({ type: 'pageInfo', url: msg.url, nodes: msg.nodes, textLen: msg.textLen,
-                          loginWall: msg.loginWall, digg: msg.digg,
-                          cookieCount: msg.cookieCount, hasSid: msg.hasSid, sidLen: msg.sidLen,
-                          loginBtn: msg.loginBtn, avatar: msg.avatar });
+          toNative({
+            type: 'pageInfo', url: msg.url, nodes: msg.nodes, textLen: msg.textLen,
+            loginWall: msg.loginWall, digg: msg.digg,
+            cookieCount: msg.cookieCount, hasSid: msg.hasSid, sidLen: msg.sidLen,
+            loginBtn: msg.loginBtn, avatar: msg.avatar
+          });
         } catch (e) { /* ignore */ }
       }
       return Promise.resolve({ ok: true });
@@ -293,13 +275,14 @@ browser.runtime.onMessage.addListener(function (msg) {
       }
       return Promise.resolve({ ok: true });
     case 'dyReady':
-      // 新页面就绪 = 上一个页面（及其桥状态）已经不在，队列里的旧指令必须丢掉：
-      // 否则会在新页面上执行"上一页的点赞"，还可能撞上桥的"同动作在途"保护（实测踩过：
-      // 内核结果 ok=false detail=上一次同动作仍在执行中）。
+      // 新文档就绪时清空旧页面残留指令，避免跨页误触发
       queue.length = 0;
       if (port) {
         try {
-          toNative({ type: 'contentReady', url: msg.url, nodes: msg.nodes, textLen: msg.textLen, loginWall: msg.loginWall, digg: msg.digg });
+          toNative({
+            type: 'contentReady', url: msg.url, nodes: msg.nodes,
+            textLen: msg.textLen, loginWall: msg.loginWall, digg: msg.digg
+          });
         } catch (e) { /* ignore */ }
       }
       return Promise.resolve({ ok: true });

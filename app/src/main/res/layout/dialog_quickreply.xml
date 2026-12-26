@@ -1,14 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  快捷回复内容编辑面板（软件内问题 ③b，2026-10-01）。
-  4 个槽位各一行（显示当前文案），点某行 → 弹单行输入框改；另有「恢复默认」。
-  视觉沿用 DyDialog：深色圆角卡 + bg_settings_row 行 + 胶囊按钮。
-
-  2026-11-07 审计 P2-4：根布局从 LinearLayout 改为 ScrollView。
-  手表可用高约 275dp，特大字号/1.3 倍缩放下四行按钮 + 标题 + 底部按钮会超过屏幕，
-  现在内容可滚动；窗口最大高度由 QuickReplyEditDialog 按可用显示区计算，
-  不再用 WRAP_CONTENT 顶出屏幕。
--->
+<!-- 快捷回复 4 槽位编辑弹窗（外层 ScrollView 适配小屏与大字号滚动） -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"

@@ -44,10 +44,7 @@ public class DouyinApiTest {
         assertTrue("playUrl 异常: " + v.playUrl, v.playUrl.startsWith("http"));
         assertTrue("coverUrl 异常: " + v.coverUrl, v.coverUrl.startsWith("http"));
 
-        // ⚠️ 2026-09-27 加严：上面那条 startsWith("http") 是**不合格的断言**——
-        // 封面的 bug 版本拼出的是 https://www.douyin.com/aweme/v1/play/?video_id=<封面uri>，
-        // 也以 http 开头，于是 bug 在测里完全隐身（真机上表现为封面永远黑屏）。
-        // 现在对**整批真实样本**断言：封面一律是图床直链、一律不是播放端点。
+        // 验证样本封面均为图床直链，而非视频播放端点
         int withCover = 0, withAvatar = 0;
         for (FeedVideo it : list) {
             if (!it.coverUrl.isEmpty()) {

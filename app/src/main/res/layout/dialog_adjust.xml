@@ -1,12 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  数值调节面板（软件内问题 ②/④，2026-10-01）。
-  为什么要有它：边距原来只有 {0,2,4,6,8,10,14} 七档且**只前进不后退**——从 2% 回 0% 要点 6 次。
-
-  视觉沿用 DyDialog：深色圆角卡 + 胶囊按钮（bg_dialog / DyDialogButton），
-  ⚠️ 不用系统控件（用户否定过两次的红线）；不铺品牌粉（色板纪律）。
-  手表屏矮：结构尽量扁平——标题 1 行 + 一行步进 + 一行提示 + 一行按钮。
--->
+<!-- 步进数值调节弹窗布局（用于缩放、字号与边距微调） -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"

@@ -99,7 +99,7 @@ public class MediaRowAdapter extends RecyclerView.Adapter<MediaRowAdapter.Holder
         holder.summary.setText(item.summary == null ? "" : item.summary);
         holder.summary.setVisibility(TextUtils.isEmpty(item.summary) ? View.GONE : View.VISIBLE);
 
-        // 统一按界面草案的媒体卡字号：标题 12sp、元信息 10sp、摘要 11sp。
+        // 媒体卡片文字应用正文字号缩放
         Fonts.scale(holder.title, R.dimen.t_card_title);
         Fonts.scale(holder.meta, R.dimen.t_card_meta);
         Fonts.scale(holder.summary, R.dimen.t_card_summary);

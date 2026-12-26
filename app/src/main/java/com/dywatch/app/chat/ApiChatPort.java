@@ -1,22 +1,9 @@
 package com.dywatch.app.chat;
 
-// 原生 API 聊天通道（0.9.1 起）。
+// 原生 HTTP IM 通道实现。
 //
-// 这是「聊天全链路 API 化」的落点：会话列表 / 消息历史 / 发送 全部走 imapi 原生 HTTP，
-// 不再需要那个常驻的隐藏 WebView 去抓 DOM。协议基线见 `调研\19`、`调研\20`。
-//
-// 与另外两条通道的关系（{@link ChatPorts} 里按开关选）：
-//   · ApiChatPort   ← 本类：纯 HTTP，快、省内存、不受页面改版影响
-//   · WebViewChatPort ← 现有 DOM 抓取通道，保留为默认/回落
-//   · KernelChatPort  ← GeckoView 通道（kernel 变体）
-//
-// ⚠️ 设计上**只在必要时用 WebView**：
-//   读（列表/消息）纯 cookie 就够 → 一次请求几百毫秒；
-//   发（需要 ticket-guard 凭证）→ 首次/过期时用一个临时 WebView 提取一次凭证（约 10s），
-//   提完立刻销毁；凭证缓存 30 分钟。
-//
-// ⚠️ 与 UI 的契约（{@link ChatPort} + {@link ChatEngine.Listener}）完全不变，
-//    所以两个 Activity 一行都不用改。
+// 会话列表、历史消息与发送默认直连 imapi；仅在发送/拉历史缺少有效签名凭证时，
+// 通过临时无头 WebView（CredExtractor）提取一次凭证并立即销毁（缓存 30 分钟）。
 
 import android.app.Activity;
 import android.os.Handler;
@@ -201,14 +188,7 @@ final class ApiChatPort implements ChatPort {
         return true;
     }
 
-    /**
-     * 补昵称（init 只给 uid / sec_uid，没有昵称）。
-     *
-     * 三条路径都要用同一份逻辑：列表页、聊天页（打开会话）、上翻历史。
-     * 抽出来是因为 2026-11-07 真机这里踩了两次坑：
-     *   ① 第一次 data 解析没兼容数组形状 → 昵称全丢，列表显示 uid；
-     *   ② 聊天页是新实例，列表页查到的昵称它看不到 → 按名字反查会话失败。
-     */
+    /** 批量补全联系人昵称（init 响应仅含 uid/sec_uid，列表、打开会话与历史复用同一逻辑） */
     private void fillNicknames(List<ImModels.Conv> list) {
         List<String> secs = new ArrayList<>();
         for (ImModels.Conv c : list) {
@@ -279,12 +259,7 @@ final class ApiChatPort implements ChatPort {
         openConversation(null, name);
     }
 
-    /**
-     * 打开会话：稳定 key（conversation_id）精确查找；name 只做唯一精确兜底。
-     *
-     * 2026-11-07 审计：原实现按 name 双向 startsWith 匹配，前缀会话会串；
-     * 静态 sNameToId 也可能被旧账号/旧列表污染。现在不再用任何名称模糊匹配。
-     */
+    /** 按稳定 conversation_id 精确打开会话，名称仅作唯一精确匹配兜底，禁止模糊前缀匹配 */
     @Override
     public void openConversation(final String key, final String name) {
         final long seq = ++mConvSeq;

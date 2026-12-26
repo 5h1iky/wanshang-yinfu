@@ -1,24 +1,7 @@
 package com.dywatch.app.feed;
 
-// 全屏手势（软件内问题 ⑤，2026-10-01）。
-//
-// 做法照 BiliClient（huanli233/BiliClient，GPL-3.0）的三个文件：
-//   activity/player/ScaleGestureDetector.java、ViewScaleGestureListener.java、PlayerActivity.java
-// 但**不抄它的 ScaleGestureDetector**——那是给安卓 4.1 用的 AOSP 拷贝，本项目 minSdk 21
-// 系统自带 android.view.ScaleGestureDetector（API 8+），少 500 行。
-//
-// 关键差异：BiliClient 的 PlayerActivity 是独立全屏播放器，没有 ViewPager 竞争；
-// 我们在信息流里靠"**只在全屏启用**"达到同样效果（全屏后容器在 DecorView 上，ViewPager
-// 根本收不到事件）——所以信息流手势零回归。
-//
-// 作用对象：**渲染视图**（视频画面本体），不是整个容器——容器里还有控件层，
-// 一起缩放会把按钮和进度条也放大（不是我们要的）。
-//
-// 手势表（仅全屏）：
-//   双指捏合 = 缩放 1x~5x       单指拖动 = 已缩放时平移（带边界夹取）
-//   双击     = 已缩放时复位；未缩放时保留 ±10s（由调用方决定）
-//   单击     = 显隐底部控件条（由调用方决定）
-//   ⚠️ gesture_scaled 标志：缩放过的手势不许再被当成单击/双击（BiliClient 同款防误触）
+// 全屏手势控制器（仅在全屏态生效，直接作用于视频渲染视图以避免放大底部控制条）。
+// 支持：双指缩放（1x~5x）、缩放后单指拖动（带边界夹取）、双击复位与单击显隐控制条。
 
 import android.content.Context;
 import android.view.GestureDetector;

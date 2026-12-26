@@ -1,8 +1,6 @@
 package com.dywatch.app.ui;
 
-// 加载小圆圈的开关（2026-09-27 用户提出：页面没加载出来时只有顶部一行字，看不出是在转还是死了）。
-// 布局是共享的 include_loading（覆盖在内容区正中的 CircularProgressIndicator）。
-// 页面只需要 Loading.show(this, true/false)，不必各自 findViewById + setVisibility。
+// 页面通用加载指示器控制工具，统一操作 include_loading 布局的显隐。
 
 import android.app.Activity;
 import android.view.View;

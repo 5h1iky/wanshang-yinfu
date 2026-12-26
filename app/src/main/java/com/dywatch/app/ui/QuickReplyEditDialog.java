@@ -1,13 +1,6 @@
 package com.dywatch.app.ui;
 
-// 快捷回复内容编辑面板（软件内问题 ③b，2026-10-01）。
-//
-// 形态：4 行槽位（显示当前文案）→ 点某行 → 弹 DyInputDialog 单行输入 → 保存即生效；
-//      另有「恢复默认」（删掉 4 个键，回到 好/在忙/稍等/😂）。
-//
-// 为什么是"4 行 + 逐行改"而不是"一个多行文本框"：手表屏 320dp 宽、键盘一占就剩一条缝，
-// 多行编辑在小屏上是灾难；逐行改每次只面对一行，且**留空即隐藏该按钮**（QuickReply.wire 已支持）。
-// 文案存哪、怎么清洗：Settings.quickReplyTexts / QuickReplyTexts（纯逻辑，可 JVM 单测）。
+// 快捷回复 4 槽位编辑弹窗：逐行唤起单行输入弹窗修改，留空即隐藏对应按钮，支持一键恢复默认。
 
 import android.app.Activity;
 import android.app.Dialog;
@@ -109,9 +102,7 @@ public final class QuickReplyEditDialog {
                     : act.getResources().getDisplayMetrics().widthPixels;
             int width = (int) (screenW * 0.92f);
 
-            // 2026-11-07 审计 P2-4：不能再用 WRAP_CONTENT 当高度。
-            // getWindowVisibleDisplayFrame 返回的是扣除状态栏/导航栏（以及键盘占用）后的
-            // 可用区域；只取 90% 再留一点触摸余量。内容本身在 ScrollView 里，超过就滚动。
+            // 按当前可用显示区高度限制弹窗最大高度（90%），小屏或大字号下由内层 ScrollView 滚动
             android.graphics.Rect usable = new android.graphics.Rect();
             win.getDecorView().getWindowVisibleDisplayFrame(usable);
             int available = usable.height();

@@ -1,7 +1,6 @@
 package com.dywatch.app.net;
 
-// 联网冒烟测试：真实拉一条推荐流（仅 -Dnetwork.test=true 时执行，默认 Assume 跳过）
-// 这是 M2 数据层的端到端验证：Rhino 签名 + OkHttp 请求 + Gson 解析全链路。
+// 联网冒烟测试（默认跳过，需显式传入 -Dnetwork.test=true 执行）：验证签名、拉流与解析链路。
 
 import com.dywatch.app.feed.FeedVideo;
 import com.dywatch.app.sign.Signer;
@@ -36,12 +35,7 @@ public class FeedFetchTest {
         System.out.println("联网冒烟 OK，条数=" + list.size() + "，首条=" + list.get(0).title);
     }
 
-    /**
-     * 拉流冒烟加严：地址必须真的探活，不能只验 URL 前缀。
-     * 教训（2026-09-26）：老断言只看 https://www.douyin.com/ 前缀加标题非空，
-     * 自拼的缺签名地址同样能通过这种断言 —— 等于没断言。这里对每条发 Range GET，
-     * 以 HTTP 2xx/3xx 加响应体非空为准（带播放用的 Referer 头，与 DouyinApi.playHeaders 一致）。
-     */
+    /** 校验播放地址带 Referer 发起 Range GET 可返回有效响应体。 */
     @Test
     public void fetchFeed_urlsArePlayable() throws Exception {
         Assume.assumeTrue("联网测试需 -Dnetwork.test=true", Boolean.getBoolean("network.test"));

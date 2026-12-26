@@ -151,9 +151,8 @@ public class UiActivity extends AppCompatActivity {
     }
 
     /**
-     * 圆屏/异形屏的内缩：
-     * - 未开手表预览时作用在 DecorView 根上（与旧版完全一致）；
-     * - 开启手表预览时作用在表盘视口容器内部，且圆表预设自动补一份基础安全留白。
+     * 应用圆屏/异形屏边距内缩：
+     * 常规模式作用于 DecorView 根节点，手表预览模式作用于表盘视口容器内部。
      */
     public final void applyPageInsets() {
         int ph = Settings.paddingHPercent(this);

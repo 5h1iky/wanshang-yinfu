@@ -36,13 +36,7 @@ public class PreloadManager {
      */
     private boolean mIsStartPreload = true;
 
-    /**
-     * 宿主页面是否退到了后台（2026-10-02，代码审计 L6/L8）。
-     *
-     * 原来只有一个"滑动暂停/恢复"的语义：手指松开就恢复。而用户**按 Home 键走人**时，
-     * 没人通知预加载停下 —— 已提交的任务会把队列里剩下的都下完（每条最多 1MB），
-     * 用户看到的是"我没在看，流量和电还在掉"。现在宿主 onPause 整队停、onResume 再续。
-     */
+    /** 宿主页面是否处于后台；onPause 时暂停全部预加载任务，onResume 后恢复 */
     private boolean mHostPaused;
 
     private final HttpProxyCacheServer mHttpProxyCacheServer;
@@ -53,16 +47,8 @@ public class PreloadManager {
     public static final int PRELOAD_LENGTH = 1024 * 1024;
 
     /**
-     * 走代理播放的最低门槛（2026-10-17）。
-     *
-     * 原来只有一个判据（1MB），于是出现这种浪费：预加载刚下到 900KB 时用户正好滑到这条，
-     * isPreloaded() 返回 false → 直连原始地址 → **已经下好的 900KB 白费**，
-     * 而且这一路完全没有缓存加速。
-     *
-     * 现在把两件事拆开：
-     *   - "还要不要继续预加载" → 看 {@link #PRELOAD_LENGTH}（1MB）
-     *   - "能不能走代理播放"   → 看这里（256KB），代理会从已有数据接着往下供流
-     * 256KB 对 720p 大约够播两三秒，起播够用，剩下的边播边下。
+     * 允许走本地代理播放的最低已缓存字节数（256KB）：
+     * 与预加载目标大小（1MB）解耦，已缓存部分片段即可直接命中代理边播边下。
      */
     public static final int READY_LENGTH = 256 * 1024;
 
@@ -177,7 +163,7 @@ public class PreloadManager {
      */
     public void resumePreload(int position, boolean isReverseScroll) {
         L.d("resumePreload：" + position + " isReverseScroll: " + isReverseScroll);
-        // 后台时不许被"滑动恢复"把预加载又拉起来（审计 L6/L8）
+        // 宿主处于后台时忽略滑动恢复，避免后台消耗流量与电量
         if (mHostPaused) return;
         if (mHttpProxyCacheServer == null || !ProxyVideoCacheManager.isProxyUsable()) return;
         mIsStartPreload = true;

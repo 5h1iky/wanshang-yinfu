@@ -1,7 +1,6 @@
 package com.dywatch.app.chat;
 
-// M3 会话列表页（用户设计要求：会话列表 → 选人 → 进会话，不能直接跳输入框）。
-// 数据来自 ChatEngine（WebView 协议引擎单例）DOM 抓取；点击会话行进入 ChatActivity。
+// 私信会话列表页：展示会话摘要并按选定会话进入聊天页。
 
 import android.content.Intent;
 import android.graphics.Color;
@@ -48,16 +47,7 @@ public class ConvListActivity extends UiActivity implements ChatEngine.Listener 
     /** 上一次心跳时是否断网：用于"网络恢复 → 重启首屏预算"（否则文案承诺的"自动继续"是空话） */
     private boolean mWasOffline;
 
-    /**
-     * 进度心跳（2026-10-25 真机发现）。
-     *
-     * 现场：断开网络进聊天页，界面停在「正在拉取会话…（…已重试 10 次）**已等 45s**」再也不动。
-     * 原因：提示只在引擎回调里刷新，而"没有回调"恰恰就是卡住的形态——
-     * 于是"已等 Ns"定格、180s 的终态也永远不会出现（用户看到的是一个冻结的界面）。
-     *
-     * 修法：每 5 秒自己刷一次。预算内继续报进度（秒数在动 = 程序还活着），
-     * 预算耗尽且仍无内容 → 给**一次**终态提示（只说慢/卡在哪一步，不下"无法加载"的结论）。
-     */
+    /** 每 5 秒刷新一次等待进度，确保无回调或断网时也能平滑过渡到终态提示 */
     private final Runnable mTick = new Runnable() {
         @Override
         public void run() {
@@ -141,13 +131,7 @@ public class ConvListActivity extends UiActivity implements ChatEngine.Listener 
         AppLog.i("chat", "会话列表页打开");
     }
 
-    /**
-     * 当前有没有可用网络（2026-10-25）。
-     *
-     * 用来避免一个真机上抓到的误判：断网时引擎确认不了登录态，终态会说"未登录，请回主屏重新登录"，
-     * 把用户骗去重新扫码（还没网，必然失败）。网络不通时先报网络。
-     * 判不出来时**按有网处理**（宁可多等，也不要误报"没网"）。
-     */
+    /** 检测当前网络连通性，避免断网时误报登录态失效；无法判断时默认按有网处理 */
     private boolean networkUp() {
         try {
             android.net.ConnectivityManager cm = (android.net.ConnectivityManager)
@@ -206,22 +190,14 @@ public class ConvListActivity extends UiActivity implements ChatEngine.Listener 
         if (mEngine != null) mEngine.detach(this);
     }
 
-    /**
-     * 四态反馈统一出口：有话要说就显示，没话就收起来。
-     * 手表那点高度要留给会话本身——旧版提示行永远占位（且一直写"正在加载会话…"），
-     * 内容来了也不让位，是纯浪费。
-     */
+    /** 提示行统一出口：无提示时隐藏，为列表腾出垂直空间 */
     private void hint(String text) {
         if (mHint == null) return;
         mHint.setText(text);
         mHint.setVisibility(android.view.View.VISIBLE);
     }
 
-    /**
-     * 加载态提示：文案 + **转圈**（2026-10-01）。
-     * 用户反馈"只有正在拉取那一段有圆圈"——原因就是老代码在错误/终态提示里都会
-     * setLoading(false)，而唯一的加载提示没管转圈状态。现在加载态统一走这里。
-     */
+    /** 加载态提示：同步更新提示文案与加载指示器 */
     private void loadingHint(String text) {
         hint(text);
         setLoading(true);
@@ -263,10 +239,7 @@ public class ConvListActivity extends UiActivity implements ChatEngine.Listener 
                 // 终态已经给过（心跳那一路），引擎再来空结果也不用重复刷屏
                 return;
             }
-            // ⚠️ 2026-10-01 重做（用户反馈："三个提示里两个在否定加载成功"）：
-            //    老逻辑只要重试 2 次（≈5 秒）就敢下"内核过旧 / 脚本解析失败"的结论，
-            //    而真机冷启动要 35~40 秒才拿到数据 → 提示先否定、几秒后又加载成功，自打脸。
-            //    现在分两段：**首屏预算内只报进度（且一直转圈）**，预算耗尽才给"卡在哪一步"的终态。
+            // 首屏等待预算内只报中性进度，超预算后交由 LegacyKernel 输出分级诊断
             long waited = System.currentTimeMillis() - mOpenedAt;
             LegacyKernel.Kernel k = kernel();
             boolean patched = mEngine != null && mEngine.isPatchApplied();
@@ -284,7 +257,7 @@ public class ConvListActivity extends UiActivity implements ChatEngine.Listener 
                 }
             }
             // 预算内继续自动重试；到底了（MAX_EMPTY_RETRIES）就不再加新请求，
-            // 但页面仍由 bridge 自己的轮询兜着（真机上数据就是这么在 30~40s 到的）。
+            // 达到重试次数后仍保留桥脚本自身轮询，等待页面延迟渲染完成。
             mEmptyRetries++;
             if (mEmptyRetries <= MAX_EMPTY_RETRIES) {
                 mConvs.postDelayed(new Runnable() {
@@ -305,7 +278,7 @@ public class ConvListActivity extends UiActivity implements ChatEngine.Listener 
         // 计数折进页名，省掉常驻提示行——手表那点高度要留给会话本身
         setPageTitle("会话 " + list.size());
         clearHint();
-        // 昵称 / 时间 / 最近消息 三级分层（旧版三段同字号同颜色塞一个 TextView，读不出层级）
+        // 昵称 / 时间 / 最近消息三级分层展示
         java.util.List<com.dywatch.app.ui.RowAdapter.Item> items = new java.util.ArrayList<>();
         for (Conversation c : list) {
             items.add(new com.dywatch.app.ui.RowAdapter.Item(c.name, c.timeText, c.lastMsg, c));
@@ -322,16 +295,13 @@ public class ConvListActivity extends UiActivity implements ChatEngine.Listener 
         mHint.post(new Runnable() {
             @Override
             public void run() {
-                loadingHint("通道就绪，拉取会话…");   // 加载态：继续转圈（用户反馈的那段）
+                loadingHint("通道就绪，拉取会话…");   // 加载态：保持加载指示器旋转
                 if (mEngine != null) mEngine.fetchConversations();
             }
         });
     }
 
-    /**
-     * 引擎还在热身（2026-10-01）：这是**等待**不是错误 —— 显示进度 + 转圈，
-     * 绝不出现"异常/失败"字样（用户反馈：刚进页面就报"通道异常: 通道未就绪"，几秒后就好了）。
-     */
+    /** 引擎预热等待回调：展示加载进度与转圈，不显示异常字样 */
     @Override
     public void onEngineWaiting(String why) {
         loadingHint(LegacyKernel.progressHint(false, mEmptyRetries + 1,
@@ -369,14 +339,7 @@ public class ConvListActivity extends UiActivity implements ChatEngine.Listener 
         }
     }
 
-    /**
-     * 真·错误（引擎自己报的；"未就绪"那种正常等待已经改走 onEngineWaiting）。
-     *
-     * ⚠️ 但**首屏预算内仍不当失败显示**：老代码在这里直接写"通道异常: …"并停转圈，
-     *    而这类错误常常只是"页面还没就绪"的连带反应（真机实测：报完几秒数据就来了）。
-     *    预算内一律显示加载进度 + 继续转圈，同时把真错误**照原样打进日志**（排查不受影响）；
-     *    预算耗尽后才是真的终态。
-     */
+    /** 通道异常回调：首屏预算内降级为加载等待提示并将错误写入日志，超预算后展示终态 */
     @Override
     public void onEngineError(String err) {
         AppLog.i("chat", "会话列表异常: " + err);

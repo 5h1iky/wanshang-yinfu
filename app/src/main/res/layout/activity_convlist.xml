@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 会话列表页：手表友好（大触控行 + 可见返回键，方案 §10） -->
+<!-- 会话列表页：适配手表大触控行与显式返回键 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"

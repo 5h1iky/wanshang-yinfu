@@ -30,11 +30,7 @@ final class FallbackChatPort implements ChatPort {
     /** 手表上 Gecko 冷启动比手机慢，给 35 秒；超过这个时间还没 ready 才回落。 */
     private static final long KERNEL_READY_TIMEOUT_MS = 35_000L;
 
-    /**
-     * 光“引擎 ready”不算数：2026-10-31 手表实测，内核扩展能 ready、页面也能加载，
-     * 但会话列表要 50 秒左右才出来（弱 CPU 上 React 首屏 + IM 拉取都很慢）。
-     * 如果只按 ready 判活，会在数据出来前误判；这里给“真的拿到会话数据”留 75 秒。
-     */
+    /** 内核通道首屏拿到会话数据的超时阈值（75 秒），超时后自动回落至系统 WebView */
     private static final long KERNEL_DATA_TIMEOUT_MS = 75_000L;
 
     private final Activity mActivity;
@@ -50,23 +46,14 @@ final class FallbackChatPort implements ChatPort {
     private boolean mKernelGotData;
     private boolean mNeedWebFetch;
 
-    /**
-     * 会话/消息缓存：内核页在 Activity 销毁后会被 Gecko 挂起，content script 的轮询停摆，
-     * 再进聊天拿不到数据（2026-10-31 手表实测）。缓存让第二次进入先秒显上次内容，
-     * 再去后台刷新；刷新若 5 秒无回包，自动重载内核页把 content script 拉活。
-     */
+    /** 进程内会话/消息缓存：用于二次进入快速首显，后台刷新超时时触发内核页重载 */
     private static List<Conversation> sConvCache;
     private static final Map<String, List<ChatMessage>> sMsgCache = new HashMap<>();
     private String mCurrentConv;
     private boolean mConvResponseThisRound;
     private boolean mReviveScheduled;
 
-    /**
-     * 清空进程内缓存（退出登录时由 {@link ChatCache#clearAll()} 调）。
-     *
-     * ⚠️ 2026-11-07 代码审计 H2：这两个缓存是 static，退出登录后还留着**上一个账号**的
-     * 会话列表与消息，重新登录另一个账号进聊天会先秒显出别人的数据。
-     */
+    /** 退出登录时清空进程内静态会话与消息缓存，防止账号切换后数据串显 */
     static synchronized void clearCaches() {
         sConvCache = null;
         sMsgCache.clear();
@@ -199,8 +186,7 @@ final class FallbackChatPort implements ChatPort {
 
     @Override
     public boolean sendText(String text, SendCallback cb) {
-        // ⚠️ 2026-11-07 审计 H4：把"能不能发"如实回传（内核未就绪时 active() 可能还是内核，
-        //    KernelChatPort 会给出自己的判断；这里不再无条件返回"已发出"）。
+        // 如实透传当前活跃通道的发送受理状态，未就绪时不追加乐观气泡
         return active().sendText(text, cb);
     }
 

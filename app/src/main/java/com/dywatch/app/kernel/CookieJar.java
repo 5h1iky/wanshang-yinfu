@@ -11,7 +11,7 @@ import java.util.Map;
  * 纯 Java（不依赖 GeckoView），所以放在 main 源集，两个变体都能编、也便于单测。
  * 拆出来的每条是 `{name, value, httpOnly}`；httpOnly 我们这里只能给 false ——
  * CookieManager 的 `getCookie` 头本身不携带该属性，而 WebView 那边真实值仍保留在系统 cookie 仓里，
- * 内核侧只需要"页面请求能带上"这一条语义（实测 ttwid 这类 cookie 不带 httpOnly 也能被站点接受）。
+ * 内核侧仅需保证页面及子域请求能正常携带会话 Cookie。
  */
 public final class CookieJar {
 

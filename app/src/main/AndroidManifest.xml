@@ -2,14 +2,13 @@
 <manifest xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:tools="http://schemas.android.com/tools">
 
-    <!-- 手表声明。required=false：还要在手机/全安卓手表上安装调试，写 true 会装不上测试机。 -->
+    <!-- 声明手表能力但不强制要求，便于在各类全安卓手表及手机预览模式下安装 -->
     <uses-feature
         android:name="android.hardware.type.watch"
         android:required="false"
         tools:ignore="InvalidWearFeatureAttribute" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
 
-    <!-- 小屏/任意密度都要能吃下，圆屏方屏靠 values-round + 设置里的屏形开关适配 -->
     <supports-screens
         android:anyDensity="true"
         android:smallScreens="true"
@@ -17,19 +16,7 @@
         android:largeScreens="true"
         android:xlargeScreens="true" />
 
-    <!--
-        android:allowBackup="false"（2026-10-02，代码审计 H1）
-
-        为什么必须关：应用把抖音会话 cookie 明文存在 SharedPreferences（dywatch_session），
-        日志目录里还有私信/评论正文。而 allowBackup 默认 true 意味着这些会进
-        adb backup / 云备份 / 换机迁移——README 与免责声明里写的
-        "登录态仅保存在您本人的设备上""会话只存在设备本机"就成了假话：
-        二手转卖、送修、借用时，接手的人能把会话原样恢复出来。
-        dataExtractionRules 再显式排除一次（API 31+ 的口径），将来谁把 allowBackup 改回去也不会漏。
-
-        ⚠️ 用户可感知的后果（要写进发布说明）：换设备/恢复备份不再带走登录态与本地账本，
-        新设备需要重新扫码登录一次。同设备覆盖安装（同签名）不受影响，登录态照旧不丢。
-    -->
+    <!-- 关闭系统备份并配合 dataExtractionRules 全量排除，确保会话凭证仅存本机 -->
     <application
         android:name=".DyApp"
         android:allowBackup="false"
@@ -41,7 +28,6 @@
         android:supportsRtl="true"
         android:theme="@style/Theme.Dywatch">
 
-        <!-- 独立手表应用，不依赖手机配套 App -->
         <meta-data
             android:name="com.google.android.wearable.standalone"
             android:value="true" />
@@ -55,42 +41,36 @@
             </intent-filter>
         </activity>
 
-        <!-- 设置 → 检查更新：公告 + 最新 Release 下载入口 -->
         <activity
             android:name=".ui.UpdateActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:screenOrientation="portrait" />
 
-        <!-- 首页“刷视频”选片页：先封面/标题列表，点一条才进全屏 -->
         <activity
             android:name=".ui.BrowseActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:screenOrientation="portrait" />
 
-        <!-- M2 刷视频页（VerticalViewPager 上下滑 + 预加载） -->
         <activity
             android:name=".feed.FeedActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:screenOrientation="portrait" />
 
-        <!-- M1 登录（架构 A：WebView 官方登录页，扫码即登） -->
         <activity
             android:name=".login.LoginActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:screenOrientation="portrait" />
 
-        <!-- M3 会话列表页（会话列表 → 选人 → 进会话） -->
         <activity
             android:name=".chat.ConvListActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:screenOrientation="portrait" />
 
-        <!-- 视频评论页（收发评论，WebView 引擎复用） -->
         <activity
             android:name=".chat.CommentActivity"
             android:exported="false"
@@ -98,20 +78,32 @@
             android:screenOrientation="portrait"
             android:windowSoftInputMode="adjustResize" />
 
-        <activity android:name=".chat.ReplyActivity" android:exported="false"
+        <activity
+            android:name=".chat.ReplyActivity"
+            android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden"
-            android:screenOrientation="portrait" android:windowSoftInputMode="adjustResize" />
-        <activity android:name=".ui.SearchActivity" android:exported="false"
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".ui.SearchActivity"
+            android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden"
-            android:screenOrientation="portrait" android:windowSoftInputMode="adjustResize" />
-        <activity android:name=".ui.NoticeActivity" android:exported="false"
-            android:configChanges="orientation|screenSize|keyboardHidden"
-            android:screenOrientation="portrait" />
-        <activity android:name=".ui.LiveActivity" android:exported="false"
+            android:screenOrientation="portrait"
+            android:windowSoftInputMode="adjustResize" />
+
+        <activity
+            android:name=".ui.NoticeActivity"
+            android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:screenOrientation="portrait" />
 
-        <!-- M3 聊天页（自写极简三件套 + WebView JS 桥协议层） -->
+        <activity
+            android:name=".ui.LiveActivity"
+            android:exported="false"
+            android:configChanges="orientation|screenSize|keyboardHidden"
+            android:screenOrientation="portrait" />
+
         <activity
             android:name=".chat.ChatActivity"
             android:exported="false"
@@ -119,37 +111,36 @@
             android:screenOrientation="portrait"
             android:windowSoftInputMode="adjustResize" />
 
-        <!-- 「我的」页：喜欢（服务端只读）+ 看过（本地账本） -->
         <activity
             android:name=".ui.MineActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:screenOrientation="portrait" />
 
-        <activity android:name=".ui.CollectionActivity" android:exported="false"
+        <activity
+            android:name=".ui.CollectionActivity"
+            android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:screenOrientation="portrait" />
 
-        <!-- 我的关注：只读用户列表 + 时间游标分页 -->
-        <activity android:name=".ui.FollowingActivity" android:exported="false"
+        <activity
+            android:name=".ui.FollowingActivity"
+            android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:screenOrientation="portrait" />
 
-        <!-- 作者主页：作品列表 + 用户信息（纯只读，原生 API 直连） -->
         <activity
             android:name=".ui.UserActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:screenOrientation="portrait" />
 
-        <!-- 设置页：全局缩放 / 屏形 / 画质 / 常亮 / 清账本 / 诊断 -->
         <activity
             android:name=".ui.SettingsActivity"
             android:exported="false"
             android:configChanges="orientation|screenSize|keyboardHidden"
             android:screenOrientation="portrait" />
 
-        <!-- 关于页（方案 F）：应用身份 + GitHub/主页/协议/免责声明 -->
         <activity
             android:name=".ui.AboutActivity"
             android:exported="false"

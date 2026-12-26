@@ -38,7 +38,7 @@
         <include layout="@layout/include_loading" />
     </FrameLayout>
 
-    <!-- 快捷回复条：与评论页共用一份 include（2026-09-27 压成 28dp 细胶囊条，横向可滚） -->
+    <!-- 快捷回复条（28dp 横向滚动胶囊条，与评论页复用） -->
     <include layout="@layout/include_quick_reply" />
 
     <LinearLayout
@@ -50,11 +50,7 @@
         android:paddingHorizontal="@dimen/s3"
         android:paddingVertical="@dimen/s2">
 
-        <!--
-          输入框：2026-09-27 修 —— 旧版是固定 42dp 高却写了 maxLines="2"，
-          第二行文字直接被裁掉（自相矛盾的写法）；字号调大时更会切字。
-          现在 wrap_content + 最小高度，行数交给 maxLines，输入框随内容/字号长高。
-        -->
+        <!-- 输入框：wrap_content + 最小高度，支持按内容和字号自然增高 -->
         <EditText
             android:id="@+id/et_input"
             android:layout_width="0dp"
@@ -74,8 +70,7 @@
             android:textColorHint="@color/text_muted"
             android:textSize="@dimen/t_body" />
 
-        <!-- 发送键：显式 backgroundTint=@null —— Material3 的 Button 默认会拿
-             colorPrimary 去染背景，自定义背景会被染成浅蓝（真机实测） -->
+        <!-- 发送键：显式清除 Material3 默认 backgroundTint 以保留自定义胶囊背景 -->
         <Button
             android:id="@+id/btn_send"
             android:layout_width="wrap_content"

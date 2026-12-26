@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 界面草案 .tab：胶囊圆角、33dp 高、选中 #3B272A + 粉色文字。 -->
+<!-- 顶栏/页签胶囊背景（选中态高亮，未选中深灰底） -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_selected="true">
         <shape android:shape="rectangle">

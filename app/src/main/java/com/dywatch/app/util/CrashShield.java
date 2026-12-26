@@ -14,14 +14,7 @@ import java.util.Locale;
 
 public final class CrashShield implements Thread.UncaughtExceptionHandler {
 
-    /**
-     * 崩溃记录的上限（2026-10-02，代码审计 M6）。
-     *
-     * 老实现 openFileOutput("crash.log", MODE_APPEND) 一路追加、**永不清理**：
-     * 而崩溃恰恰是最容易反复发生的（比如启动即崩，用户会连点十几次图标），
-     * 每次一份完整堆栈 —— 手表存储本来就紧张，崩溃循环还会让它越滚越大。
-     * 现在到线上限就砍掉前半段（复用 AppLog.trim，按行对齐、不会切出乱码）。
-     */
+    /** 崩溃日志大小上限与裁剪保留大小（复用 AppLog.trim 按行截断） */
     private static final long MAX_CRASH_BYTES = 128 * 1024L;
     private static final long KEEP_CRASH_BYTES = 64 * 1024L;
     private static final String CRASH_FILE = "crash.log";
@@ -45,8 +38,7 @@ public final class CrashShield implements Thread.UncaughtExceptionHandler {
     @Override
     public void uncaughtException(Thread t, Throwable e) {
         try {
-            // 先把待落盘的日志尾巴同步写完（2026-10-02：日志改成后台批量写之后，
-            // 崩溃前最后几行可能还在队列里 —— 而那几行恰恰是最值钱的）。
+            // 写入崩溃堆栈前先同步刷出待落盘的诊断日志
             AppLog.flush();
             StringWriter sw = new StringWriter();
             e.printStackTrace(new PrintWriter(sw));
@@ -67,13 +59,7 @@ public final class CrashShield implements Thread.UncaughtExceptionHandler {
         if (mNext != null) mNext.uncaughtException(t, e);
     }
 
-    /**
-     * 读取上次崩溃记录（诊断页展示）。注意 minSdk 21：不能用 java.nio.file（API26+）。
-     *
-     * 2026-10-02：改成只读文件**尾部 4KB**。老实现把整个 crash.log 读进内存再取最后一段，
-     * 而这个方法是诊断页在主线程调的 —— 文件涨到几百 KB 就是白白的卡顿。
-     * 展示上限本来就是 1500 字符，读尾部足够。
-     */
+    /** 读取崩溃日志末尾 4KB（兼容 minSdk 21，避免主线程读取大文件卡顿） */
     public static String lastCrash(Context ctx) {
         java.io.RandomAccessFile raf = null;
         try {

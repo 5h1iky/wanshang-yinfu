@@ -1,24 +1,8 @@
 package com.dywatch.app.util;
 
-// 极简日志：无 adb 环境下的替代观测手段（用户拍照反馈时可截图/翻查）。
-// 落盘 filesDir/app.log + 内存环形缓冲；不含敏感值（调用方自律：cookie/令牌一律不入参）。
-//
-// 2026-09-30 增补：**同时写一份到系统日志（android.util.Log）**。
-// 原因：手表上私信报"失败"，但 App 自己的日志只落在私有目录里——release 包没有 run-as
-// 读不出来，手表小屏翻诊断页也痛苦。写一份进 logcat 后，只要手表能连 adb，
-// 就能在电脑上实时看（`adb logcat -s dywatch`），排查不再靠猜。
-// 注意：logcat 可见性与 debuggable 无关，release 包同样能看到。
-//
-// 2026-10-02 改（代码审计 M16）：**文件写入挪到后台线程**。
-// 老实现每条日志都在调用线程上做「new File + length() + openFileOutput + write + close」，
-// 而刷视频页换一条视频就要写十几条日志（Glide 封面/头像回调、播放器状态、账本记账），
-// 全部落在主线程 —— 滑动掉帧的直接来源之一。
-// 现在：内存环形缓冲与 logcat **保持同步**（诊断页读的是环形缓冲，不受影响；
-// logcat 也不丢），只有文件追加走后台单线程批量写：
-//   · 不再每条日志都 stat 一次文件长度（缓存长度，只在到线时才真查）
-//   · 后台线程把队列里攒下的多条**合并成一次 write**（N 次系统调用 → 1 次）
-// 代价：进程被强杀时，最后几条可能还没落盘（≤ 一次批量窗口）。logcat 里都在，
-// 且崩溃处理器会先调 flush() 再写崩溃记录，所以"崩溃前最后几行"仍然查得到。
+// 应用内轻量诊断日志：同步写入内存环形缓冲与 logcat（tag=dywatch），
+// 并在后台单线程批量追加至 filesDir/app.log（自动按上限截断）。
+// 调用方严禁传入 Cookie、令牌、昵称或私信/评论正文。
 
 import android.content.Context;
 
@@ -37,14 +21,7 @@ public final class AppLog {
     private static final int MAX = 200;
     private static Context sCtx;
 
-    /**
-     * 落盘日志的上限（2026-10-01，用户问"日志会不会一直存着、应用不会变大吗"——会，已修）。
-     *
-     * 老实现是 `openFileOutput(MODE_APPEND)` 一路追加，**永不清理**：内存环形缓冲有 200 条上限，
-     * 文件却没有。引擎每次进私信页都会刷几十上百行（含长 URL），手表存储又紧张，于是只涨不降。
-     * 现在：超过 {@link #MAX_FILE_BYTES} 就砍掉前半段、只留最后 {@link #KEEP_FILE_BYTES}
-     * （一次砍一半，避免每写一行都裁一次文件）。诊断页读的是内存环形缓冲，不受影响。
-     */
+    /** 落盘日志大小上限与裁剪保留大小（按行对齐截断，防止占用手表存储） */
     private static final long MAX_FILE_BYTES = 256 * 1024L;
     private static final long KEEP_FILE_BYTES = 128 * 1024L;
     private static final String LOG_FILE = "app.log";
@@ -60,7 +37,7 @@ public final class AppLog {
     /** 缓存的文件当前长度；-1 = 未知，需要真查一次 */
     private static long sFileLen = -1;
 
-    /** 时间戳格式化器：原来每条日志 new 一个 SimpleDateFormat（重对象），改成复用（同类锁保护） */
+    /** 复用的时间戳格式化器（在 AppLog.class 锁保护下使用） */
     private static final SimpleDateFormat STAMP = new SimpleDateFormat("HH:mm:ss", Locale.US);
 
     private AppLog() {}
