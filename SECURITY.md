@@ -38,8 +38,11 @@ apksigner verify --print-certs wanshang-yinfu-vX.Y.Z-webview-release.apk
   - **JS 桥防伪与已知边界**：
     - `webview` 变体的三处 `@JavascriptInterface`（`ChatEngine`、`LoginActivity.FitBridge`、`CredExtractor.DyCred`）均要求携带 128-bit `SecureRandom` 令牌并以常量时间比对（登录校验使用独立一次性令牌并配超时复位），用于防止跨域 iframe 或未受信任页面伪造桥回调。因 Android WebView 主文档共享同一 JS 全局上下文，该机制**不能**防御主文档本身发生 XSS 或同源第三方脚本伪造回调。
     - 本地调试用的 `kernel`（GeckoView）变体不复用主文档共享令牌，其通道隔离依赖内置 WebExtension 隔离世界（`matches: *://*.douyin.com/*`、`all_frames: false`）、`background.js` 顶层来源校验（`frameId === 0` + `https://*.douyin.com`）与 `GeckoSession.NavigationDelegate` 导航白名单。
-- **日志脱敏**：应用日志与 `logcat` 采用白名单摘要机制，严禁写入 Cookie 值、账号昵称/uid、私信正文、评论正文或敏感查询参数。
-- **明文传输限制**：`res/xml/network_security_config.xml` 仅对本地回环地址（`127.0.0.1` / `localhost`）放行明文 HTTP 以供视频缓存代理使用，外部请求一律强制 HTTPS。
+- **日志脱敏**：应用日志与 `logcat` 采用白名单摘要机制，严禁写入 Cookie 值、账号昵称/uid、配对 URL、带签名图床 URL、私信正文、评论正文或敏感查询参数；`ImMediaParser` 仅记录安全 JSON 字段名集合（不含键值）。
+- **局域网配对登录保护（`LanCookieServer`）**：仅在打开配对弹窗期间临时绑定局域网地址并启用 180 秒倒计时，强制校验 128-bit 常量时间随机令牌（未携带合法令牌返回 `403`）、64 KB 请求体上限、响应安全头（`Cache-Control: no-store`、`X-Content-Type-Options: nosniff`、`Content-Security-Policy`），提交一次或关闭弹窗立即停服。
+- **图片下载与存储最小权限（`CommentImageSaver`）**：仅放行 `https://` 图床地址与 20 MB 单张上限，通过文件魔数与 `Content-Type` 双重校验拒绝非图片响应；`WRITE_EXTERNAL_STORAGE` 权限限定 `android:maxSdkVersion="28"`，Android 10+ 使用 `MediaStore` 分区存储免权限写入 `Pictures/DyWatch`。
+- **原生点赞风控保护（`DouyinApi.diggVideo`，预留接口，当前通过 `ENABLE_NATIVE_DIGG=false` 默认关闭）**：检测到服务端风控响应头（`x-tt-verify-passport-decision`）立即中止并回滚，不做盲目重试；登录失效（`status_code=8/2154`）直接提示重登并由 `LoginManager.markSessionExpired` 同步本地失效标记。
+- **明文传输限制**：`res/xml/network_security_config.xml` 仅对本地回环地址（`127.0.0.1` / `localhost`）放行明文 HTTP 以供视频缓存代理使用，外部请求一律强制 HTTPS（`LanCookieServer` 仅作为本机局域网临时配对接收端，不对外发起明文请求）。
 - **退出登录彻底清理**：退出登录时同步清除 `SharedPreferences`、WebView Cookie / WebStorage、IM 签名凭证、进程内聊天静态缓存、单例 WebView 及 `kernel` 变体会话数据目录。
 
 ---

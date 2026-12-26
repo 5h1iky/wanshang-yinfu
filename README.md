@@ -32,17 +32,19 @@
 
 ## 核心特性
 
-- **视频与推荐流**：封面＋标题选片浏览、全屏上下滑续拉、本地代理预加载与断流直连降级、多档画质偏好（540p / 720p / 1080p）。
-- **播放与全屏体验**：单击呼出控制面板（暂停/续播、时间预览进度条）、双击左右半屏 ±10s、全屏横竖屏旋转、双指缩放（1x–5x）与单指拖动画面、一键/双击复位。
-- **原生私信通道**：支持原生直连拉取会话与收发文本消息，更快更省内存；保留网页备用通道一键切换，内置 4 槽位可自定义快捷回复。
-- **搜索、直播与社区**：视频 / 用户 / 直播三栏搜索与本地历史；HLS/FLV 直播播放与清晰度切换；关注列表、收藏夹目录与全部收藏、互动通知、评论及独立回复页、点赞/收藏/复制链接分享。
-- **深度手表适配**：全站深色自绘界面（兼容 Android 5.0+ 与 32 位低内存手表）、二级页右滑返回、可收起顶栏快捷切换条、界面缩放/字号/圆屏边距步进微调（长按主屏标题 2.5 秒可一键复位）、表冠滚动、手机端多尺寸手表预览框（320×380 / 372×430 / 410×502 / 圆 466）。
+- **多种登录方式**：点击登录弹出方式选择浮窗，支持网页扫码登录、粘贴 Cookie 登录与局域网扫码配对传 Cookie 登录（临时本地服务、一次性令牌校验、提交后自动关闭）；服务端明确返回会话失效时自动将主页切换为「需重登」。
+- **视频与推荐流**：封面＋标题＋时长角标选片浏览、全屏上下滑续拉、本地代理预加载与断流直连降级、多档画质偏好（540p / 720p / 1080p）。
+- **播放与互动体验**：全套自绘深色毛玻璃播放控件（自定义播放/暂停/清爽模式/倍速/旋转图标与品牌主题进度条）、底部极细播放进度条、双击左右半屏 ±10s、全屏横竖屏旋转、双指缩放（1x–5x）与单指拖动画面、一键/双击复位；点赞/收藏通过受安全基线保护的网页通道执行（原生点赞接口已预留，当前默认关闭）。
+- **评论与回复体验**：纯原生 HTTP 加载评论与二级回复分页（不依赖低版本 WebView），支持用户头像、评论图片/表情贴纸圆角卡片、多图横滑大图预览、一键保存原图到相册（`Pictures/DyWatch`，兼容 Android 5.0–16）、长按复制（含按范围选字）与可滚动顶部原评论。
+- **原生私信通道**：支持原生直连拉取会话与收发文本消息，更快更省内存；支持展示直链图片、大表情/贴纸与分享视频卡片（点开直跳播放，加密图片提供明确占位提示）；保留网页备用通道一键切换，内置 4 槽位可自定义快捷回复。
+- **搜索、直播与社区**：视频 / 用户 / 直播三栏搜索与本地历史；HLS/FLV 直播播放（毛玻璃控制层与清晰度切换）；关注列表、收藏夹目录与全部收藏、互动通知、复制链接分享。
+- **深度手表适配**：全站深色自绘界面（兼容 Android 5.0+ 与 32 位低内存手表）、精简顶栏与随滚动自动收起二级栏、全屏 2×3 快捷切换网格面板、页面转场与按压微交互动画（支持设置中一键关闭）、二级页右滑返回、界面缩放/字号/圆屏边距步进微调（长按主屏标题 2.5 秒可一键复位）、表冠滚动、手机端多尺寸手表预览框（320×380 / 372×430 / 410×502 / 圆 466）。
 
 ---
 
 ## 安装与校验
 
-1. 前往 [**GitHub Releases**](https://github.com/5h1iky/wanshang-yinfu/releases) 下载 `wanshang-yinfu-vX.Y.Z-webview-release.apk`（约 6.8 MB，兼容 Android 5.0+ 全架构）。
+1. 前往 [**GitHub Releases**](https://github.com/5h1iky/wanshang-yinfu/releases) 下载 `wanshang-yinfu-vX.Y.Z-webview-release.apk`（约 7 MB，兼容 Android 5.0+ 全架构）。
 2. 将 APK 传输至手表或手机侧载安装，同签名覆盖安装可自动保留登录态。
 3. 首次启动阅读免责声明并扫码登录即可使用。
 
@@ -99,6 +101,6 @@ keyPassword=***
 
 ## 致谢与协议
 
-本项目在手表交互、视频播放与协议适配上受益于 [BiliClient](https://github.com/huanli233/BiliClient)、[DKVideoPlayer](https://github.com/Doikki/DKVideoPlayer)、[VerticalViewPager](https://github.com/castorflex/VerticalViewPager)、[douyin_sign](https://github.com/ylcangel/douyin_sign) 以及 Rhino / OkHttp / Gson / Glide / AndroidX 等开源项目，完整组件清单与许可信息见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
+本项目在手表交互、视频播放与协议适配上受益于 [BiliClient](https://github.com/huanli233/BiliClient)、[DKVideoPlayer](https://github.com/Doikki/DKVideoPlayer)、[VerticalViewPager](https://github.com/castorflex/VerticalViewPager)、[douyin_sign](https://github.com/ylcangel/douyin_sign) 以及 Rhino / OkHttp / Gson / Glide / ZXing / AndroidX 等开源项目，完整组件清单与许可信息见 [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md)。
 
 本项目遵循 [**GNU General Public License v3.0**](LICENSE) 开源。联系作者：GitHub [@5h1iky](https://github.com/5h1iky) · [个人主页](https://5h1iky.github.io/portfolio/)。

@@ -21,7 +21,9 @@ org.gradle.java.home=/path/to/jdk-21
    - 严禁引入仅提供 `arm64-v8a` 的原生依赖。
 2. **安全与隐私红线**：
    - 所有新增 WebView 必须使用 `WebViewBaseline.hardenSettings()`、`SecureWebViewClient` 与 `BridgeToken`。
-   - 严禁将 Cookie、令牌、联系人昵称、私信/评论正文或完整个人资料写入日志。
+   - 评论二级回复必须保持纯原生 HTTP 接口，禁止引入 WebView 兜底。
+   - 严禁将 Cookie、令牌、配对 URL、带签名图床 URL、联系人昵称、私信/评论正文或完整个人资料写入日志。
+   - 新增存储/图片保存功能须兼顾 Android 10+ `MediaStore` 分区存储与 Android 5–9 兼容，`WRITE_EXTERNAL_STORAGE` 须保留 `maxSdkVersion="28"`。
    - 不得擅自放宽 `allowBackup="false"` 或非回环明文 HTTP 限制。
 3. **手表 UI 一致性**：
    - 遵循深色手表自绘风格（纯黑 AMOLED 底 + 色板资源），弹窗统一复用 `ui/DyDialog` 族，避免引入系统亮色默认弹窗。

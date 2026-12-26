@@ -4,12 +4,28 @@
 
 ## [Unreleased]
 
+### Added
+- 全面升级手表端交互与动效：新增页面切换转场动画（8 套 `res/anim` 过渡）、按钮按压缩放反馈（`PressScale`）、点赞/收藏弹性动画及设置页「过渡与交互动画」开关；列表卡片补齐视频时长角标，支持二级筛选栏随列表上滑自动收起（`CollapsibleSubHeader`）。
+- 新增登录方式选择浮窗（`LoginMethodDialog`），支持粘贴 Cookie 登录（`CookieLoginDialog` / `CookiePasteParser`）与局域网扫码配对登录（`LanCookieLoginDialog` / `LanCookieServer` / `LanAddressPicker` / `QrCode`，基于纯 Java `zxing:core`）。
+- 评论区与回复页全面增强：显示用户圆形头像、评论图片与表情贴纸圆角卡片（`CommentImages`）、多图横滑与缩放预览弹窗（`CommentImageDialog`）、长按复制弹窗（`CopyTextDialog`，支持一键全复制与按范围选字）及可随列表滚动的原评论头项（`ConcatAdapter` + `item_reply_root.xml`）。
+- 图片/贴纸大图预览新增「保存」按钮（`CommentImageSaver`），兼容 Android 5.0–16（API 29+ `MediaStore` 免权限、API 23–28 动态申请、API 21–22 `Pictures/DyWatch` + `MediaScannerConnection`），弹窗内直接显示保存成功状态。
+- 评论二级回复改为纯原生 HTTP 分页接口（`Signer.makeABogusForReply` + `DouyinApi.fetchCommentReplies`），彻底脱离 WebView。
+- 预留原生点赞接口（`DouyinApi.diggVideo` + `ImSend.buildReadonlyGuardHeaders`），暂默认关闭（`ENABLE_NATIVE_DIGG=false`），待补齐 `x-tt-session-dtrait` 与完整浏览器请求头对齐后再启用；线上点赞继续走网页通道。
+- 新增登录态失效回写（`LoginManager.isSessionExpiredMessage` / `markSessionExpired`），当「我的」、原生 IM、点赞或 WebView 明确返回会话失效时将本地 `verified` 置回 `false`，主页同步显示「需重登」。
+- 私信页面新增 `ImMediaParser`，支持解析并渲染大表情/贴纸（`type=5`）、直链图片（`type=27`）与分享视频/图文卡片（`type=8`/`77`，点击直跳播放页），加密图片给出明确占位说明；图片与贴纸复用 `CommentImages` / `CommentImageDialog` 支持缩放与保存；文本气泡支持长按复制。
+
+### Fixed
+- 修复 `ReplyActivity` 中 `inflate(item_reply_root, mList, false)` 早于 `mList.setLayoutManager(...)` 导致的 `IllegalStateException` 闪退。
+- 修复 `CommentImageDialog` 内保存成功提示（`UiToast`）被全屏 `Dialog` 遮挡的问题，改为弹窗内直接更新按钮与底部提示胶囊，关闭弹窗后回退 `UiToast`。
+- 修复 `CommentImageSaver.detectFormat` 在 JVM 单元测试环境下调用未打桩 `TextUtils` 报错的问题。
+
 ### Security
 - 新增 `com.dywatch.app.web` 统一安全基线（`WebOriginPolicy`、`WebViewBaseline`、`SecureWebViewClient`、`BridgeToken`、`TouchShield`），覆盖全部 WebView（`ChatEngine`、`LoginActivity`、`CredExtractor`）、OkHttp（`CookieHostGuard`）及 `GeckoKernel`。
 - 全部 JS 桥接口升级为 `SecureRandom` 128-bit 随机令牌 + 常量时间比对；主框架导航统一限制为受信任 HTTPS 第一方域名（同时覆盖 API 21-23 与 API 24+）。
 - 将 `kernel` 变体调试接收器 `KernelTestReceiver` 移入 `kernelDebug` / `kernelDevdiag`，彻底从 `kernelRelease` 清单中移除。
 
 ### Changed
+- 重构手表端播放器与顶栏视觉：精简全局页头（`include_header.xml`），将下拉快捷导航重做为适配小屏的 2×3 半透明毛玻璃网格（`QuickNavOverlay`）；全面重绘刷视频播放器、全屏控制栏与直播间控制层（`TikTokView` / `FullscreenControlView` / `LiveActivity`），替换第三方默认图标并新增底部极细进度条与清爽模式。
 - 拆分 `DouyinApi`（`DouyinTransport` / `DouyinJson` / `DouyinFeedParser` / `DouyinDomainParser`）、`FeedActivity`（`FeedLoader` / `FeedPlayerHost` / `FeedInteractionController`）与 `ChatEngine`（`JsPatchInterceptor` / `BridgeEventDispatcher`），提升模块内聚度与可测性。
 - 全仓库清理历史开发过程性注释并新增 `:app:verifyCommentHygiene` 静态守卫。
 - 升级 GitHub Actions CI 流水线：增加双变体 Android Lint、Release 构建、零 `.so` 校验，并补充 `.github/workflows/release.yml` 与本地 `scripts/release-verify.ps1` 校验脚本。

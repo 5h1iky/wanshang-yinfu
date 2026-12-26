@@ -15,5 +15,6 @@
    - 退出登录后验证 `SharedPreferences`、WebView Cookie、进程内聊天缓存、Gecko 扩展 Cookie 仓与 `files/mozilla` 目录均被清理，重进聊天不再展示旧账号数据。
 4. **发布卫生检查**：
    - `kernelRelease` 合并清单不包含 `KernelTestReceiver` 或 `com.dywatch.app.permission.KERNEL_TEST`，播放页不显示「内核」调试按钮。
-5. **实验互动开关**：
-   - 「设置 → 内核互动（实验）」默认关闭；开启后点赞/收藏路由至内核通道，未就绪时自动回落 WebView。
+5. **实验互动开关与评论回复**：
+   - 「设置 → 内核互动（实验）」默认关闭；开启后点赞/收藏路由至内核通道，未就绪时自动回落 WebView（原生 `diggVideo` 当前默认关闭）。
+   - 评论二级回复在双变体下均为纯原生 HTTP 分页，不经 WebView 或 Gecko 内核。
