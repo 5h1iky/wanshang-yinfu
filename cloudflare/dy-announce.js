@@ -1,30 +1,13 @@
 /**
- * 腕上音符 · 公告 & 版本镜像 Worker（Cloudflare Workers 免费版）
- *
- * 部署名：dy-announce  →  https://dy-announce.<子域>.workers.dev
+ * 腕上音符 · 公告与版本镜像 Cloudflare Worker
  *
  * 接口：
- *   GET /announce   公告（KV 单条记录，改公告只改 KV，不用重新部署 Worker）
- *                   有公告 → 200 + JSON；无公告或已过期 → 204
- *   GET /version    GitHub Releases 的镜像兜底（国内直连 GitHub API 不稳时用）
- *   GET /           自述（人肉访问时的提示页）
+ *   GET /announce  读取 KV (key="current") 返回当前有效公告（200 JSON），无公告或过期返回 204
+ *   GET /version   GitHub Releases 最新版本镜像（支持 ?flavor=webview|kernel）
+ *   GET /          服务状态说明页
  *
- * 设计口径（用户拍板）：
- *   - App 侧**启动时拉一次 + 进设置页拉一次**，不轮询、不弹窗；主屏顶部细 banner，点击消失
- *   - 无自有域名 → 走默认 workers.dev；国内访问不稳没关系，拉不到就静默不显示
- *   - 零成本：群友几十人，日请求几百次，远低于免费额度（10 万请求/天）
- *
- * 公告 JSON 结构（KV key = "current"）：
- *   {
- *     "id": "2026-09-27-01",          // 必填，用于本地记 lastReadId（点击消失后不再提示同一条）
- *     "level": "info|warn|danger",   // 可选，决定 banner 配色（info 默认）
- *     "title": "标题",                // 必填
- *     "text": "正文（可空）",
- *     "link": "https://…",           // 可选，点击 banner 附带打开
- *     "showUntil": 1790000000000     // 可选，毫秒时间戳；过期后自动返回 204
- *   }
- *
- * 敏感信息一律不放这里（Worker 只读取 KV，写用 API/控制台）。
+ * 公告 JSON 字段：
+ *   id / level (info|warn|danger) / title / text / link / showUntil (毫秒时间戳，0 表示永不过期)
  */
 
 const CORS = {

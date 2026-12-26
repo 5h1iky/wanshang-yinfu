@@ -1,20 +1,5 @@
 name: Build
 
-# 干净环境构建检查（2026-09-30 新增）
-#
-# 为什么要有它：曾经 gradle.properties 里写死了开发机的 JDK 路径，
-# 本机能编、别人 clone 就废，而这种事在本地永远发现不了。
-# 这个 workflow 在**全新虚拟机**上跑单测 + 打包，等于每次推送都替所有人生成
-# 一个"这个仓库现在能被编译吗"的答案。
-#
-# 2026-10-31 适配 flavorDimensions 'engine'，2026-12-12 对齐 0.9.3 双变体门禁：
-#   引入 webview / kernel 两个 flavor 后拆成两个并行 job：
-#     webview —— 装机发布版（≈6.8MB），单测 + Debug 打包
-#     kernel  —— 内置 GeckoView 变体（≈61MB，暂仅本地调试不对外发包），同步校验单测 + Debug 打包，防止静默落后
-#
-# 状态徽章（README 顶部）只看 webview job 所在的 workflow 结论：
-#   https://github.com/5h1iky/wanshang-yinfu/actions/workflows/build.yml/badge.svg
-
 on:
   push:
     branches: [ main ]
@@ -31,7 +16,7 @@ concurrency:
 
 jobs:
   webview:
-    name: webview 变体（发布用）· 单测 + Debug 打包
+    name: WebView 变体 · 单测 + Lint + Release 构建
     runs-on: ubuntu-latest
     timeout-minutes: 30
 
@@ -60,24 +45,41 @@ jobs:
           restore-keys: |
             gradle-${{ runner.os }}-
 
+      - name: 注释规范检查
+        run: ./gradlew :app:verifyCommentHygiene --no-daemon
+
       - name: 单元测试
         run: ./gradlew :app:testWebviewDebugUnitTest --no-daemon --stacktrace
 
-      - name: 打包 Debug APK
-        run: ./gradlew :app:assembleWebviewDebug --no-daemon
+      - name: Android Lint 检查
+        run: ./gradlew :app:lintWebviewDebug --no-daemon
 
-      - name: 失败时上传测试报告
+      - name: 构建 Release APK（含发布安全闸门）
+        run: ./gradlew :app:assembleWebviewRelease --no-daemon
+
+      - name: 校验 WebView Release 零原生库并输出 SHA-256
+        run: |
+          APK=$(ls app/build/outputs/apk/webview/release/*.apk | head -n 1)
+          echo "APK: $APK"
+          if unzip -l "$APK" | grep -q '\.so$'; then
+            echo "ERROR: webview release APK must not contain native .so libraries"
+            exit 1
+          fi
+          sha256sum "$APK"
+
+      - name: 失败时上传测试与 Lint 报告
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: test-results-webview
+          name: reports-webview
           path: |
             app/build/test-results/testWebviewDebugUnitTest/*.xml
             app/build/reports/tests/testWebviewDebugUnitTest/**
+            app/build/reports/lint-results-webviewDebug.*
           if-no-files-found: ignore
 
   kernel:
-    name: kernel 变体（本地调试版）· 单测 + Debug 打包
+    name: Kernel 变体 · 单测 + Lint + 构建
     runs-on: ubuntu-latest
     timeout-minutes: 40
 
@@ -107,19 +109,34 @@ jobs:
             gradle-kernel-${{ runner.os }}-
             gradle-${{ runner.os }}-
 
-      # kernel 变体会从 maven.mozilla.org 拉 geckoview-armeabi-v7a:100（≈52MB AAR）
       - name: 单元测试
         run: ./gradlew :app:testKernelDebugUnitTest --no-daemon --stacktrace
 
-      - name: 打包 Debug APK
+      - name: Android Lint 检查
+        run: ./gradlew :app:lintKernelDebug --no-daemon
+
+      - name: 构建 Debug APK
         run: ./gradlew :app:assembleKernelDebug --no-daemon
 
-      - name: 失败时上传测试报告
+      - name: 主干/手动触发时校验 Kernel Release 构建与清单隔离
+        if: github.event_name == 'workflow_dispatch' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+        run: |
+          ./gradlew :app:assembleKernelRelease --no-daemon
+          MANIFEST=$(find app/build/intermediates/merged_manifest/kernelRelease -name AndroidManifest.xml | head -n 1)
+          if grep -q 'KernelTestReceiver' "$MANIFEST"; then
+            echo "ERROR: KernelTestReceiver must not be present in kernelRelease manifest"
+            exit 1
+          fi
+          APK=$(ls app/build/outputs/apk/kernel/release/*.apk | head -n 1)
+          sha256sum "$APK"
+
+      - name: 失败时上传测试与 Lint 报告
         if: failure()
         uses: actions/upload-artifact@v4
         with:
-          name: test-results-kernel
+          name: reports-kernel
           path: |
             app/build/test-results/testKernelDebugUnitTest/*.xml
             app/build/reports/tests/testKernelDebugUnitTest/**
+            app/build/reports/lint-results-kernelDebug.*
           if-no-files-found: ignore
