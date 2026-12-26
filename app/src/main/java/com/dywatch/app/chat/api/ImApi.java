@@ -347,42 +347,26 @@ public final class ImApi {
             m.secSender = str(mf, 14);
 
             String content = str(mf, 8);
-            if (content.indexOf('{') >= 0) {
-                m.text = extractText(content);
-                if (m.text.isEmpty()) m.text = stripSystemText(content);
-            } else if (!content.isEmpty()) {
-                m.text = content;
-            }
-            // 非文本消息给个占位，UI 不至于显示空白
-            if (m.text.isEmpty()) {
-                String label = typeLabel(m.type);
-                if (!label.isEmpty()) m.text = label;
+            ImMediaParser.Parsed parsed = ImMediaParser.parse(m.type, content);
+            m.text = parsed.text;
+            m.imageUrls.addAll(parsed.imageUrls);
+            m.originImageUrls.addAll(parsed.originImageUrls);
+            m.isSticker = parsed.isSticker;
+            m.encryptedMedia = parsed.encryptedMedia;
+            m.shareAwemeId = parsed.shareAwemeId;
+            m.shareAuthor = parsed.shareAuthor;
+            if (m.type != ImMediaParser.TYPE_TEXT && m.type != ImMediaParser.TYPE_READ_RECEIPT
+                    && (!parsed.schemaKeys.isEmpty() || !m.imageUrls.isEmpty() || m.encryptedMedia)) {
+                AppLog.i(TAG, "非文本消息 type=" + m.type
+                        + " img=" + m.imageUrls.size()
+                        + " sticker=" + m.isSticker
+                        + " enc=" + m.encryptedMedia
+                        + " share=" + (!m.shareAwemeId.isEmpty())
+                        + " keys=[" + parsed.schemaKeys + "]");
             }
             return m;
         } catch (RuntimeException e) {
             return null;
-        }
-    }
-
-    /**
-     * 系统/业务提示消息（`{"tips":"对方回复或关注你之前，只能发送一条文字消息…"}`）：
-     * 不是聊天正文，但在服务端的消息流里是一条真实消息。给它一个干净的单行文案，
-     * 免得列表里出现一整段带头像模板的 JSON。
-     */
-    private static String stripSystemText(String content) {
-        String tips = jsonField(content, "tips");
-        return tips;
-    }
-
-    /** 非文本消息的占位文案（不解析媒体资源，只让列表项有内容可显示） */
-    private static String typeLabel(int type) {
-        switch (type) {
-            case 5: return "[表情]";
-            case 8: return "[分享视频]";
-            case 17: return "[语音]";
-            case 27: return "[图片]";
-            case 50001: return "";
-            default: return "";
         }
     }
 

@@ -13,16 +13,30 @@
         android:textColor="@color/text_muted"
         android:textSize="@dimen/t_caption" />
 
-    <TextView
-        android:id="@+id/msg_text"
+    <LinearLayout
+        android:id="@+id/msg_bubble"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_marginTop="@dimen/s1"
-        android:paddingStart="12dp"
-        android:paddingEnd="12dp"
-        android:paddingTop="9dp"
-        android:paddingBottom="9dp"
-        android:textColor="@color/text_primary"
-        android:textSize="@dimen/t_body" />
+        android:orientation="vertical">
+
+        <LinearLayout
+            android:id="@+id/msg_media"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:orientation="horizontal"
+            android:visibility="gone" />
+
+        <TextView
+            android:id="@+id/msg_text"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:paddingTop="9dp"
+            android:paddingBottom="9dp"
+            android:textColor="@color/text_primary"
+            android:textSize="@dimen/t_body" />
+    </LinearLayout>
 
 </LinearLayout>

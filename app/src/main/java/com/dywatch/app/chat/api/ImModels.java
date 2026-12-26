@@ -64,7 +64,7 @@ public final class ImModels {
         /** 文本内容（message_type=7 时有效；其他类型是占位文案） */
         public String text = "";
         public long timeMs;
-        /** 原始 message_type：7=文本 5=表情 17=语音 27=图片 8=分享视频 50001=已读回执 */
+        /** 原始 message_type：7=文本 5=表情 17=语音 27=图片 8=分享视频 77=分享图文 50001=已读回执 */
         public int type;
         public String conversationId = "";
         public long conversationShortId;
@@ -73,6 +73,13 @@ public final class ImModels {
         public String secSender = "";
         /** MessageBody.f4 index_in_conversation（排序与翻页都靠它） */
         public long indexInConversation;
+        /** 媒体直链（缩略图与原图一一对应；加密图未解密时为空） */
+        public final java.util.ArrayList<String> imageUrls = new java.util.ArrayList<>();
+        public final java.util.ArrayList<String> originImageUrls = new java.util.ArrayList<>();
+        public boolean isSticker;
+        public boolean encryptedMedia;
+        public String shareAwemeId = "";
+        public String shareAuthor = "";
     }
 
     /**

@@ -142,7 +142,7 @@ final class ApiChatPort implements ChatPort {
                 try {
                     ImApi.Init init = mApi.init();
                     if (!init.ok()) {
-                        postError("会话列表: " + init.error);
+                        handleInitError("会话列表", init.error);
                         return;
                     }
                     fillNicknames(init.convs);
@@ -229,7 +229,7 @@ final class ApiChatPort implements ChatPort {
                 try {
                     ImApi.Init init = mApi.init();
                     if (!init.ok()) {
-                        if (convId.equals(mConvId)) postError("消息: " + init.error);
+                        if (convId.equals(mConvId)) handleInitError("消息", init.error);
                         return;
                     }
                     // ⚠️ 会话可能在这期间被切换：旧请求的结果绝不能投到新会话。
@@ -269,7 +269,7 @@ final class ApiChatPort implements ChatPort {
                 try {
                     ImApi.Init init = mApi.init();
                     if (!init.ok()) {
-                        if (seq == mConvSeq) postError("打开会话: " + init.error);
+                        if (seq == mConvSeq) handleInitError("打开会话", init.error);
                         return;
                     }
                     if (seq != mConvSeq) return;   // 已切到别的会话，旧请求作废
@@ -527,6 +527,23 @@ final class ApiChatPort implements ChatPort {
         });
     }
 
+    private void handleInitError(String scene, String err) {
+        if (LoginManager.isSessionExpiredMessage(err)) {
+            LoginManager.markSessionExpired(mActivity, "im_init");
+            mMain.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (!mDestroyed && mOuter != null) {
+                        mOuter.onAuth(false, "登录状态已失效，请重新登录");
+                    }
+                }
+            });
+            postError(scene + ": 登录状态已失效，请重新登录");
+            return;
+        }
+        postError(scene + ": " + err);
+    }
+
     private void postError(final String msg) {
         AppLog.i(TAG, msg);
         mMain.post(new Runnable() {
@@ -553,6 +570,12 @@ final class ApiChatPort implements ChatPort {
             }
             ChatMessage cm = new ChatMessage(dir, m.text, m.timeMs);
             cm.timeText = timeTextOf(m.timeMs);
+            cm.type = m.type;
+            cm.imageUrls.addAll(m.imageUrls);
+            cm.originImageUrls.addAll(m.originImageUrls);
+            cm.isSticker = m.isSticker;
+            cm.shareAwemeId = m.shareAwemeId;
+            cm.shareAuthor = m.shareAuthor;
             out.add(cm);
         }
         return out;
