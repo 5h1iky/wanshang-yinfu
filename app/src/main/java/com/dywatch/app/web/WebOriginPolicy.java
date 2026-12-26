@@ -4,14 +4,17 @@ import java.net.URI;
 import java.util.Locale;
 
 /**
- * 受信任域名与导航安全策略（单一真源）。
+ * 域名与导航安全策略（按安全边界分级管理）。
  *
- * 供 OkHttp 出站 Cookie 守卫、全部 WebView 导航白名单及 GeckoView 导航拦截共用。
+ * 将三个不同信任等级的域名口径显式拆分，避免最小权限边界被放宽：
+ * 1. {@link #COOKIE_HOSTS}：OkHttp 出站 Cookie 守卫白名单（含同族接口与视频域）；
+ * 2. {@link #NAV_HOSTS}：WebView / GeckoView 主框架导航白名单（允许登录与风控验证跳转）；
+ * 3. {@link #BRIDGE_HOSTS}：JS 桥默认注入白名单（仅主站与登录域，拒绝向验证/第三方子域注入桥脚本）。
  */
 public final class WebOriginPolicy {
 
-    /** 受信任的第一方域名后缀（主站、登录 SSO 与同族接口/风控域） */
-    private static final String[] TRUSTED_HOSTS = {
+    /** 边界 1：OkHttp 出站 Cookie 允许携带的第一方域名后缀 */
+    private static final String[] COOKIE_HOSTS = {
             "douyin.com",
             "snssdk.com",
             "bytedance.com",
@@ -19,11 +22,29 @@ public final class WebOriginPolicy {
             "ixigua.com",
     };
 
+    /** 边界 2：WebView / GeckoView 主框架允许导航的第一方域名后缀 */
+    private static final String[] NAV_HOSTS = {
+            "douyin.com",
+            "snssdk.com",
+            "bytedance.com",
+            "amemv.com",
+    };
+
+    /** 边界 3：允许向主框架页面注入 JS 桥的默认最小域名后缀 */
+    private static final String[] BRIDGE_HOSTS = {
+            "douyin.com",
+    };
+
     private WebOriginPolicy() {}
 
-    /** 判断主机名是否属于受信任第一方域名（整段后缀匹配，不区分大小写） */
+    /** 判断主机名是否属于出站 Cookie 白名单（整段后缀匹配，不区分大小写） */
+    public static boolean isTrustedCookieHost(String host) {
+        return matchesHost(host, COOKIE_HOSTS);
+    }
+
+    /** 兼容入口：等同于 {@link #isTrustedCookieHost(String)} */
     public static boolean isTrustedHost(String host) {
-        return matchesHost(host, TRUSTED_HOSTS);
+        return isTrustedCookieHost(host);
     }
 
     /** 使用指定后缀表判断主机名是否合法 */
@@ -43,16 +64,28 @@ public final class WebOriginPolicy {
     }
 
     /**
-     * 主框架导航白名单校验：仅允许无 userinfo 的 https 受信任域名。
+     * 主框架导航白名单校验：仅允许无 userinfo 的 https 导航域名（{@link #NAV_HOSTS}）。
      *
-     * 显式拒绝 http/file/content/javascript/data/intent 等协议及 userinfo 伪装。
+     * 显式拒绝 http/file/content/javascript/data/intent 等协议、userinfo 伪装以及非导航域。
      */
     public static boolean isAllowedMainFrameUrl(String url) {
-        ParsedOrigin origin = parseOrigin(url);
-        if (origin == null) return false;
-        if (!"https".equals(origin.scheme)) return false;
-        if (origin.hasUserInfo) return false;
-        return isTrustedHost(origin.host);
+        return isAllowedHttpsUrl(url, NAV_HOSTS);
+    }
+
+    /** 默认桥脚本注入白名单校验：仅允许无 userinfo 的 https 主站域（{@link #BRIDGE_HOSTS}） */
+    public static boolean isAllowedBridgeUrl(String url) {
+        return isAllowedHttpsUrl(url, BRIDGE_HOSTS);
+    }
+
+    /**
+     * 自定义桥脚本注入白名单校验（按需进一步收敛到更窄的主机集，如仅 www.douyin.com）。
+     * 自定义主机集仍必须是 {@link #NAV_HOSTS} 的子集，防止意外放宽。
+     */
+    public static boolean isAllowedBridgeUrl(String url, String[] customHosts) {
+        if (customHosts == null || customHosts.length == 0) {
+            return isAllowedBridgeUrl(url);
+        }
+        return isAllowedHttpsUrl(url, NAV_HOSTS) && isAllowedHttpsUrl(url, customHosts);
     }
 
     /** 判断是否为受信任的空白清理地址（仅用于销毁/重置 WebView） */
@@ -60,18 +93,26 @@ public final class WebOriginPolicy {
         return url != null && "about:blank".equalsIgnoreCase(url.trim());
     }
 
-    /** 供 Cookie 守卫校验 URL 对应的主机是否受信任 */
+    /** 供 Cookie 守卫校验 URL 对应的主机是否属于 {@link #COOKIE_HOSTS} */
     public static boolean isTrustedCookieUrl(String url) {
         ParsedOrigin origin = parseOrigin(url);
         if (origin == null || origin.hasUserInfo) return false;
         if (!"https".equals(origin.scheme) && !"http".equals(origin.scheme)) return false;
-        return isTrustedHost(origin.host);
+        return isTrustedCookieHost(origin.host);
     }
 
     /** 提取小写主机名用于脱敏日志（绝不返回路径或查询参数） */
     public static String safeHost(String url) {
         ParsedOrigin origin = parseOrigin(url);
         return origin == null ? "" : origin.host;
+    }
+
+    private static boolean isAllowedHttpsUrl(String url, String[] suffixes) {
+        ParsedOrigin origin = parseOrigin(url);
+        if (origin == null) return false;
+        if (!"https".equals(origin.scheme)) return false;
+        if (origin.hasUserInfo) return false;
+        return matchesHost(origin.host, suffixes);
     }
 
     private static ParsedOrigin parseOrigin(String url) {

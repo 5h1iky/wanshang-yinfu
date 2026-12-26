@@ -4,6 +4,7 @@ import android.annotation.SuppressLint;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.view.View;
 import android.webkit.CookieManager;
 import android.webkit.WebSettings;
@@ -42,11 +43,12 @@ public class LoginActivity extends UiActivity {
 
     private WebView mWebView;
     private final Handler mHandler = new Handler(Looper.getMainLooper());
-    private volatile String mBridgeToken = "";
+    private final LoginVerifyGate mVerifyGate = new LoginVerifyGate();
+    private volatile String mFitToken = "";
+    private Runnable mVerifyTimeout;
     private boolean mDone;
     private boolean mWarmed;
     private boolean mResumed;
-    private boolean mVerifying;
     private int mVerifyFails;
 
     private void schedulePoll(long delayMs) {
@@ -121,10 +123,34 @@ public class LoginActivity extends UiActivity {
                 + "}catch(e){FitBridge.verify(" + quotedToken + ",'ERR|'+e);}})();";
     }
 
+    private void cancelVerifyTimeout() {
+        if (mVerifyTimeout != null) {
+            mHandler.removeCallbacks(mVerifyTimeout);
+            mVerifyTimeout = null;
+        }
+    }
+
+    private void scheduleVerifyTimeout(final String verifyToken) {
+        cancelVerifyTimeout();
+        mVerifyTimeout = new Runnable() {
+            @Override
+            public void run() {
+                mVerifyTimeout = null;
+                if (!mVerifyGate.expireIfActive(verifyToken)) return;
+                AppLog.i(TAG, "会话校验超时，重置状态准备重试");
+                if (!mDone && !isFinishing() && mResumed) {
+                    setHint("登录验证超时，正在自动重试…");
+                    schedulePoll(500);
+                }
+            }
+        };
+        mHandler.postDelayed(mVerifyTimeout, LoginVerifyGate.DEFAULT_TIMEOUT_MS);
+    }
+
     private final class FitBridge {
         @android.webkit.JavascriptInterface
         public void report(String token, String info) {
-            if (!BridgeToken.matches(mBridgeToken, token)) {
+            if (!BridgeToken.matches(mFitToken, token)) {
                 AppLog.i(TAG, "桥令牌不符，已忽略适配回调");
                 return;
             }
@@ -134,7 +160,9 @@ public class LoginActivity extends UiActivity {
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
-                    if (mDone || isFinishing() || mVerifying || mVerifyFails > 0) return;
+                    if (mDone || isFinishing() || mVerifyGate.isInFlight() || mVerifyFails > 0) {
+                        return;
+                    }
                     if (hasOverlay) {
                         setHint("请用手机抖音「扫一扫」登录（点二维码可刷新）");
                     } else if (gaveUp) {
@@ -145,23 +173,23 @@ public class LoginActivity extends UiActivity {
         }
 
         @android.webkit.JavascriptInterface
-        public void verify(String token, final String result) {
-            if (!BridgeToken.matches(mBridgeToken, token)) {
-                AppLog.i(TAG, "桥令牌不符，已忽略登录校验回调");
+        public void verify(final String token, final String result) {
+            if (!mVerifyGate.matchesActiveToken(token)) {
+                AppLog.i(TAG, "校验令牌不符或已过期，已忽略登录校验回调");
                 return;
             }
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
-                    onVerifyResult(result);
+                    onVerifyResult(token, result);
                 }
             });
         }
     }
 
-    private void onVerifyResult(String result) {
-        if (mDone || isFinishing() || !mVerifying) return;
-        mVerifying = false;
+    private void onVerifyResult(String token, String result) {
+        if (mDone || isFinishing() || !mVerifyGate.complete(token)) return;
+        cancelVerifyTimeout();
         if (!mResumed) return;
         String r = result == null ? "" : result;
         if (r.startsWith("OK")) {
@@ -189,12 +217,14 @@ public class LoginActivity extends UiActivity {
         public void run() {
             if (!mResumed || mDone || isFinishing() || mWebView == null) return;
             String cookies = CookieManager.getInstance().getCookie(HOME_URL);
-            if (cookies != null && cookies.contains("sessionid=") && !mVerifying
-                    && !mBridgeToken.isEmpty()) {
-                mVerifying = true;
-                setHint("正在验证登录状态…");
-                AppLog.i(TAG, "检测到 sessionid，开始会话校验");
-                mWebView.evaluateJavascript(buildVerifyJs(mBridgeToken), null);
+            if (cookies != null && cookies.contains("sessionid=")) {
+                String verifyToken = mVerifyGate.begin(SystemClock.elapsedRealtime());
+                if (verifyToken != null) {
+                    setHint("正在验证登录状态…");
+                    AppLog.i(TAG, "检测到 sessionid，开始会话校验");
+                    scheduleVerifyTimeout(verifyToken);
+                    mWebView.evaluateJavascript(buildVerifyJs(verifyToken), null);
+                }
             }
             schedulePoll(2000);
         }
@@ -232,17 +262,27 @@ public class LoginActivity extends UiActivity {
                     mWebView.loadUrl(LOGIN_URL);
                     return;
                 }
-                mBridgeToken = BridgeToken.generate();
-                setHint("请用手机抖音「扫一扫」登录（页面上的二维码）");
-                view.evaluateJavascript(buildFitQrJs(mBridgeToken), null);
+                mFitToken = BridgeToken.generate();
+                if (!mVerifyGate.isInFlight()) {
+                    setHint("请用手机抖音「扫一扫」登录（页面上的二维码）");
+                    view.evaluateJavascript(buildFitQrJs(mFitToken), null);
+                }
                 schedulePoll(1000);
+            }
+
+            @Override
+            protected void onNonBridgePageFinished(WebView view, String url) {
+                if (mDone || isFinishing() || view != mWebView) return;
+                Loading.show(LoginActivity.this, false);
+                schedulePoll(1500);
             }
 
             @Override
             protected boolean onWebRenderProcessGone(WebView view, boolean didCrash) {
                 mHandler.removeCallbacks(mCookiePoll);
-                mVerifying = false;
-                mBridgeToken = "";
+                cancelVerifyTimeout();
+                mVerifyGate.reset();
+                mFitToken = "";
                 WebViewBaseline.safeDestroy(view, TAG, BRIDGE_NAME);
                 mWebView = null;
                 Loading.show(LoginActivity.this, false);
@@ -279,13 +319,16 @@ public class LoginActivity extends UiActivity {
     protected void onResume() {
         super.onResume();
         mResumed = true;
+        mVerifyGate.expireIfStale(SystemClock.elapsedRealtime());
         schedulePoll(1000);
     }
 
     @Override
     protected void onDestroy() {
         mDone = true;
-        mBridgeToken = "";
+        mFitToken = "";
+        cancelVerifyTimeout();
+        mVerifyGate.reset();
         super.onDestroy();
         mHandler.removeCallbacks(mCookiePoll);
         WebViewBaseline.safeDestroy(mWebView, TAG, BRIDGE_NAME);

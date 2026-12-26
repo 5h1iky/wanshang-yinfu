@@ -243,8 +243,21 @@ function chatFetch() {
   }
 }
 
-browser.runtime.onMessage.addListener(function (msg) {
-  if (!msg || !msg.type) {
+function isTrustedContentSender(sender) {
+  if (!sender) {
+    return false;
+  }
+  if (typeof sender.frameId === 'number' && sender.frameId !== 0) {
+    return false;
+  }
+  if (sender.url && !/^https:\/\/([a-z0-9-]+\.)*douyin\.com(\/|$)/i.test(sender.url)) {
+    return false;
+  }
+  return true;
+}
+
+browser.runtime.onMessage.addListener(function (msg, sender) {
+  if (!msg || !msg.type || !isTrustedContentSender(sender)) {
     return Promise.resolve(null);
   }
   switch (msg.type) {

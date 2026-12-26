@@ -12,16 +12,25 @@ import com.dywatch.app.util.AppLog;
  * 全站 WebView 统一安全客户端基类。
  *
  * 强制约束：
- * 1. API 21+ 与 API 24+ 双重载均对主框架导航实施受信任 HTTPS 域名白名单；
- * 2. 仅在受信任主框架页面回调 {@link #onTrustedPageFinished(WebView, String)}，杜绝向站外页面注入桥脚本；
+ * 1. API 21+ 与 API 24+ 双重载均按导航白名单拦截非受信任主框架跳转；
+ * 2. 仅当页面同时通过导航白名单与更窄的桥注入白名单时才回调 {@link #onTrustedPageFinished(WebView, String)}，
+ *    允许访问风控验证页的同时拒绝向非主站域名注入桥脚本；
  * 3. 统一兜底 {@link #onRenderProcessGone(WebView, RenderProcessGoneDetail)}，防止低内存回收直接拉崩宿主进程。
  */
 public abstract class SecureWebViewClient extends WebViewClient {
 
     private final String mLogTag;
+    private final String[] mBridgeHosts;
 
     protected SecureWebViewClient(String logTag) {
+        this(logTag, null);
+    }
+
+    /** 可选传入比默认桥白名单更窄的主机列表（例如仅允许 www.douyin.com） */
+    protected SecureWebViewClient(String logTag, String[] bridgeHosts) {
         mLogTag = logTag == null ? "web" : logTag;
+        mBridgeHosts = (bridgeHosts == null || bridgeHosts.length == 0)
+                ? null : bridgeHosts.clone();
     }
 
     @TargetApi(24)
@@ -56,11 +65,19 @@ public abstract class SecureWebViewClient extends WebViewClient {
             onUntrustedPageFinished(view, url);
             return;
         }
+        if (!WebOriginPolicy.isAllowedBridgeUrl(url, mBridgeHosts)) {
+            AppLog.i(mLogTag, "非桥注入域跳过脚本注入 host=" + WebOriginPolicy.safeHost(url));
+            onNonBridgePageFinished(view, url);
+            return;
+        }
         onTrustedPageFinished(view, url);
     }
 
-    /** 主框架页面通过白名单校验后触发，子类在此执行桥注入或页面适配 */
+    /** 主框架页面通过桥注入白名单校验后触发，子类在此执行桥注入或页面适配 */
     protected abstract void onTrustedPageFinished(WebView view, String url);
+
+    /** 页面允许导航但不在桥注入白名单内时触发（例如风控验证页，默认忽略） */
+    protected void onNonBridgePageFinished(WebView view, String url) {}
 
     /** 非白名单页面加载结束时的可选钩子（默认忽略） */
     protected void onUntrustedPageFinished(WebView view, String url) {}

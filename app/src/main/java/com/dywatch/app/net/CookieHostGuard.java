@@ -31,7 +31,7 @@ public final class CookieHostGuard implements Interceptor {
         if (req.header("Cookie") != null) {
             String host = req.url().host();
             boolean ok = (allowed == null)
-                    ? WebOriginPolicy.isTrustedHost(host)
+                    ? WebOriginPolicy.isTrustedCookieHost(host)
                     : WebOriginPolicy.matchesHost(host, allowed);
             if (!ok) {
                 req = req.newBuilder().removeHeader("Cookie").build();
@@ -42,7 +42,7 @@ public final class CookieHostGuard implements Interceptor {
 
     /** 判断主机是否属于受信任第一方域名 */
     public static boolean isAllowedHost(String host) {
-        return WebOriginPolicy.isTrustedHost(host);
+        return WebOriginPolicy.isTrustedCookieHost(host);
     }
 
     static boolean matches(String host, String[] suffixes) {

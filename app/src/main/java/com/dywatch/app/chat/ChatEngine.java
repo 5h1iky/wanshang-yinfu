@@ -348,11 +348,12 @@ public class ChatEngine {
     private void injectBridge() {
         if (mWebView == null) return;
         try {
-            String key = BridgeToken.generate();
+            if (mBridgeKey.isEmpty()) {
+                mBridgeKey = BridgeToken.generate();
+            }
             String js = readAsset("chat_bridge.js");
-            mBridgeKey = key;
             mWebView.evaluateJavascript(
-                    "window.__dywatch_key=" + JSONObject.quote(key) + ";\n" + js, null);
+                    "window.__dywatch_key=" + JSONObject.quote(mBridgeKey) + ";\n" + js, null);
         } catch (Exception e) {
             AppLog.i(TAG, "桥注入失败: " + e.getClass().getSimpleName());
         }

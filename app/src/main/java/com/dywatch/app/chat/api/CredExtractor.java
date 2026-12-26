@@ -98,7 +98,8 @@ public final class CredExtractor {
         s.setUserAgentString(ImUserInfo.UA);
         mWeb.addJavascriptInterface(new Bridge(), BRIDGE_NAME);
 
-        mWeb.setWebViewClient(new SecureWebViewClient(TAG) {
+        // 凭证读取仅需 www.douyin.com 同源存储，进一步收窄桥注入范围
+        mWeb.setWebViewClient(new SecureWebViewClient(TAG, new String[]{"www.douyin.com"}) {
             @Override
             protected void onTrustedPageFinished(WebView view, String url) {
                 if (mDone || mPolling) return;
