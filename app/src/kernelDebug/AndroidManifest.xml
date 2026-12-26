@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+
+    <!-- 仅在 kernelDebug / kernelDevdiag 构建中声明，供本地 adb 调试广播验证内核通道 -->
+    <permission
+        android:name="com.dywatch.app.permission.KERNEL_TEST"
+        android:protectionLevel="signature" />
+
+    <application>
+        <receiver
+            android:name=".kernel.KernelTestReceiver"
+            android:exported="true"
+            android:permission="com.dywatch.app.permission.KERNEL_TEST">
+            <intent-filter>
+                <action android:name="com.dywatch.app.KERNEL_TEST" />
+            </intent-filter>
+        </receiver>
+    </application>
+</manifest>

@@ -12,9 +12,11 @@ import com.dywatch.app.chat.model.ChatMessage;
 import com.dywatch.app.chat.model.Conversation;
 import com.dywatch.app.login.LoginManager;
 import com.dywatch.app.util.AppLog;
+import com.dywatch.app.web.WebOriginPolicy;
 
 import org.json.JSONArray;
 import org.json.JSONObject;
+import org.mozilla.geckoview.AllowOrDeny;
 import org.mozilla.geckoview.GeckoResult;
 import org.mozilla.geckoview.GeckoRuntime;
 import org.mozilla.geckoview.GeckoSession;
@@ -27,18 +29,10 @@ import java.util.List;
 import java.util.Map;
 
 /**
- * 内核构建（kernel flavor）的 GeckoView 引擎：**在本进程里跑真浏览器内核**，不装第二个 App。
+ * kernel 变体的 GeckoView 进程内浏览器引擎。
  *
- * 为什么这样能跑、而「下载内核包再跑」不行：GeckoView 必须 fork+exec 内容子进程，
- * 而 SELinux 只允许执行 **APK 的 lib 目录**（apk_data_file），不允许执行 App 私有目录
- * （app_data_file：实测 `execute_no_trans` 被拒，dlopen 却放行）。所以内核必须**随 APK 安装**。
- *
- * 0.9.0 的分工（小步路径第 1 步，见 调研\15）：
- *   - **点赞/收藏** → 走本引擎（Gecko 渲染 + 页面自带按钮 + 复用同一份 chat_bridge.js）
- *   - 私信/聊天 → 仍走系统 WebView；桥整体迁移（K3）留到内核版下一篇
- *
- * 扩展：必须是**内置扩展**（`ensureBuiltIn` + assets），未签名 XPI 走 install() 会被拒/永久挂起。
- * 构建期由 gradle 的 syncKernelExt 把 `assets/chat_bridge.js` 拷进扩展目录，保证只有一份真源。
+ * 通过内置免签 WebExtension 复用主工程 `assets/chat_bridge.js`，
+ * 在老系统 WebView 设备上提供私信与页面互动备用通道。
  */
 public final class GeckoKernel {
 
@@ -138,9 +132,7 @@ public final class GeckoKernel {
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
             }
             mView.bringToFront();
-            // 显示出来后**不强制跳转**：内核里当前是什么页面就显示什么（用户可能正停在视频页/私信页）。
-            // 另外把会话标记为"活跃 + 有焦点"：GeckoView 在不可见/被遮挡时会把页面当后台标签，
-            // 媒体与部分请求会被节流（实测：后台时视频页停在"视频数据加载中"）。
+            // 保持当前页面不跳转，同时标记会话活跃，避免后台标签策略节流媒体与请求
             try {
                 mSession.setActive(true);
                 mSession.setFocused(true);
@@ -187,7 +179,7 @@ public final class GeckoKernel {
             msg.put("fn", fn);
             msg.put("reqId", reqId);
             // ⚠️ 用字符串传参：直接 put 数组对象在 Android 的 org.json 上会抛
-            //    "Array has incompatible type: class [Ljava.lang.String;"（实测踩过）
+            //    "Array has incompatible type: class [Ljava.lang.String;"。
             msg.put("argsJson", new JSONArray().put(awemeId).put(want).put(reqId).toString());
             mContentPort.postMessage(msg);
             AppLog.i(TAG, "内核下发 " + fn + " aweme=" + awemeId + " want=" + want + " req=" + reqId);
@@ -214,10 +206,7 @@ public final class GeckoKernel {
     }
 
     /**
-     * 聊天页销毁时把内核视图停到主界面窗口上。
-     *
-     * 2026-10-31 手表实测：不这么做的话，退到主屏后 GeckoView 跟着旧窗口一起销毁，
-     * content script 的 250ms 轮询停摆；再进聊天时指令发下去没有任何回应，只能整页重载。
+     * 聊天页销毁前将内核视图停靠到常驻宿主窗口，避免内容脚本轮询随窗口销毁而挂起。
      */
     public static synchronized void parkToHost() {
         if (sInst != null) sInst.parkView();
@@ -313,12 +302,9 @@ public final class GeckoKernel {
     }
 
     /**
-     * 内核通道正式发消息入口（2026-12-12 对齐 0.9.2 私信发送状态机）。
+     * 内核通道私信发送入口：生成唯一 reqId 透传给桥脚本，并在收到终态或 20s 超时后主线程回调。
      *
-     * 与 ChatEngine.sendText 保持一致：生成唯一 reqId 透传给 chat_bridge.js，
-     * 桥回传 sent/error 或 20s 超时时在主线程触发 SendCallback。
-     *
-     * @return true = 已交给内核扩展；false = 内核未就绪或下发失败（调用方直接撤回乐观气泡）
+     * @return true 表示已交给内核扩展；false 表示内核未就绪或下发失败
      */
     public static synchronized boolean chatSend(Context ctx, String text, ChatPort.SendCallback cb) {
         if (sInst == null) sInst = new GeckoKernel(ctx);
@@ -398,11 +384,7 @@ public final class GeckoKernel {
     }
 
     /**
-     * 内核聊天通道现在能不能发消息（2026-11-07 审计 H4）。
-     *
-     * 判据与 {@link #chatSubmit} 的前置条件一致：引擎起来 + content 端口已挂。
-     * 不满足时 {@code chatSend} 只是排队等待，用户看不到"发出去了"的证据 ——
-     * 所以调用方拿这个返回 false 就别显示乐观气泡。
+     * 判断内核聊天通道当前是否具备发送条件（引擎已启动且内容桥已连接）。
      */
     public static synchronized boolean isChatReady() {
         return sInst != null && sInst.mContentPort != null;
@@ -478,18 +460,8 @@ public final class GeckoKernel {
     // ---------- 启动（只做一次） ----------
 
     /**
-     * 退出登录时清内核会话（由 {@link LoginManager#clear} 反射调用）。
-     *
-     * ⚠️ 2026-11-07 代码审计 H2：原来退出登录只清 WebView cookie + SharedPreferences，
-     * 内核那条线一样没动 —— 界面上显示"已退出"，Gecko 里仍带着旧账号的 cookie，
-     * 私信照样能收发。这里做四件事：
-     *   ① 解绑并销毁视图/会话/运行时（常驻单例置空，下次重建）；
-     *   ② 让扩展清掉它写进 Gecko cookie 仓的那批 cookie；
-     *   ③ 清内核缓存目录（页面数据/IndexedDB 都在里面，含私信正文）；
-     *   ④ 把内存里的监听者/端口全部摘掉，防旧页面继续回调。
-     *
-     * 失败只记日志：退出登录的主目标是"凭证没了"，内核清理属尽力而为（下次冷启动也不会复活，
-     * 因为 Gecko 的用户数据目录已删）。
+     * 退出登录时清理内核会话（由 {@link LoginManager#clear} 反射调用）：
+     * 释放视图/会话/运行时、通知扩展清理 Cookie 仓、删除本地 profile 目录并解除监听。
      */
     public static synchronized void clearSession(Context ctx) {
         if (sInst != null) {
@@ -588,11 +560,29 @@ public final class GeckoKernel {
             mRuntime = GeckoRuntime.create(mApp);
             // ⚠️ 必须伪装桌面 UA：桥的 DOM 选择器是按**桌面版**抖音页校准的（WebView 线同样如此）。
             //    Gecko 默认移动 UA 会把 /video/<id> 重定向到 m.douyin.com/share/video/...，
-            //    那里根本没有 [data-e2e=video-player-digg] 这类按钮（实测踩过）。
+            //    移动端页面不包含桌面版 [data-e2e=video-player-digg] 交互锚点。
             //    gv100 的 GeckoSession 没有 setUserAgentOverride，只能走 Settings.Builder。
             mSession = new GeckoSession(new org.mozilla.geckoview.GeckoSessionSettings.Builder()
                     .userAgentOverride(com.dywatch.app.net.DouyinApi.UA)
                     .build());
+            mSession.setNavigationDelegate(new GeckoSession.NavigationDelegate() {
+                @Override
+                public GeckoResult<AllowOrDeny> onLoadRequest(
+                        GeckoSession session, LoadRequest request) {
+                    String uri = request == null ? null : request.uri;
+                    if (WebOriginPolicy.isAllowedMainFrameUrl(uri)
+                            || WebOriginPolicy.isAboutBlank(uri)) {
+                        return GeckoResult.fromValue(AllowOrDeny.ALLOW);
+                    }
+                    AppLog.i(TAG, "拦截非白名单导航 host=" + WebOriginPolicy.safeHost(uri));
+                    return GeckoResult.fromValue(AllowOrDeny.DENY);
+                }
+
+                @Override
+                public GeckoResult<GeckoSession> onNewSession(GeckoSession session, String uri) {
+                    return GeckoResult.fromValue(null);
+                }
+            });
             mSession.open(mRuntime);
 
             mView = new GeckoView(mApp);
@@ -623,7 +613,7 @@ public final class GeckoKernel {
                     });
 
             // ⚠️ 不能干等扩展回调再开页面：background 要有页面/会话才真正跑起来，
-            //    否则会变成"等 bgReady → 等页面 → 等 bgReady"的死锁（实测停在"扩展包"就没了）。
+            //    避免 background 等待会话与宿主等待 bgReady 形成启动死锁。
             mInitLoad = new Runnable() {
                 @Override
                 public void run() {
@@ -650,7 +640,7 @@ public final class GeckoKernel {
                     public void onPortMessage(Object message, WebExtension.Port p) {
                         handle(message, p);
                     }
-                    // ⚠️ gv100 的 PortDelegate 没有 onPortDisconnect（实测编译报"不会覆盖"），
+                    // GeckoView 100 的 PortDelegate 无 onPortDisconnect 回调，
                     //    端口失效只能靠：① 每次整页导航后 content 会重发 contentReady 覆盖；
                     //    ② 下发时 try/catch，失败即返回 null 回落 WebView。
                 });
@@ -707,7 +697,7 @@ public final class GeckoKernel {
                 postCookies();
                 break;
             case "pageInfo":
-                // 审计 H3：绝不记录页面正文（head）与 URL query，只保留结构计数与状态位。
+                // 仅记录脱敏后的结构计数与状态位，不记录页面正文与 URL 查询参数
                 AppLog.i(TAG, "内核页面体征 " + KernelSendTracker.sanitizeUrl(msg.optString("url"))
                         + " nodes=" + msg.optInt("nodes") + " textLen=" + msg.optInt("textLen")
                         + " 登录墙=" + msg.optBoolean("loginWall") + " 有点赞按钮=" + msg.optBoolean("digg")
@@ -729,12 +719,11 @@ public final class GeckoKernel {
                 loadChat();
                 break;
             case "rawSelf":
-                // 审计 H3：只记状态码与响应长度，不打 profile/self 原文。
+                // 仅记录状态码与响应长度，不输出 profile/self 原文
                 AppLog.i(TAG, "profile/self status=" + msg.optInt("status") + " len=" + msg.optInt("len"));
                 break;
             case "auth":
-                // 注意用 opt*：Android 的 JSONObject.get() 会抛受检 JSONException
-                // ⚠️ 2026-11-07 代码审计 H3：昵称属于账号身份，不落日志（只记有没有）
+                // 仅记录登录结果与昵称是否存在，不输出昵称与 uid
                 AppLog.i(TAG, "内核登录态 ok=" + msg.opt("ok")
                         + " 有昵称=" + !msg.optString("user").isEmpty()
                         + " 提示长度=" + msg.optString("message").length());
@@ -745,7 +734,7 @@ public final class GeckoKernel {
                 break;
             case "conversations":
                 JSONArray convs = msg.optJSONArray("items");
-                // ⚠️ 审计 H3：原来把 items 整段写日志 = 会话昵称 + 最近消息正文全部落盘
+                // 仅记录会话行数与数量，不输出联系人昵称与消息摘要
                 AppLog.i(TAG, "内核会话 rows=" + msg.optInt("rows") + " tries=" + msg.optInt("tries")
                         + " count=" + (convs == null ? 0 : convs.length()));
                 dispatchConversations(convs);
@@ -760,7 +749,7 @@ public final class GeckoKernel {
                 break;
             case "messages":
                 JSONArray msgs = msg.optJSONArray("items");
-                // ⚠️ 审计 H3：原来打 `data=items` = 私信正文直接落盘
+                // 仅记录消息条数，不输出私信正文
                 AppLog.i(TAG, "内核消息 count=" + (msgs == null ? 0 : msgs.length()));
                 dispatchMessages(msgs);
                 break;
@@ -784,13 +773,13 @@ public final class GeckoKernel {
                 AppLog.i(TAG, "内核页面观测 " + summarizeHook(msg.optJSONObject("hook")));
                 break;
             default:
-                // ⚠️ 审计 H3：默认分支原来打整条 msg，未知类型（很可能是新的正文类事件）会整段落盘
+                // 未知桥事件仅记录类型与字段大小，防止正文外泄
                 AppLog.i(TAG, "内核桥消息 " + t + " 字段=" + msg.length() + "B");
                 break;
         }
     }
 
-    /** 把页面观测压成一行：完整 JSON 太长，真机 logcat 会截断且淹掉重点。 */
+    /** 将页面诊断观测压缩为单行脱敏摘要，避免日志过长截断。 */
     private static String summarizeHook(JSONObject h) {
         if (h == null) return "null";
         StringBuilder sb = new StringBuilder();
@@ -841,7 +830,7 @@ public final class GeckoKernel {
         }
     }
 
-    /** 只留判定用的分类标签，绝不把未知响应原文片段写进日志（审计 H3）。 */
+    /** 仅返回脱敏分类标签，不将未知响应片段写入日志 */
     private static String tagOf(String head) {
         return KernelSendTracker.classifyResponseHead(head);
     }
@@ -918,10 +907,7 @@ public final class GeckoKernel {
     private void postCookies() {
         if (mBgPort == null) return;
         try {
-            // ⚠️ 2026-10-25 真机：用 LoginManager 存的那份头去灌 cookie，内核页仍是"会话无效"。
-            // 原因：那份头是登录时抓的 `CookieManager.getCookie(url)`，**默认不含 httpOnly**，
-            // 而抖音的会话 cookie 恰恰是 httpOnly。这里直接向系统要（getCookie(url, true) 包含 httpOnly），
-            // 拿不到才退回存档头。
+            // 优先从系统 CookieManager 读取含 httpOnly 的完整 Cookie，缺失时回退本地备份
             String live = null;
             try {
                 live = android.webkit.CookieManager.getInstance()
