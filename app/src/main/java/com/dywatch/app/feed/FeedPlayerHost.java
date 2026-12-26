@@ -1,6 +1,7 @@
 package com.dywatch.app.feed;
 
 import android.content.pm.ActivityInfo;
+import android.os.Build;
 import android.os.Handler;
 import android.view.View;
 import android.view.ViewGroup;
@@ -8,6 +9,7 @@ import android.view.ViewGroup;
 import com.dywatch.app.cache.PreloadManager;
 import com.dywatch.app.cache.ProxyVideoCacheManager;
 import com.dywatch.app.net.DouyinApi;
+import com.dywatch.app.ui.UiToast;
 import com.dywatch.app.util.AppLog;
 import com.dywatch.app.widget.VerticalViewPager;
 
@@ -51,6 +53,10 @@ final class FeedPlayerHost {
     private int mPlayToken;
     private boolean mActivityVisible = true;
     private boolean mPausedForBackground;
+    private float mBaseSpeed = 1.0f;
+    private boolean mLongPressBoost;
+    private FeedVideo mCurrentVideo;
+    private FeedAdapter.ViewHolder mCurrentHolder;
 
     FeedPlayerHost(FeedActivity activity, Handler mainHandler, Host host) {
         mActivity = activity;
@@ -77,6 +83,16 @@ final class FeedPlayerHost {
             @Override
             public void onRotate() {
                 toggleRotation();
+            }
+
+            @Override
+            public void onCycleSpeed() {
+                cycleSpeed();
+            }
+
+            @Override
+            public void onLongPressSpeed(boolean active) {
+                setLongPressSpeed(active);
             }
         });
         mFullscreenView.setRenderTargetProvider(new FullscreenControlView.RenderTargetProvider() {
@@ -107,8 +123,9 @@ final class FeedPlayerHost {
             public void onPlayStateChanged(int playState) {
                 if (mHost.isDestroyedLifecycle()) return;
                 AppLog.i(TAG, "播放状态: " + playerStateName(playState));
-                if (playState == VideoView.STATE_PLAYING && mPlayingViaProxy) {
-                    ProxyVideoCacheManager.noteProxyPlaybackSuccess();
+                if (playState == VideoView.STATE_PLAYING) {
+                    if (mPlayingViaProxy) ProxyVideoCacheManager.noteProxyPlaybackSuccess();
+                    applySpeedIfPlaying();
                 }
                 if (!mActivityVisible
                         && (playState == VideoView.STATE_PLAYING
@@ -209,9 +226,13 @@ final class FeedPlayerHost {
         }
     }
 
-    private void attachAndPlay(int position, FeedVideo video, FeedAdapter.ViewHolder holder) {
+    private void attachAndPlay(final int position, final FeedVideo video,
+                               final FeedAdapter.ViewHolder holder) {
         mPlayToken++;
         mPausedForBackground = false;
+        mLongPressBoost = false;
+        mCurrentVideo = video;
+        mCurrentHolder = holder;
         mVideoView.release();
         if (mVideoView.getParent() instanceof ViewGroup) {
             ((ViewGroup) mVideoView.getParent()).removeView(mVideoView);
@@ -229,6 +250,12 @@ final class FeedPlayerHost {
         mProxyFallbackTried = false;
 
         mVideoView.setUrl(playUrl, DouyinApi.playHeaders());
+        holder.mTikTokView.resetTransientState();
+        holder.mTikTokView.setSpeedLabel(mBaseSpeed);
+        if (mFullscreenView != null) {
+            mFullscreenView.setTitle(video.title);
+            mFullscreenView.setSpeedLabel(mBaseSpeed);
+        }
         mController.addControlComponent(holder.mTikTokView, true);
         holder.mTikTokView.setOnFullscreenClickListener(new TikTokView.OnFullscreenClick() {
             @Override
@@ -238,6 +265,23 @@ final class FeedPlayerHost {
                 } else {
                     enterFullscreen();
                 }
+            }
+        });
+        holder.mTikTokView.setOnRetryClickListener(new TikTokView.OnRetryClick() {
+            @Override
+            public void onRetryClick() {
+                retryCurrent();
+            }
+        });
+        holder.mTikTokView.setOnSpeedChangeListener(new TikTokView.OnSpeedChange() {
+            @Override
+            public void onCycleSpeed() {
+                cycleSpeed();
+            }
+
+            @Override
+            public void onLongPressSpeed(boolean active) {
+                setLongPressSpeed(active);
             }
         });
         holder.mTikTokView.setFullscreenState(mVideoView.isFullScreen());
@@ -253,6 +297,66 @@ final class FeedPlayerHost {
         mCurPos = position;
         AppLog.i(TAG, "开始播放 #" + position + " "
                 + playUrl.substring(0, Math.min(40, playUrl.length())));
+    }
+
+    /** 出错卡片点击重试：清掉可能损坏的本地代理缓存并重新挂载播放 */
+    private void retryCurrent() {
+        if (!mHost.isAlive() || mCurrentVideo == null || mCurrentHolder == null || mCurPos < 0) {
+            return;
+        }
+        if (mPreloadManager != null && !mPlayingRawUrl.isEmpty()) {
+            mPreloadManager.removePreloadTask(mPlayingRawUrl);
+        }
+        if (!mPlayingRawUrl.isEmpty()) {
+            ProxyVideoCacheManager.evict(mActivity, mPlayingRawUrl);
+        }
+        attachAndPlay(mCurPos, mCurrentVideo, mCurrentHolder);
+    }
+
+    /** 循环切换倍速（1.0x → 1.25x → 1.5x → 2.0x → 1.0x） */
+    private void cycleSpeed() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+            UiToast.show(mActivity, "倍速播放需要 Android 6.0 及以上");
+            return;
+        }
+        int idx = 0;
+        for (int i = 0; i < TikTokView.SPEED_STEPS.length; i++) {
+            if (Math.abs(TikTokView.SPEED_STEPS[i] - mBaseSpeed) < 0.05f) {
+                idx = i;
+                break;
+            }
+        }
+        mBaseSpeed = TikTokView.SPEED_STEPS[(idx + 1) % TikTokView.SPEED_STEPS.length];
+        syncSpeedLabels();
+        applySpeedIfPlaying();
+        UiToast.show(mActivity, "倍速 " + TikTokView.formatSpeed(mBaseSpeed));
+    }
+
+    private void setLongPressSpeed(boolean active) {
+        mLongPressBoost = active;
+        applySpeedIfPlaying();
+    }
+
+    private void syncSpeedLabels() {
+        if (mCurTikTokView != null) mCurTikTokView.setSpeedLabel(mBaseSpeed);
+        if (mFullscreenView != null) mFullscreenView.setSpeedLabel(mBaseSpeed);
+    }
+
+    private void applySpeedIfPlaying() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || mVideoView == null) return;
+        if (!mVideoView.isPlaying()) return;
+        float target = mLongPressBoost ? 2.0f : mBaseSpeed;
+        try {
+            mVideoView.setSpeed(target);
+        } catch (Throwable ignored) {}
+    }
+
+    void showVolumeFeedback(int percent) {
+        if (mFullscreen && mFullscreenView != null) {
+            mFullscreenView.showVolumeFeedback(percent);
+        } else if (mCurTikTokView != null) {
+            mCurTikTokView.showVolumeFeedback(percent);
+        }
     }
 
     /**

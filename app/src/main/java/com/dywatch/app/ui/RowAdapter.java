@@ -12,6 +12,8 @@ package com.dywatch.app.ui;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.ImageView;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 
 import androidx.annotation.NonNull;
@@ -24,17 +26,41 @@ import java.util.List;
 
 public class RowAdapter extends RecyclerView.Adapter<RowAdapter.Holder> {
 
-    /** 一行的数据：标题 / 右侧元信息 / 下方摘要 */
+    /** 一行的数据：标题 / 右侧元信息 / 下方摘要 / 可选图片缩略图条 / 可选圆形头像 */
     public static class Item {
         public final String title, meta, summary;
         /** 点击回调携带的载荷（会话对象 / 评论对象） */
         public final Object payload;
+        /** 可选缩略图直链列表（评论带图或表情贴纸时非空） */
+        public final List<String> imageUrls;
+        /** 可选原图直链列表（与 imageUrls 一一对应） */
+        public final List<String> originImageUrls;
+        public final boolean isSticker;
+        /** 可选用户头像直链；showAvatar 为 true 时无地址也展示默认头像占位 */
+        public final String avatarUrl;
+        public final boolean showAvatar;
 
         public Item(String title, String meta, String summary, Object payload) {
+            this(title, meta, summary, payload, null, null, false, "", false);
+        }
+
+        public Item(String title, String meta, String summary, Object payload,
+                    List<String> imageUrls, List<String> originImageUrls, boolean isSticker) {
+            this(title, meta, summary, payload, imageUrls, originImageUrls, isSticker, "", false);
+        }
+
+        public Item(String title, String meta, String summary, Object payload,
+                    List<String> imageUrls, List<String> originImageUrls, boolean isSticker,
+                    String avatarUrl, boolean showAvatar) {
             this.title = title;
             this.meta = meta;
             this.summary = summary;
             this.payload = payload;
+            this.imageUrls = imageUrls;
+            this.originImageUrls = originImageUrls;
+            this.isSticker = isSticker;
+            this.avatarUrl = avatarUrl == null ? "" : avatarUrl;
+            this.showAvatar = showAvatar;
         }
     }
 
@@ -42,11 +68,20 @@ public class RowAdapter extends RecyclerView.Adapter<RowAdapter.Holder> {
         void onClick(Object payload);
     }
 
+    public interface OnRowLongClick {
+        boolean onLongClick(Object payload);
+    }
+
     private final List<Item> mItems = new ArrayList<>();
     private final OnRowClick mClick;
+    private OnRowLongClick mLongClick;
 
     public RowAdapter(OnRowClick click) {
         mClick = click;
+    }
+
+    public void setOnRowLongClick(OnRowLongClick longClick) {
+        mLongClick = longClick;
     }
 
     /** 整批替换（会话列表：每次回来重拉，条数不大） */
@@ -93,6 +128,8 @@ public class RowAdapter extends RecyclerView.Adapter<RowAdapter.Holder> {
             h.summary.setVisibility(View.VISIBLE);
             h.summary.setText(it.summary);
         }
+        CommentImages.bindAvatar(h.avatar, it.avatarUrl, it.showAvatar);
+        CommentImages.bindStrip(h.images, it.imageUrls, it.originImageUrls, it.isSticker);
         // 行正文跟随字号缩放，右侧时间戳元信息保持固定尺寸
         Fonts.scale(h.title, R.dimen.t_body);
         Fonts.scale(h.summary, R.dimen.t_body);
@@ -106,6 +143,24 @@ public class RowAdapter extends RecyclerView.Adapter<RowAdapter.Holder> {
         // 有些机型会把触摸目标落在文本子控件上；把点击同时挂到阅读面，保证整行可点。
         h.title.setOnClickListener(click);
         h.summary.setOnClickListener(click);
+        if (h.avatar != null) h.avatar.setOnClickListener(click);
+        if (mLongClick != null) {
+            View.OnLongClickListener longClick = new View.OnLongClickListener() {
+                @Override
+                public boolean onLongClick(View v) {
+                    return mLongClick.onLongClick(it.payload);
+                }
+            };
+            h.itemView.setOnLongClickListener(longClick);
+            h.title.setOnLongClickListener(longClick);
+            h.summary.setOnLongClickListener(longClick);
+            if (h.avatar != null) h.avatar.setOnLongClickListener(longClick);
+        } else {
+            h.itemView.setOnLongClickListener(null);
+            h.title.setOnLongClickListener(null);
+            h.summary.setOnLongClickListener(null);
+            if (h.avatar != null) h.avatar.setOnLongClickListener(null);
+        }
     }
 
     @Override
@@ -115,12 +170,16 @@ public class RowAdapter extends RecyclerView.Adapter<RowAdapter.Holder> {
 
     public static class Holder extends RecyclerView.ViewHolder {
         public final TextView title, meta, summary;
+        public final ImageView avatar;
+        public final LinearLayout images;
 
         Holder(View v) {
             super(v);
             title = v.findViewById(R.id.row_title);
             meta = v.findViewById(R.id.row_meta);
             summary = v.findViewById(R.id.row_summary);
+            avatar = v.findViewById(R.id.row_avatar);
+            images = v.findViewById(R.id.row_images);
         }
     }
 }

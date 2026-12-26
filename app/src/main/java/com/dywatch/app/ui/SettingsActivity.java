@@ -22,6 +22,7 @@ public class SettingsActivity extends UiActivity {
 
     private static final String[] SHAPE_NAMES = {"自动", "圆屏", "方屏"};
     private static final String[] QUALITY_NAMES = {"省流量", "平衡", "清晰"};
+    private static final String[] FEED_CROWN_NAMES = {"调音量", "切上下视频", "关闭"};
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -69,8 +70,34 @@ public class SettingsActivity extends UiActivity {
         });
         addPaddingRow(true);
         addPaddingRow(false);
+        row("界面动画", Settings.animationsEnabled(this) ? "开启 · 转场与按压反馈" : "精简（关闭动画）",
+                new Runnable() {
+            @Override public void run() {
+                boolean v = !Settings.animationsEnabled(SettingsActivity.this);
+                Settings.setAnimationsEnabled(SettingsActivity.this, v);
+                toast("界面动画：" + (v ? "开启" : "精简"));
+                buildRows();
+            }
+        });
 
         section("播放与交互");
+        row("刷视频入口", Settings.directFeedMode(this)
+                ? "直达全屏连播" : "选片列表（推荐）", new Runnable() {
+            @Override public void run() {
+                boolean v = !Settings.directFeedMode(SettingsActivity.this);
+                Settings.setDirectFeedMode(SettingsActivity.this, v);
+                toast("刷视频入口：" + (v ? "直达全屏连播" : "选片列表"));
+                buildRows();
+            }
+        });
+        row("播放页表冠", FEED_CROWN_NAMES[Settings.feedCrownMode(this)], new Runnable() {
+            @Override public void run() {
+                int next = (Settings.feedCrownMode(SettingsActivity.this) + 1) % 3;
+                Settings.setFeedCrownMode(SettingsActivity.this, next);
+                toast("播放页表冠：" + FEED_CROWN_NAMES[next]);
+                buildRows();
+            }
+        });
         row("视频画质", QUALITY_NAMES[Settings.qualityMode(this)] + " · " + qualityHint(), new Runnable() {
             @Override public void run() {
                 int next = (Settings.qualityMode(SettingsActivity.this) + 1) % 3;

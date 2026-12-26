@@ -53,6 +53,7 @@ public class UserActivity extends UiActivity {
             if (payload instanceof Integer) playAt((Integer) payload);
         });
         mList.setAdapter(mAdapter);
+        CollapsibleSubHeader.attach(mList, findViewById(R.id.user_sub_header));
         wireAutoLoadMore();
 
         mHint = findViewById(R.id.tv_user_hint);

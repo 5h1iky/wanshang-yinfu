@@ -235,6 +235,34 @@ public final class ImSend {
         }
     }
 
+    /**
+     * 构造只读/轻量写接口使用的 4 个 bd-ticket-guard 请求头（不含 client-data）。
+     * 凭证缺失或私钥不可解析时返回空表，调用方可安全忽略。
+     */
+    public static java.util.Map<String, String> buildReadonlyGuardHeaders(ImCreds creds) {
+        java.util.Map<String, String> headers = new java.util.LinkedHashMap<>();
+        if (creds == null || creds.ecPrivateKey == null || creds.ecPrivateKey.isEmpty()) {
+            return headers;
+        }
+        try {
+            Object[] parsed = Ec.parsePkcs8Ec(Ec.pemToDer(creds.ecPrivateKey));
+            Ec.Pt selfPub = (Ec.Pt) parsed[1];
+            byte[] myPub = new byte[65];
+            myPub[0] = 0x04;
+            System.arraycopy(Ec.fixed32(selfPub.x), 0, myPub, 1, 32);
+            System.arraycopy(Ec.fixed32(selfPub.y), 0, myPub, 33, 32);
+            boolean hmac = creds.clientCert != null && creds.clientCert.startsWith("pub.");
+            String webVer = creds.tsSign != null && creds.tsSign.startsWith("ts.1") ? "1" : "2";
+            headers.put("bd-ticket-guard-ree-public-key", Ec.B64.encode(myPub));
+            headers.put("bd-ticket-guard-version", "2");
+            headers.put("bd-ticket-guard-web-version", webVer);
+            headers.put("bd-ticket-guard-web-sign-type", hmac ? "1" : "0");
+        } catch (RuntimeException ignored) {
+            headers.clear();
+        }
+        return headers;
+    }
+
     // ---------- protobuf ----------
 
     static byte[] buildSendPayload(String convId, long shortId, String convTicket,

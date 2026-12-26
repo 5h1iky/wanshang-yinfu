@@ -74,6 +74,18 @@ public class BrowseActivity extends UiActivity {
             it.putExtra(SearchActivity.EXTRA_INITIAL_TAB, SearchActivity.LIVE);
             startActivity(it);
         });
+        View btnPlay = findViewById(R.id.btn_browse_play);
+        if (btnPlay != null) {
+            PressScale.attach(btnPlay);
+            btnPlay.setOnClickListener(v -> {
+                if (!mVideos.isEmpty()) {
+                    openAt(0);
+                } else {
+                    startActivity(new Intent(this, FeedActivity.class));
+                }
+            });
+        }
+        CollapsibleSubHeader.attach(mList, findViewById(R.id.browse_sub_header));
 
         mList.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override public void onScrolled(RecyclerView rv, int dx, int dy) {

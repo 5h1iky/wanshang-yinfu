@@ -1,16 +1,25 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 顶栏/页签胶囊背景（选中态高亮，未选中深灰底） -->
+<!-- 紧凑页签胶囊背景（选中态暖粉底+微描边，未选中深灰微描边） -->
 <selector xmlns:android="http://schemas.android.com/apk/res/android">
     <item android:state_selected="true">
         <shape android:shape="rectangle">
             <solid android:color="@color/tab_active_bg" />
             <corners android:radius="16dp" />
+            <stroke android:width="1dp" android:color="@color/accent_dim" />
+        </shape>
+    </item>
+    <item android:state_pressed="true">
+        <shape android:shape="rectangle">
+            <solid android:color="@color/bg_control" />
+            <corners android:radius="16dp" />
+            <stroke android:width="1dp" android:color="#2EEBE0E2" />
         </shape>
     </item>
     <item>
         <shape android:shape="rectangle">
             <solid android:color="@color/tab_bg" />
             <corners android:radius="16dp" />
+            <stroke android:width="1dp" android:color="#1AEBE0E2" />
         </shape>
     </item>
 </selector>

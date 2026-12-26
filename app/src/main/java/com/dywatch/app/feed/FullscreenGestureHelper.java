@@ -32,9 +32,21 @@ public final class FullscreenGestureHelper {
         void onDoubleTap(MotionEvent e, boolean zoomed);
     }
 
+    /** 缩放倍率变化监听（用于动态显示/隐藏「1.8x · 复位」浮层胶囊） */
+    public interface ScaleListener {
+        void onScaleChanged(float scale);
+    }
+
+    /** 未缩放时长按倍速回调 */
+    public interface LongPressListener {
+        void onLongPressSpeed(boolean active);
+    }
+
     private final Context mContext;
     private final TargetProvider mProvider;
     private final Callback mCallback;
+    private ScaleListener mScaleListener;
+    private LongPressListener mLongPressListener;
     private final ScaleGestureDetector mScaleDetector;
     private final GestureDetector mTapDetector;
     private final int mTouchSlop;
@@ -43,6 +55,7 @@ public final class FullscreenGestureHelper {
     private float mTx, mTy;
     /** 本次手势里发生过缩放/平移 → 不许再当单击 */
     private boolean mScaled;
+    private boolean mLongPressing;
     private float mLastX, mLastY;
     private boolean mDragging;
 
@@ -71,13 +84,28 @@ public final class FullscreenGestureHelper {
             public boolean onDoubleTap(@NonNull MotionEvent e) {
                 if (mScaled) return true;
                 if (isZoomed()) {
-                    reset();                        // 已缩放 → 双击复位（BiliClient 同款）
+                    reset();                        // 已缩放 → 双击复位
                 } else if (mCallback != null) {
                     mCallback.onDoubleTap(e, false); // 未缩放 → 交给页面（±10s）
                 }
                 return true;
             }
+
+            @Override
+            public void onLongPress(@NonNull MotionEvent e) {
+                if (mScaled || isZoomed() || mLongPressListener == null) return;
+                mLongPressing = true;
+                mLongPressListener.onLongPressSpeed(true);
+            }
         });
+    }
+
+    public void setScaleListener(@Nullable ScaleListener listener) {
+        mScaleListener = listener;
+    }
+
+    public void setLongPressListener(@Nullable LongPressListener listener) {
+        mLongPressListener = listener;
     }
 
     /** 是否已缩放（外部可用来决定双击语义/提示） */
@@ -103,6 +131,18 @@ public final class FullscreenGestureHelper {
                 break;
             case MotionEvent.ACTION_POINTER_DOWN:
                 mDragging = false;      // 第二根手指落下 → 交给缩放，别当平移
+                if (mLongPressing) {
+                    mLongPressing = false;
+                    if (mLongPressListener != null) mLongPressListener.onLongPressSpeed(false);
+                }
+                break;
+            case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                if (mLongPressing) {
+                    mLongPressing = false;
+                    if (mLongPressListener != null) mLongPressListener.onLongPressSpeed(false);
+                    return true;
+                }
                 break;
             case MotionEvent.ACTION_MOVE:
                 if (e.getPointerCount() == 1 && isZoomed() && !mScaleDetector.isInProgress()) {
@@ -158,11 +198,15 @@ public final class FullscreenGestureHelper {
 
     private void applyTransform() {
         View t = target();
-        if (t == null) return;
-        t.setScaleX(mScale);
-        t.setScaleY(mScale);
-        t.setTranslationX(mTx);
-        t.setTranslationY(mTy);
+        if (t != null) {
+            t.setScaleX(mScale);
+            t.setScaleY(mScale);
+            t.setTranslationX(mTx);
+            t.setTranslationY(mTy);
+        }
+        if (mScaleListener != null) {
+            mScaleListener.onScaleChanged(mScale);
+        }
     }
 
     @Nullable

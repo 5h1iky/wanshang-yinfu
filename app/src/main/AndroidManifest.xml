@@ -8,6 +8,10 @@
         android:required="false"
         tools:ignore="InvalidWearFeatureAttribute" />
     <uses-feature android:name="android.hardware.touchscreen" android:required="false" />
+    <!-- Android 10+ 使用 MediaStore 分区存储免权限；仅 Android 6–9 保存图片需写存储权限 -->
+    <uses-permission
+        android:name="android.permission.WRITE_EXTERNAL_STORAGE"
+        android:maxSdkVersion="28" />
 
     <supports-screens
         android:anyDensity="true"

@@ -12,8 +12,8 @@ import com.dywatch.app.ui.Settings;
 import com.dywatch.app.ui.UiActivity;
 import com.dywatch.app.ui.UiToast;
 
-import com.dywatch.app.login.LoginActivity;
 import com.dywatch.app.login.LoginManager;
+import com.dywatch.app.login.LoginMethodDialog;
 
 /**
  * 腕上音符（dywatch）—— 主屏入口：登录状态 + 功能入口。
@@ -69,7 +69,11 @@ public class MainActivity extends UiActivity {
                                 com.dywatch.app.ui.UpdateActivity.class));
                     } else if (!LoginManager.hasSession(MainActivity.this)
                             || !LoginManager.isVerified(MainActivity.this)) {
-                        startActivity(new Intent(MainActivity.this, LoginActivity.class));
+                        LoginMethodDialog.show(MainActivity.this, new Runnable() {
+                            @Override public void run() {
+                                refreshStatus(findViewById(R.id.tv_status));
+                            }
+                        });
                     }
                 }
             });
@@ -107,50 +111,66 @@ public class MainActivity extends UiActivity {
             });
         }
 
-        findViewById(R.id.btn_login).setOnClickListener(new View.OnClickListener() {
+        View btnLogin = findViewById(R.id.btn_login);
+        com.dywatch.app.ui.PressScale.attach(btnLogin);
+        btnLogin.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                startActivity(new Intent(MainActivity.this, LoginActivity.class));
+                LoginMethodDialog.show(MainActivity.this, new Runnable() {
+                    @Override public void run() {
+                        refreshStatus(findViewById(R.id.tv_status));
+                    }
+                });
             }
         });
 
-        findViewById(R.id.btn_feed).setOnClickListener(new View.OnClickListener() {
+        View btnFeed = findViewById(R.id.btn_feed);
+        com.dywatch.app.ui.PressScale.attach(btnFeed);
+        btnFeed.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                // 参考系（哔哩终端）：先进入推荐选片列表，点具体视频才进全屏；
-                // 不再一按“刷视频”就自动播放。
-                startActivity(new Intent(MainActivity.this,
-                        com.dywatch.app.ui.BrowseActivity.class));
+                Class<?> dest = Settings.directFeedMode(MainActivity.this)
+                        ? com.dywatch.app.feed.FeedActivity.class
+                        : com.dywatch.app.ui.BrowseActivity.class;
+                startActivity(new Intent(MainActivity.this, dest));
             }
         });
 
-        findViewById(R.id.btn_chat).setOnClickListener(new View.OnClickListener() {
+        View btnChat = findViewById(R.id.btn_chat);
+        com.dywatch.app.ui.PressScale.attach(btnChat);
+        btnChat.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
-                // 用户设计：会话列表 → 选人 → 进会话
                 startActivity(new Intent(MainActivity.this, com.dywatch.app.chat.ConvListActivity.class));
             }
         });
 
-        findViewById(R.id.btn_settings).setOnClickListener(new View.OnClickListener() {
+        View btnSettings = findViewById(R.id.btn_settings);
+        com.dywatch.app.ui.PressScale.attach(btnSettings);
+        btnSettings.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 startActivity(new Intent(MainActivity.this, com.dywatch.app.ui.SettingsActivity.class));
             }
         });
 
-        findViewById(R.id.btn_notice).setOnClickListener(v ->
+        View btnNotice = findViewById(R.id.btn_notice);
+        com.dywatch.app.ui.PressScale.attach(btnNotice);
+        btnNotice.setOnClickListener(v ->
                 startActivity(new Intent(this, com.dywatch.app.ui.NoticeActivity.class)));
 
-        findViewById(R.id.btn_mine).setOnClickListener(new View.OnClickListener() {
+        View btnMine = findViewById(R.id.btn_mine);
+        com.dywatch.app.ui.PressScale.attach(btnMine);
+        btnMine.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 startActivity(new Intent(MainActivity.this, com.dywatch.app.ui.MineActivity.class));
             }
         });
 
-        // 手表硬件适配 §10：显式退出（无手势/无按键设备不靠返回键循环退出）
-        findViewById(R.id.btn_exit).setOnClickListener(new View.OnClickListener() {
+        View btnExit = findViewById(R.id.btn_exit);
+        com.dywatch.app.ui.PressScale.attach(btnExit);
+        btnExit.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 finishAffinity();

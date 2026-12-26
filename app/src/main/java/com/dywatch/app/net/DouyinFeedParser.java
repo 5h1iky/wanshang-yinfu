@@ -54,6 +54,7 @@ final class DouyinFeedParser {
         }
         String playUrl = "";
         String coverUrl = "";
+        long durationMs = 0L;
         JsonObject video = DouyinJson.objOf(item, "video");
         if (video != null) {
             playUrl = pickGearUrl(video, awemeId);
@@ -62,11 +63,15 @@ final class DouyinFeedParser {
             // 封面必须取 url_list 直链，不能复用播放地址拼接逻辑
             coverUrl = DouyinJson.imageUrl(video, "cover");
             if (coverUrl.isEmpty()) coverUrl = DouyinJson.imageUrl(video, "origin_cover");
+            durationMs = DouyinJson.optLong(video, "duration");
         }
+        if (durationMs <= 0) durationMs = DouyinJson.optLong(item, "duration");
+        if (durationMs > 0 && durationMs < 1000L) durationMs *= 1000L;
         if (playUrl.isEmpty()) return null;
         FeedVideo v = new FeedVideo(title, playUrl, coverUrl, awemeId, author, digg, comment, collect);
         v.authorSecUid = authorSecUid;
         v.authorAvatar = authorAvatar;
+        v.durationMs = durationMs;
         v.liked = DouyinJson.optLong(item, "user_digged") == 1;
         v.collected = DouyinJson.optLong(item, "collect_stat") == 1;
         return v;

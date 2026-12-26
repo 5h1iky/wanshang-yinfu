@@ -192,6 +192,54 @@ final class DouyinTransport {
         }
     }
 
+    static final class HttpResult {
+        final int code;
+        final String body;
+        final String decision;
+
+        HttpResult(int code, String body, String decision) {
+            this.code = code;
+            this.body = body == null ? "" : body;
+            this.decision = decision == null ? "" : decision;
+        }
+    }
+
+    HttpResult postForm(String url, String formBody, String referer,
+                        Map<String, String> extraHeaders, String label) throws IOException {
+        RequestBody body = RequestBody.create(
+                formBody == null ? "" : formBody,
+                okhttp3.MediaType.parse("application/x-www-form-urlencoded"));
+        Request.Builder builder = new Request.Builder()
+                .url(url)
+                .header("User-Agent", DouyinApi.UA)
+                .header("Referer", referer)
+                .header("Cookie", fullCookie())
+                .post(body);
+        applyHeaders(builder, extraHeaders);
+        try (Response resp = mClient.newCall(builder.build()).execute()) {
+            absorbCookies(resp);
+            String text = resp.body() == null ? "" : resp.body().string();
+            String decision = resp.header("x-tt-verify-passport-decision", "");
+            return new HttpResult(resp.code(), text, decision);
+        }
+    }
+
+    String headHeader(String url, String referer, Map<String, String> extraHeaders,
+                      String headerName) throws IOException {
+        Request.Builder builder = new Request.Builder()
+                .url(url)
+                .header("Referer", referer)
+                .header("User-Agent", DouyinApi.UA)
+                .header("Cookie", fullCookie())
+                .head();
+        applyHeaders(builder, extraHeaders);
+        try (Response resp = mClient.newCall(builder.build()).execute()) {
+            absorbCookies(resp);
+            String value = resp.header(headerName, "");
+            return value == null ? "" : value;
+        }
+    }
+
     String joinAndSign(Map<String, String> p) {
         StringBuilder q = new StringBuilder();
         for (Map.Entry<String, String> e : p.entrySet()) {

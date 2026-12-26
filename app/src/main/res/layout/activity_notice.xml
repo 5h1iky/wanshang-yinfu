@@ -4,8 +4,8 @@
     android:layout_width="match_parent" android:layout_height="match_parent"
     android:background="@color/bg_base" android:orientation="vertical">
     <include layout="@layout/include_header" />
-    <HorizontalScrollView android:layout_width="match_parent" android:layout_height="wrap_content"
-        android:scrollbars="none" android:paddingHorizontal="@dimen/s3">
+    <HorizontalScrollView android:id="@+id/notice_sub_header" android:layout_width="match_parent" android:layout_height="wrap_content"
+        android:scrollbars="none" android:paddingHorizontal="@dimen/s3" android:paddingTop="3dp" android:paddingBottom="6dp">
         <LinearLayout android:layout_width="wrap_content" android:layout_height="wrap_content">
             <Button android:id="@+id/btn_notice_all" style="@style/NoticeTab" app:backgroundTint="@null" android:text="全部" />
             <Button android:id="@+id/btn_notice_comment" style="@style/NoticeTab" app:backgroundTint="@null" android:text="评论" />

@@ -18,7 +18,7 @@
 
         <FrameLayout
             android:layout_width="0dp"
-            android:layout_height="@dimen/input_min_h"
+            android:layout_height="36dp"
             android:layout_weight="1"
             android:background="@drawable/bg_settings_row">
 
@@ -53,11 +53,12 @@
 
         <Button
             android:id="@+id/btn_search_go"
-            android:layout_width="@dimen/ctrl_md"
-            android:layout_height="@dimen/ctrl_min"
+            android:layout_width="42dp"
+            android:layout_height="36dp"
             android:layout_marginStart="@dimen/s2"
             android:background="@drawable/bg_pill"
             android:minWidth="0dp"
+            android:minHeight="36dp"
             android:padding="0dp"
             android:stateListAnimator="@null"
             android:text="→"
@@ -69,18 +70,20 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:layout_marginBottom="@dimen/s2"
+        android:layout_marginBottom="4dp"
         android:orientation="horizontal"
         android:paddingHorizontal="@dimen/s3">
 
         <Button
             android:id="@+id/btn_search_video"
             android:layout_width="0dp"
-            android:layout_height="@dimen/ctrl_min"
+            android:layout_height="32dp"
             android:layout_weight="1"
             android:background="@drawable/bg_tab_pill"
             android:minWidth="0dp"
+            android:minHeight="32dp"
             android:paddingHorizontal="6dp"
+            android:paddingVertical="0dp"
             android:stateListAnimator="@null"
             android:text="视频"
             android:textAllCaps="false"
@@ -91,12 +94,14 @@
         <Button
             android:id="@+id/btn_search_user"
             android:layout_width="0dp"
-            android:layout_height="@dimen/ctrl_min"
+            android:layout_height="32dp"
             android:layout_marginStart="@dimen/s2"
             android:layout_weight="1"
             android:background="@drawable/bg_tab_pill"
             android:minWidth="0dp"
+            android:minHeight="32dp"
             android:paddingHorizontal="6dp"
+            android:paddingVertical="0dp"
             android:stateListAnimator="@null"
             android:text="用户"
             android:textAllCaps="false"
@@ -107,12 +112,14 @@
         <Button
             android:id="@+id/btn_search_live"
             android:layout_width="0dp"
-            android:layout_height="@dimen/ctrl_min"
+            android:layout_height="32dp"
             android:layout_marginStart="@dimen/s2"
             android:layout_weight="1"
             android:background="@drawable/bg_tab_pill"
             android:minWidth="0dp"
+            android:minHeight="32dp"
             android:paddingHorizontal="6dp"
+            android:paddingVertical="0dp"
             android:stateListAnimator="@null"
             android:text="直播"
             android:textAllCaps="false"
@@ -135,14 +142,15 @@
     <TextView
         android:id="@+id/btn_search_clear"
         android:layout_width="wrap_content"
-        android:layout_height="@dimen/ctrl_min"
+        android:layout_height="30dp"
         android:layout_gravity="end"
         android:layout_marginEnd="@dimen/s3"
-        android:background="@drawable/bg_settings_row"
+        android:layout_marginBottom="4dp"
+        android:background="@drawable/bg_tab_pill"
         android:clickable="true"
         android:focusable="true"
         android:gravity="center"
-        android:paddingHorizontal="@dimen/s4"
+        android:paddingHorizontal="@dimen/s3"
         android:text="清空历史"
         android:textColor="@color/text_muted"
         android:textSize="@dimen/t_caption"

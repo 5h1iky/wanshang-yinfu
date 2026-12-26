@@ -8,6 +8,7 @@ package com.dywatch.app.ui;
 // ⑤ 圆屏/异形屏边距内缩（applyPageInsets）、屏幕常亮与单实例轻提示宿主。
 
 import android.content.Context;
+import android.content.Intent;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -20,8 +21,14 @@ import androidx.appcompat.app.AppCompatActivity;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.dywatch.app.R;
+import com.dywatch.app.feed.FeedActivity;
 
 public class UiActivity extends AppCompatActivity {
+
+    public static final String EXTRA_TRANSITION = "_dy_trans";
+    public static final int TRANSITION_PUSH = 0;
+    public static final int TRANSITION_MEDIA = 1;
+    public static final int TRANSITION_FADE = 2;
 
     private WatchPreviewSpec.Metrics mPreviewMetrics;
     private FrameLayout mViewportContainer;
@@ -30,6 +37,7 @@ public class UiActivity extends AppCompatActivity {
     private float mCreatedScale;
     private int mCreatedPreviewPreset;
     private float mCreatedFontScale;
+    private boolean mFinishedBySwipe;
 
     @Override
     protected void attachBaseContext(Context newBase) {
@@ -68,8 +76,8 @@ public class UiActivity extends AppCompatActivity {
             mSwipeBack.setSwipeEnabled(Settings.swipeBackEnabled(this));
             mSwipeBack.setOnSwipeBackListener(new SwipeBackLayout.OnSwipeBackListener() {
                 @Override public void onSwipeBack() {
+                    mFinishedBySwipe = true;
                     finish();
-                    overridePendingTransition(0, 0);
                 }
             });
             mSwipeBack.addView(pageView, new FrameLayout.LayoutParams(
@@ -98,6 +106,66 @@ public class UiActivity extends AppCompatActivity {
 
         applyPageInsets();
         wireHeaderQuickNav();
+    }
+
+    /** 子类覆写：当前页的转场风格（默认标准推入；视频/直播页返回 TRANSITION_MEDIA）。 */
+    protected int pageTransitionStyle() {
+        return TRANSITION_PUSH;
+    }
+
+    @Override
+    public void startActivity(Intent intent, Bundle options) {
+        super.startActivity(intent, options);
+        applyEnterTransition(intent);
+    }
+
+    @Override
+    public void finish() {
+        super.finish();
+        if (mFinishedBySwipe) {
+            overridePendingTransition(0, 0);
+            return;
+        }
+        if (!Settings.animationsEnabled(this)) {
+            overridePendingTransition(0, 0);
+            return;
+        }
+        int style = pageTransitionStyle();
+        if (style == TRANSITION_MEDIA) {
+            overridePendingTransition(R.anim.anim_page_pop_enter, R.anim.anim_media_exit);
+        } else if (style == TRANSITION_FADE) {
+            overridePendingTransition(R.anim.anim_fade_enter, R.anim.anim_fade_exit);
+        } else {
+            overridePendingTransition(R.anim.anim_page_pop_enter, R.anim.anim_page_pop_exit);
+        }
+    }
+
+    private void applyEnterTransition(Intent intent) {
+        if (intent == null) return;
+        if (!Settings.animationsEnabled(this)) {
+            overridePendingTransition(0, 0);
+            return;
+        }
+        int explicit = intent.getIntExtra(EXTRA_TRANSITION, -1);
+        if (explicit == TRANSITION_FADE) {
+            overridePendingTransition(R.anim.anim_fade_enter, R.anim.anim_fade_exit);
+            return;
+        }
+        if (explicit == TRANSITION_MEDIA || isMediaIntent(intent)) {
+            overridePendingTransition(R.anim.anim_media_enter, R.anim.anim_page_exit_behind);
+            return;
+        }
+        if (intent.getComponent() != null
+                && getPackageName().equals(intent.getComponent().getPackageName())) {
+            overridePendingTransition(R.anim.anim_page_enter, R.anim.anim_page_exit_behind);
+        }
+    }
+
+    private static boolean isMediaIntent(Intent intent) {
+        if (intent.getComponent() == null) return false;
+        String cls = intent.getComponent().getClassName();
+        return FeedActivity.class.getName().equals(cls)
+                || LiveActivity.class.getName().equals(cls);
     }
 
     /** 子类覆写：是否允许在当前页启用右滑返回（主屏、全屏播放页关闭）。 */
@@ -202,17 +270,23 @@ public class UiActivity extends AppCompatActivity {
         if (tv != null) tv.setText(title);
     }
 
-    /** 接入哔哩终端风格可收起快捷导航：点击页头标题即可展开/收起。 */
+    /** 接入全视口快捷导航抽屉：点击页头标题或下拉箭即可展开/收起。 */
     private void wireHeaderQuickNav() {
         if (!enableQuickNav() || mViewportContainer == null) return;
         final View headerRoot = findViewById(R.id.header_root);
         final View pageName = findViewById(R.id.tv_page_name);
+        final View titleGroup = findViewById(R.id.header_title_group);
         final View navTrigger = findViewById(R.id.btn_header_nav);
         if (headerRoot == null || pageName == null) return;
 
         mQuickNav = new QuickNavOverlay(this, navTrigger, new Runnable() {
             @Override public void run() {
                 scrollCurrentPageToTop();
+            }
+        }, new QuickNavOverlay.ScrollStateProvider() {
+            @Override public boolean isScrolledDown() {
+                View target = findScrollTopTarget();
+                return target != null && target.canScrollVertically(-1);
             }
         });
         mViewportContainer.addView(mQuickNav.getView(), new FrameLayout.LayoutParams(
@@ -222,15 +296,18 @@ public class UiActivity extends AppCompatActivity {
         View.OnClickListener toggleListener = new View.OnClickListener() {
             @Override public void onClick(View v) {
                 if (mQuickNav == null) return;
-                int bottom = headerRoot.getBottom();
-                mQuickNav.toggle(bottom);
+                mQuickNav.toggle();
             }
         };
-        pageName.setClickable(true);
-        pageName.setOnClickListener(toggleListener);
+        if (titleGroup != null) {
+            titleGroup.setClickable(true);
+            titleGroup.setOnClickListener(toggleListener);
+        } else {
+            pageName.setClickable(true);
+            pageName.setOnClickListener(toggleListener);
+        }
         if (navTrigger != null) {
             navTrigger.setVisibility(View.VISIBLE);
-            navTrigger.setOnClickListener(toggleListener);
         }
     }
 
@@ -255,6 +332,14 @@ public class UiActivity extends AppCompatActivity {
             }
         }
         return null;
+    }
+
+    @Override
+    public void onRequestPermissionsResult(int requestCode,
+                                           @androidx.annotation.NonNull String[] permissions,
+                                           @androidx.annotation.NonNull int[] grantResults) {
+        super.onRequestPermissionsResult(requestCode, permissions, grantResults);
+        CommentImageSaver.onRequestPermissionsResult(requestCode, grantResults);
     }
 
     @Override

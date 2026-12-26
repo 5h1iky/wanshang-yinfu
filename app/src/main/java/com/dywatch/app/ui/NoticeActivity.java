@@ -48,6 +48,7 @@ public class NoticeActivity extends UiActivity {
             if (payload instanceof DouyinApi.NoticeItem) open((DouyinApi.NoticeItem) payload);
         });
         mList.setAdapter(mAdapter);
+        CollapsibleSubHeader.attach(mList, findViewById(R.id.notice_sub_header));
         mList.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override public void onScrolled(RecyclerView rv, int dx, int dy) {
                 LinearLayoutManager lm = (LinearLayoutManager) rv.getLayoutManager();
@@ -67,8 +68,8 @@ public class NoticeActivity extends UiActivity {
         findViewById(R.id.btn_back).setOnClickListener(v -> finish());
         selectTabVisual(0);
         if (LoginManager.hasSession(this)) load();
-        else hintAction("登录后可查看互动通知 · 点此扫码登录",
-                v -> startActivity(new Intent(this, com.dywatch.app.login.LoginActivity.class)));
+        else hintAction("登录后可查看互动通知 · 点此登录",
+                v -> com.dywatch.app.login.LoginMethodDialog.show(this, this::load));
     }
 
     private void selectTabVisual(int index) {

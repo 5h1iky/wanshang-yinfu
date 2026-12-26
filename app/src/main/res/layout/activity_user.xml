@@ -13,8 +13,9 @@
 
     <include layout="@layout/include_header" />
 
-    <!-- 头部：昵称 + 统计（加载完由代码填） -->
+    <!-- 头部：昵称 + 统计（滚动列表时自动收起以释放空间） -->
     <LinearLayout
+        android:id="@+id/user_sub_header"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="@color/bg_surface"

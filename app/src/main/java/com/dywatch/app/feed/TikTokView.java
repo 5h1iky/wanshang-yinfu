@@ -1,8 +1,10 @@
 package com.dywatch.app.feed;
 
 import android.content.Context;
+import android.os.Build;
 import android.util.AttributeSet;
 import android.view.GestureDetector;
+import android.view.HapticFeedbackConstants;
 import android.view.LayoutInflater;
 import android.view.MotionEvent;
 import android.view.View;
@@ -10,6 +12,7 @@ import android.view.ViewConfiguration;
 import android.view.animation.Animation;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
+import android.widget.ProgressBar;
 import android.widget.SeekBar;
 import android.widget.TextView;
 
@@ -18,39 +21,87 @@ import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 
 import com.dywatch.app.R;
+import com.dywatch.app.ui.Settings;
 import com.dywatch.app.ui.UiToast;
+
+import java.util.Locale;
+
 import xyz.doikki.videoplayer.controller.ControlWrapper;
 import xyz.doikki.videoplayer.controller.IControlComponent;
 import xyz.doikki.videoplayer.player.VideoView;
 import xyz.doikki.videoplayer.util.L;
 
 /**
-     * 单个视频页交互控制视图：处理单击显隐面板、暂停/续播、拖动进度、双击 ±10s 及全屏入口。
-     */
+ * 单个视频页交互控制视图：
+ * - 单击呼出/收起深色毛玻璃控制面板（清屏模式下单击先退出清屏）；
+ * - 双击左右半屏 ±10s 快退/快进；
+ * - 长按画面临时 2.0x 倍速播放，松手恢复；
+ * - 常驻 2dp 极细底边进度线 + 展开后的纤细拖动条与实时时间预览；
+ * - 顶栏提供倍速切换与清屏模式，出错时提供就地重试浮层。
+ */
 public class TikTokView extends FrameLayout implements IControlComponent {
 
-    private final ImageView thumb;
-    private final ImageView mPlayBtn;
+    private static final long SEEK_STEP_MS = 10_000L;
+    static final float[] SPEED_STEPS = {1.0f, 1.25f, 1.5f, 2.0f};
 
+    public interface OnFullscreenClick {
+        void onFullscreenClick();
+    }
+
+    public interface OnBackClick {
+        void onBackClick();
+    }
+
+    public interface OnRetryClick {
+        void onRetryClick();
+    }
+
+    public interface OnSpeedChange {
+        void onCycleSpeed();
+        void onLongPressSpeed(boolean active);
+    }
+
+    private final ImageView thumb;
     private ControlWrapper mControlWrapper;
     private final int mScaledTouchSlop;
     private int mStartX, mStartY;
     private final GestureDetector mGesture;
-    private static final long SEEK_STEP_MS = 10_000;   // 双击 ±10s
 
-    /** 面板子视图（本布局直接孩子，六修后触摸天然可达） */
+    private View mTopScrim;
+    private View mBottomScrim;
+    private View mTopBar;
+    private View mBackBtn;
+    private TextView mSpeedBtn;
+    private View mCleanBtn;
     private View mPlayToggle;
     private ImageView mPlayStateIcon;
-    private SeekBar mSeekBar;
-    /** 播放面板里的返回键（随面板显隐，不常驻画面） */
-    private View mBackBtn;
-    /** 进度行（时间显示 + 全屏键 + 进度条） */
+    private ProgressBar mBuffering;
+    private View mErrorCard;
+    private View mActionsBar;
+    private View mTitleView;
+    private ProgressBar mMiniProgress;
     private View mProgressRow;
     private ImageView mFullscreenBtn;
+    private SeekBar mSeekBar;
     private TextView mProgressTime;
     private TextView mSeekFeedback;
-    private View mTitleView;
+
+    private OnFullscreenClick mFullscreenClick;
+    private OnBackClick mBackClick;
+    private OnRetryClick mRetryClick;
+    private OnSpeedChange mSpeedChange;
+
+    private boolean mFullscreen;
     private boolean mPanelVisible;
+    private boolean mCleanMode;
+    private boolean mPausedState;
+    private boolean mErrorState;
+    private boolean mLongPressSpeedActive;
+    private boolean mFromUser;
+    private long mSeekSettleUntil;
+    private long mLastDragLogSec = -1;
+    private long mPendingSeek = -1;
+
     private final Runnable mHideSeekFeedback = new Runnable() {
         @Override public void run() {
             if (mSeekFeedback == null) return;
@@ -65,22 +116,6 @@ public class TikTokView extends FrameLayout implements IControlComponent {
                     .start();
         }
     };
-    /** 全屏入口回调（页面接：进/退全屏都走它） */
-    public interface OnFullscreenClick {
-        void onFullscreenClick();
-    }
-    private OnFullscreenClick mFullscreenClick;
-    /** 返回键回调（页面接：全屏时先退全屏，否则退出播放页） */
-    public interface OnBackClick {
-        void onBackClick();
-    }
-    private OnBackClick mBackClick;
-    /** 当前是否全屏：决定按钮图标（进=四角向外 / 退=四角向内） */
-    private boolean mFullscreen;
-    /** 拖动进度条中：吃掉手势（不触发单击收起），不吃进度回调 */
-    private boolean mFromUser;
-    /** seek 落定窗口：窗口内忽略进度回调（MediaPlayer 位置没跳过去会闪回） */
-    private long mSeekSettleUntil;
 
     public TikTokView(@NonNull Context context) {
         super(context);
@@ -97,16 +132,24 @@ public class TikTokView extends FrameLayout implements IControlComponent {
     {
         LayoutInflater.from(getContext()).inflate(R.layout.layout_tiktok_controller, this, true);
         thumb = findViewById(R.id.iv_thumb);
-        mPlayBtn = findViewById(R.id.play_btn);
+        mTopScrim = findViewById(R.id.v_top_scrim);
+        mBottomScrim = findViewById(R.id.v_bottom_scrim);
+        mTopBar = findViewById(R.id.ll_feed_top_bar);
+        mBackBtn = findViewById(R.id.btn_feed_back);
+        mSpeedBtn = findViewById(R.id.btn_feed_speed);
+        mCleanBtn = findViewById(R.id.btn_feed_clean);
         mPlayToggle = findViewById(R.id.fl_play_toggle);
         mPlayStateIcon = findViewById(R.id.iv_play_state);
-        mSeekBar = findViewById(R.id.sb_progress);
+        mBuffering = findViewById(R.id.pb_feed_buffering);
+        mErrorCard = findViewById(R.id.ll_feed_error);
+        mActionsBar = findViewById(R.id.ll_actions);
+        mTitleView = findViewById(R.id.tv_title);
+        mMiniProgress = findViewById(R.id.pb_mini_progress);
         mProgressRow = findViewById(R.id.ll_progress_row);
         mFullscreenBtn = findViewById(R.id.btn_fullscreen);
-        mBackBtn = findViewById(R.id.btn_feed_back);
+        mSeekBar = findViewById(R.id.sb_progress);
         mProgressTime = findViewById(R.id.tv_progress_time);
         mSeekFeedback = findViewById(R.id.tv_seek_feedback);
-        mTitleView = findViewById(R.id.tv_title);
         mScaledTouchSlop = ViewConfiguration.get(getContext()).getScaledTouchSlop();
 
         if (mBackBtn != null) {
@@ -117,27 +160,51 @@ public class TikTokView extends FrameLayout implements IControlComponent {
             });
         }
 
-        // 全屏切换按钮，委托宿主页统一操作播放器状态
+        if (mSpeedBtn != null) {
+            mSpeedBtn.setOnClickListener(new OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (mSpeedChange != null) mSpeedChange.onCycleSpeed();
+                    keepPanelAliveIfPlaying();
+                }
+            });
+        }
+
+        if (mCleanBtn != null) {
+            mCleanBtn.setOnClickListener(new OnClickListener() {
+                @Override public void onClick(View v) {
+                    setCleanMode(!mCleanMode, true);
+                }
+            });
+        }
+
+        if (mErrorCard != null) {
+            mErrorCard.setOnClickListener(new OnClickListener() {
+                @Override public void onClick(View v) {
+                    if (mRetryClick != null) {
+                        mErrorState = false;
+                        mErrorCard.setVisibility(GONE);
+                        if (mBuffering != null) mBuffering.setVisibility(VISIBLE);
+                        mRetryClick.onRetryClick();
+                    }
+                }
+            });
+        }
+
         if (mFullscreenBtn != null) {
             mFullscreenBtn.setOnClickListener(new OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    com.dywatch.app.util.AppLog.i("feed", "全屏键被点击（回调"
-                            + (mFullscreenClick == null ? "为空！" : "已接") + "）");
+                @Override public void onClick(View v) {
                     if (mFullscreenClick != null) mFullscreenClick.onFullscreenClick();
                 }
             });
         }
 
-        // 暂停键：就在本视图的孩子上，点击一定可达（六修核心修复）
         if (mPlayToggle != null) {
             mPlayToggle.setOnClickListener(new OnClickListener() {
-                @Override
-                public void onClick(View v) {
+                @Override public void onClick(View v) {
                     if (mControlWrapper == null) return;
                     mControlWrapper.togglePlay();
                     refreshPlayIcon();
-                    // 暂停 → 面板常显；继续播放 → 重新计时 4s 收起
+                    pulseView(mPlayToggle);
                     if (mControlWrapper.isPlaying()) {
                         mControlWrapper.startFadeOut();
                     } else {
@@ -146,7 +213,7 @@ public class TikTokView extends FrameLayout implements IControlComponent {
                 }
             });
         }
-        // 拖动进度条时仅实时更新预览时间，松手后执行单次 seek 避免频繁触发缓冲
+
         if (mSeekBar != null) {
             mSeekBar.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
                 @Override
@@ -154,7 +221,6 @@ public class TikTokView extends FrameLayout implements IControlComponent {
                     if (!fromUser || mControlWrapper == null) return;
                     long duration = mControlWrapper.getDuration();
                     if (duration <= 0) return;
-                    // 只记目标，不发网络请求；UI 位置就是 SeekBar 自己的视觉 + 实时预览目标秒数
                     mPendingSeek = (long) (progress / (float) seekBar.getMax() * duration);
                     updateTimeText(mPendingSeek, duration, true);
                     if (mLastDragLogSec != mPendingSeek / 1000) {
@@ -168,35 +234,37 @@ public class TikTokView extends FrameLayout implements IControlComponent {
                 public void onStartTrackingTouch(SeekBar seekBar) {
                     mFromUser = true;
                     mPendingSeek = -1;
+                    if (mControlWrapper != null) mControlWrapper.stopFadeOut();
                 }
 
                 @Override
                 public void onStopTrackingTouch(SeekBar seekBar) {
                     mFromUser = false;
-                    // 松手：把拖动期间累积的最终位置一次性 seek 过去
                     if (mControlWrapper != null && mPendingSeek >= 0) {
                         long duration = mControlWrapper.getDuration();
                         if (duration > 0) {
                             mControlWrapper.seekTo(mPendingSeek);
                             mSeekSettleUntil = System.currentTimeMillis() + 600;
                             updateTimeText(mPendingSeek, duration, false);
+                            syncMiniProgress(mPendingSeek, duration);
                             com.dywatch.app.util.AppLog.i("seek", "松手生效 → "
                                     + (mPendingSeek / 1000) + "s/" + (duration / 1000) + "s");
                         }
                         mPendingSeek = -1;
                     }
-                    // 播放中才重启 4s 收起计时（暂停时常显）
-                    if (mControlWrapper != null && mControlWrapper.isPlaying()) {
-                        mControlWrapper.startFadeOut();
-                    }
+                    keepPanelAliveIfPlaying();
                 }
             });
         }
+
         mGesture = new GestureDetector(getContext(),
                 new GestureDetector.SimpleOnGestureListener() {
                     @Override
                     public boolean onSingleTapConfirmed(@NonNull MotionEvent e) {
-                        // 单击确认：呼出/收起面板（显隐走 controller 的 show/hide 统一计时）
+                        if (mCleanMode) {
+                            setCleanMode(false, true);
+                            return true;
+                        }
                         if (mControlWrapper != null) mControlWrapper.toggleShowState();
                         return true;
                     }
@@ -212,6 +280,7 @@ public class TikTokView extends FrameLayout implements IControlComponent {
                         if (target < 0) target = 0;
                         if (target > duration) target = duration;
                         mControlWrapper.seekTo(target);
+                        syncMiniProgress(target, duration);
                         showSeekFeedback(forward ? "+10s »  " + formatTime(target)
                                 : "« -10s  " + formatTime(target));
                         com.dywatch.app.util.AppLog.i("seek",
@@ -219,21 +288,37 @@ public class TikTokView extends FrameLayout implements IControlComponent {
                                         + (target / 1000) + "s/" + (duration / 1000) + "s");
                         return true;
                     }
+
+                    @Override
+                    public void onLongPress(@NonNull MotionEvent e) {
+                        if (mFromUser || mErrorState || mControlWrapper == null) return;
+                        if (!mControlWrapper.isPlaying()) return;
+                        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
+                            UiToast.show(getContext(), "倍速播放需要 Android 6.0 及以上");
+                            return;
+                        }
+                        mLongPressSpeedActive = true;
+                        performHapticFeedback(HapticFeedbackConstants.LONG_PRESS);
+                        if (mSpeedChange != null) mSpeedChange.onLongPressSpeed(true);
+                        showPersistentFeedback("» 2.0x 倍速中");
+                    }
                 });
     }
 
-    /** 拖动 seek 日志节流 */
-    private long mLastDragLogSec = -1;
-    /** 拖动期间累积的目标位置（松手才真正 seek），-1=无待生效 seek */
-    private long mPendingSeek = -1;
+    private void keepPanelAliveIfPlaying() {
+        if (mControlWrapper != null && mControlWrapper.isPlaying()) {
+            mControlWrapper.startFadeOut();
+        }
+    }
 
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
-        // 圆屏适配：进度条行收窄至父宽 70% 并居中，避免边缘裁切
         if (mProgressRow != null && w > 0) {
+            boolean round = Settings.isRound(getContext());
+            float ratio = round ? 0.76f : 0.88f;
             FrameLayout.LayoutParams lp = (FrameLayout.LayoutParams) mProgressRow.getLayoutParams();
-            int target = (int) (w * 0.76f);
+            int target = (int) (w * ratio);
             if (lp.width != target) {
                 lp.width = target;
                 lp.gravity = android.view.Gravity.BOTTOM | android.view.Gravity.CENTER_HORIZONTAL;
@@ -242,17 +327,22 @@ public class TikTokView extends FrameLayout implements IControlComponent {
         }
     }
 
-    /** 页面接线：全屏键回调 */
     public void setOnFullscreenClickListener(OnFullscreenClick l) {
         mFullscreenClick = l;
     }
 
-    /** 页面接线：播放面板返回键 */
     public void setOnBackClickListener(OnBackClick l) {
         mBackClick = l;
     }
 
-    /** 页面告知当前是否全屏（换图标：进=四角向外 / 退=四角向内） */
+    public void setOnRetryClickListener(OnRetryClick l) {
+        mRetryClick = l;
+    }
+
+    public void setOnSpeedChangeListener(OnSpeedChange l) {
+        mSpeedChange = l;
+    }
+
     public void setFullscreenState(boolean fullscreen) {
         mFullscreen = fullscreen;
         if (mFullscreenBtn != null) {
@@ -266,39 +356,159 @@ public class TikTokView extends FrameLayout implements IControlComponent {
         return mFullscreen;
     }
 
-    /** 暂停键图标随播放态切换（selected=true=暂停 icon，false=播放 icon，selector 定义） */
+    /** 同步倍速按钮视觉 */
+    public void setSpeedLabel(float speed) {
+        if (mSpeedBtn == null) return;
+        mSpeedBtn.setText(formatSpeed(speed));
+        boolean boosted = Math.abs(speed - 1.0f) >= 0.05f;
+        mSpeedBtn.setBackgroundResource(boosted
+                ? R.drawable.bg_player_accent_pill : R.drawable.bg_player_glass_pill);
+        mSpeedBtn.setTextColor(ContextCompat.getColor(getContext(),
+                boosted ? R.color.accent : R.color.on_video_text));
+    }
+
+    /** 切换清屏模式（隐藏右侧互动栏与标题，纯享视频画面；切条自动复位） */
+    public void setCleanMode(boolean clean, boolean notify) {
+        mCleanMode = clean;
+        if (clean && mControlWrapper != null && mPanelVisible) {
+            mControlWrapper.hide();
+        }
+        applyHudVisibility();
+        if (notify) {
+            showSeekFeedback(clean ? "已清屏 · 单击恢复" : "已恢复界面");
+        }
+    }
+
+    /** 重置视图瞬态状态（ViewPager 复用或切条时调用） */
+    public void resetTransientState() {
+        mCleanMode = false;
+        mErrorState = false;
+        mPausedState = false;
+        mLongPressSpeedActive = false;
+        if (mErrorCard != null) mErrorCard.setVisibility(GONE);
+        if (mBuffering != null) mBuffering.setVisibility(GONE);
+        if (mMiniProgress != null) {
+            mMiniProgress.setProgress(0);
+            mMiniProgress.setSecondaryProgress(0);
+        }
+        applyHudVisibility();
+    }
+
+    /** 表冠音量调节轻量胶囊反馈 */
+    public void showVolumeFeedback(int percent) {
+        showSeekFeedback("音量  " + Math.max(0, Math.min(100, percent)) + "%");
+    }
+
     private void refreshPlayIcon() {
         if (mPlayStateIcon != null && mControlWrapper != null) {
             mPlayStateIcon.setSelected(mControlWrapper.isPlaying());
         }
     }
 
-    /**
-     * 事件路由：点在面板子视图（暂停键/进度条）上 → 事件本来就直接派发给它们
-     * （Android 按 z 序从上往下找触点，它们可见时就在最上层），不经过这里；
-     * 点在画面其他区域 → 本方法处理：喂手势（单击确认=呼出/收起，双击=±10s）。
-     * 拖动进度条期间 UP 不触发 performClick（mFromUser 拦截，防拖完顺手收起面板）。
-     */
+    private void applyHudVisibility() {
+        boolean animate = Settings.animationsEnabled(getContext());
+        long dur = animate ? 150L : 0L;
+        if (mActionsBar != null) {
+            if (mCleanMode) {
+                mActionsBar.animate().alpha(0f).setDuration(dur).withEndAction(new Runnable() {
+                    @Override public void run() {
+                        if (mCleanMode) mActionsBar.setVisibility(GONE);
+                    }
+                }).start();
+            } else {
+                mActionsBar.setVisibility(VISIBLE);
+                mActionsBar.animate().alpha(mPanelVisible ? 0.28f : 1f).setDuration(dur).start();
+            }
+        }
+        if (mTitleView != null) {
+            boolean showTitle = !mCleanMode && !mPanelVisible;
+            mTitleView.animate().alpha(showTitle ? 1f : 0f).setDuration(dur).start();
+        }
+        if (mBottomScrim != null) {
+            mBottomScrim.setVisibility(mCleanMode && !mPanelVisible ? GONE : VISIBLE);
+        }
+        if (mMiniProgress != null) {
+            mMiniProgress.setVisibility(!mPanelVisible && !mErrorState ? VISIBLE : GONE);
+        }
+        if (mPlayToggle != null) {
+            boolean showPlay = (mPanelVisible || mPausedState) && !mErrorState;
+            setAnimatedVisibility(mPlayToggle, showPlay, true);
+        }
+    }
+
+    private void setAnimatedVisibility(final View v, boolean show, boolean scalePop) {
+        if (v == null) return;
+        boolean animate = Settings.animationsEnabled(getContext());
+        v.animate().cancel();
+        if (show) {
+            if (v.getVisibility() != VISIBLE) {
+                v.setAlpha(animate ? 0f : 1f);
+                if (scalePop && animate) {
+                    v.setScaleX(0.86f);
+                    v.setScaleY(0.86f);
+                }
+                v.setVisibility(VISIBLE);
+            }
+            if (animate) {
+                v.animate().alpha(1f).scaleX(1f).scaleY(1f).setDuration(150).start();
+            } else {
+                v.setAlpha(1f);
+                v.setScaleX(1f);
+                v.setScaleY(1f);
+            }
+        } else {
+            if (v.getVisibility() != VISIBLE) return;
+            if (animate) {
+                v.animate().alpha(0f).setDuration(120).withEndAction(new Runnable() {
+                    @Override public void run() {
+                        v.setVisibility(GONE);
+                    }
+                }).start();
+            } else {
+                v.setVisibility(GONE);
+            }
+        }
+    }
+
+    private void pulseView(View v) {
+        if (v == null || !Settings.animationsEnabled(getContext())) return;
+        v.animate().cancel();
+        v.setScaleX(0.9f);
+        v.setScaleY(0.9f);
+        v.animate().scaleX(1f).scaleY(1f).setDuration(140).start();
+    }
+
     @Override
     public boolean onTouchEvent(MotionEvent event) {
         mGesture.onTouchEvent(event);
-        int action = event.getAction();
+        int action = event.getActionMasked();
         switch (action) {
             case MotionEvent.ACTION_DOWN:
                 mStartX = (int) event.getX();
                 mStartY = (int) event.getY();
                 return true;
             case MotionEvent.ACTION_UP:
+            case MotionEvent.ACTION_CANCEL:
+                if (mLongPressSpeedActive) {
+                    mLongPressSpeedActive = false;
+                    if (mSpeedChange != null) mSpeedChange.onLongPressSpeed(false);
+                    hideFeedbackNow();
+                    return true;
+                }
                 if (mFromUser) {
                     mFromUser = false;
                     return true;
                 }
-                int endX = (int) event.getX();
-                int endY = (int) event.getY();
-                if (Math.abs(endX - mStartX) < mScaledTouchSlop
-                        && Math.abs(endY - mStartY) < mScaledTouchSlop) {
-                    performClick();
+                if (action == MotionEvent.ACTION_UP) {
+                    int endX = (int) event.getX();
+                    int endY = (int) event.getY();
+                    if (Math.abs(endX - mStartX) < mScaledTouchSlop
+                            && Math.abs(endY - mStartY) < mScaledTouchSlop) {
+                        performClick();
+                    }
                 }
+                break;
+            default:
                 break;
         }
         return false;
@@ -322,24 +532,15 @@ public class TikTokView extends FrameLayout implements IControlComponent {
     @Override
     public void onVisibilityChanged(boolean isVisible, Animation anim) {
         mPanelVisible = isVisible;
-        // controller.show()/hide() 分发到这里：同步面板子视图显隐 + 图标态
-        // ⚠️ 显隐的单位是**进度面板**（时间 + 进度条 + 全屏键一起）
-        if (mPlayToggle != null) mPlayToggle.setVisibility(isVisible ? VISIBLE : GONE);
-        if (mProgressRow != null) mProgressRow.setVisibility(isVisible ? VISIBLE : GONE);
-        // 返回键也属于“点一下才出现”的播放面板；正常滑动/播放时随面板一起隐藏。
-        if (mBackBtn != null) mBackBtn.setVisibility(isVisible ? VISIBLE : GONE);
-        // 面板呼出时标题淡隐避让底部进度条，收起后恢复
-        if (mTitleView != null) {
-            mTitleView.animate().alpha(isVisible ? 0f : 1f).setDuration(140).start();
-        }
-        // 避免暂停态中央旧 play_btn 与面板中央 fl_play_toggle 双重叠加
-        if (mPlayBtn != null && isVisible) {
-            mPlayBtn.setVisibility(GONE);
-        }
+        setAnimatedVisibility(mTopScrim, isVisible, false);
+        setAnimatedVisibility(mTopBar, isVisible, false);
+        setAnimatedVisibility(mProgressRow, isVisible, false);
+        applyHudVisibility();
         if (isVisible) {
             refreshPlayIcon();
             if (mControlWrapper != null && mControlWrapper.getDuration() > 0) {
-                updateTimeText(mControlWrapper.getCurrentPosition(), mControlWrapper.getDuration(), false);
+                updateTimeText(mControlWrapper.getCurrentPosition(),
+                        mControlWrapper.getDuration(), false);
             }
         }
     }
@@ -349,44 +550,81 @@ public class TikTokView extends FrameLayout implements IControlComponent {
         switch (playState) {
             case VideoView.STATE_IDLE:
                 L.e("STATE_IDLE " + hashCode());
+                mPausedState = false;
+                mErrorState = false;
                 thumb.setVisibility(VISIBLE);
+                if (mBuffering != null) mBuffering.setVisibility(GONE);
+                if (mErrorCard != null) mErrorCard.setVisibility(GONE);
+                break;
+            case VideoView.STATE_PREPARING:
+            case VideoView.STATE_BUFFERING:
+                mErrorState = false;
+                if (mErrorCard != null) mErrorCard.setVisibility(GONE);
+                if (mBuffering != null) mBuffering.setVisibility(VISIBLE);
+                break;
+            case VideoView.STATE_BUFFERED:
+                if (mBuffering != null) mBuffering.setVisibility(GONE);
                 break;
             case VideoView.STATE_PLAYING:
                 L.e("STATE_PLAYING " + hashCode());
+                mPausedState = false;
+                mErrorState = false;
                 thumb.setVisibility(GONE);
-                mPlayBtn.setVisibility(GONE);
+                if (mBuffering != null) mBuffering.setVisibility(GONE);
+                if (mErrorCard != null) mErrorCard.setVisibility(GONE);
                 break;
             case VideoView.STATE_PAUSED:
                 L.e("STATE_PAUSED " + hashCode());
+                mPausedState = true;
                 thumb.setVisibility(GONE);
-                mPlayBtn.setVisibility(mPanelVisible ? GONE : VISIBLE);
+                if (mBuffering != null) mBuffering.setVisibility(GONE);
                 break;
             case VideoView.STATE_PREPARED:
                 L.e("STATE_PREPARED " + hashCode());
                 break;
             case VideoView.STATE_ERROR:
                 L.e("STATE_ERROR " + hashCode());
+                mPausedState = false;
+                mErrorState = true;
+                if (mBuffering != null) mBuffering.setVisibility(GONE);
+                if (mErrorCard != null) mErrorCard.setVisibility(VISIBLE);
                 UiToast.show(getContext(), getContext().getString(R.string.dkplayer_error_message));
+                break;
+            default:
                 break;
         }
         refreshPlayIcon();
+        applyHudVisibility();
     }
 
     @Override
     public void onPlayerStateChanged(int playerState) {
-
     }
 
     @Override
     public void setProgress(int duration, int position) {
-        if (mSeekBar == null || duration <= 0) return;
+        if (duration <= 0) return;
         if (mFromUser) return;
         if (System.currentTimeMillis() < mSeekSettleUntil) return;
-        mSeekBar.setMax(1000);
-        mSeekBar.setProgress((int) (position * 1000L / duration));
-        mSeekBar.setSecondaryProgress(mControlWrapper != null
-                ? mControlWrapper.getBufferedPercentage() * 10 : 0);
+        int permille = (int) (position * 1000L / duration);
+        int buffered = mControlWrapper != null ? mControlWrapper.getBufferedPercentage() * 10 : 0;
+        if (mSeekBar != null) {
+            mSeekBar.setMax(1000);
+            mSeekBar.setProgress(permille);
+            mSeekBar.setSecondaryProgress(buffered);
+        }
+        if (mMiniProgress != null) {
+            mMiniProgress.setMax(1000);
+            mMiniProgress.setProgress(permille);
+            mMiniProgress.setSecondaryProgress(buffered);
+        }
         updateTimeText(position, duration, false);
+    }
+
+    private void syncMiniProgress(long posMs, long durMs) {
+        if (mMiniProgress == null || durMs <= 0) return;
+        mMiniProgress.setMax(1000);
+        mMiniProgress.setProgress((int) (posMs * 1000L / durMs));
     }
 
     private void updateTimeText(long posMs, long durMs, boolean dragging) {
@@ -403,7 +641,28 @@ public class TikTokView extends FrameLayout implements IControlComponent {
         mSeekFeedback.setText(label);
         mSeekFeedback.setAlpha(1f);
         mSeekFeedback.setVisibility(VISIBLE);
-        mSeekFeedback.postDelayed(mHideSeekFeedback, 650L);
+        mSeekFeedback.postDelayed(mHideSeekFeedback, 750L);
+    }
+
+    private void showPersistentFeedback(String label) {
+        if (mSeekFeedback == null) return;
+        mSeekFeedback.removeCallbacks(mHideSeekFeedback);
+        mSeekFeedback.animate().cancel();
+        mSeekFeedback.setText(label);
+        mSeekFeedback.setAlpha(1f);
+        mSeekFeedback.setVisibility(VISIBLE);
+    }
+
+    private void hideFeedbackNow() {
+        if (mSeekFeedback == null) return;
+        mSeekFeedback.removeCallbacks(mHideSeekFeedback);
+        mHideSeekFeedback.run();
+    }
+
+    /** 倍速显示格式化（1.0x / 1.25x / 1.5x / 2.0x） */
+    public static String formatSpeed(float speed) {
+        if (Math.abs(speed - 1.25f) < 0.01f) return "1.25x";
+        return String.format(Locale.US, "%.1fx", speed);
     }
 
     /** 毫秒格式化为 mm:ss（超过 1 小时显示 h:mm:ss）。 */
@@ -413,13 +672,12 @@ public class TikTokView extends FrameLayout implements IControlComponent {
         long min = (totalSec / 60L) % 60L;
         long hr = totalSec / 3600L;
         if (hr > 0) {
-            return String.format(java.util.Locale.US, "%d:%02d:%02d", hr, min, sec);
+            return String.format(Locale.US, "%d:%02d:%02d", hr, min, sec);
         }
-        return String.format(java.util.Locale.US, "%02d:%02d", min, sec);
+        return String.format(Locale.US, "%02d:%02d", min, sec);
     }
 
     @Override
     public void onLockStateChanged(boolean isLocked) {
-
     }
 }

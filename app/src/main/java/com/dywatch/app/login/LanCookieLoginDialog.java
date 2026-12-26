@@ -1,0 +1,340 @@
+package com.dywatch.app.login;
+
+import android.app.Activity;
+import android.app.Dialog;
+import android.content.DialogInterface;
+import android.graphics.Bitmap;
+import android.graphics.Color;
+import android.graphics.drawable.ColorDrawable;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.Window;
+import android.view.WindowManager;
+import android.widget.ImageView;
+import android.widget.ProgressBar;
+import android.widget.TextView;
+
+import androidx.core.content.ContextCompat;
+
+import com.dywatch.app.R;
+import com.dywatch.app.ui.PressScale;
+import com.dywatch.app.ui.Rows;
+import com.dywatch.app.ui.UiActivity;
+import com.dywatch.app.ui.UiToast;
+import com.dywatch.app.util.AppLog;
+import com.dywatch.app.web.BridgeToken;
+
+import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
+
+/**
+ * 局域网扫码传 Cookie 登录浮窗。
+ *
+ * 在手表本机启动临时 HTTP 接收服务并生成配对二维码；用户使用同一局域网下的手机扫码打开网页，
+ * 粘贴 Cookie 提交后由本机在线验真并原子落盘，成功后自动关闭服务与浮窗。
+ * 全程不依赖系统 WebView 内核，日志绝不输出令牌或 Cookie 内容。
+ */
+public final class LanCookieLoginDialog {
+
+    private static final String TAG = "login";
+    private static final int TTL_SECONDS = 180;
+
+    private LanCookieLoginDialog() {}
+
+    public static void show(final Activity act, final Runnable onLoginSuccess) {
+        if (act == null || act.isFinishing()) return;
+
+        final View content = act.getLayoutInflater().inflate(R.layout.dialog_lan_cookie_login, null);
+        final ImageView ivQr = content.findViewById(R.id.iv_lan_qr);
+        final ProgressBar pb = content.findViewById(R.id.pb_lan_qr);
+        final TextView tvCountdown = content.findViewById(R.id.tv_lan_countdown);
+        final TextView tvStatus = content.findViewById(R.id.tv_lan_status);
+        final TextView tvHint = content.findViewById(R.id.tv_lan_hint);
+        final TextView btnRefresh = content.findViewById(R.id.btn_lan_refresh);
+        final TextView btnClose = content.findViewById(R.id.btn_lan_close);
+
+        int vw = act instanceof UiActivity
+                ? ((UiActivity) act).getViewportWidthPx()
+                : act.getResources().getDisplayMetrics().widthPixels;
+        int vh = act instanceof UiActivity
+                ? ((UiActivity) act).getViewportHeightPx()
+                : act.getResources().getDisplayMetrics().heightPixels;
+        final int qrPx = Math.max(
+                Rows.dp(act, 128),
+                Math.min(Rows.dp(act, 188), (int) (Math.min(vw, vh) * 0.56f)));
+        ViewGroup.LayoutParams qrLp = ivQr.getLayoutParams();
+        qrLp.width = qrPx;
+        qrLp.height = qrPx;
+        ivQr.setLayoutParams(qrLp);
+
+        final Dialog dlg = new Dialog(act);
+        dlg.requestWindowFeature(Window.FEATURE_NO_TITLE);
+        dlg.setContentView(content);
+        dlg.setCancelable(true);
+        dlg.setCanceledOnTouchOutside(true);
+
+        Window w = dlg.getWindow();
+        if (w != null) {
+            w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
+            w.addFlags(Window.FEATURE_NO_TITLE);
+            // 展示配对二维码期间保持常亮，避免扫码或手机粘贴过程中息屏
+            w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
+
+        final Handler handler = new Handler(Looper.getMainLooper());
+        final AtomicBoolean dismissed = new AtomicBoolean(false);
+        final AtomicInteger generation = new AtomicInteger(0);
+        final AtomicInteger remainSec = new AtomicInteger(TTL_SECONDS);
+        final LanCookieServer[] serverRef = new LanCookieServer[1];
+
+        final Runnable[] tickerRef = new Runnable[1];
+        tickerRef[0] = new Runnable() {
+            @Override
+            public void run() {
+                if (dismissed.get() || act.isFinishing() || act.isDestroyed()) return;
+                int left = remainSec.decrementAndGet();
+                if (left <= 0) {
+                    tvCountdown.setText("已过期");
+                    tvCountdown.setTextColor(ContextCompat.getColor(act, R.color.accent));
+                    stopServer(serverRef, "配对超时");
+                    ivQr.setAlpha(0.28f);
+                    showStatus(act, tvStatus, "配对码已过期，点「刷新」重新生成", true);
+                    return;
+                }
+                tvCountdown.setText(left + "s");
+                handler.postDelayed(this, 1000L);
+            }
+        };
+
+        final Runnable startPairing = new Runnable() {
+            @Override
+            public void run() {
+                if (dismissed.get() || act.isFinishing() || act.isDestroyed()) return;
+                final int gen = generation.incrementAndGet();
+                handler.removeCallbacks(tickerRef[0]);
+                stopServer(serverRef, "刷新重开");
+
+                ivQr.setImageDrawable(null);
+                ivQr.setAlpha(1f);
+                pb.setVisibility(View.VISIBLE);
+                tvCountdown.setText(TTL_SECONDS + "s");
+                tvCountdown.setTextColor(ContextCompat.getColor(act, R.color.accent));
+                showStatus(act, tvStatus, "正在启动局域网接收通道…", false);
+                tvHint.setText("手机与手表连同一 Wi-Fi，扫码后粘贴导入");
+                btnRefresh.setText("刷新");
+
+                new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        LanAddressPicker.Candidate candidate = LanAddressPicker.pickBest();
+                        if (candidate == null) {
+                            postIfCurrent(handler, dismissed, act, generation, gen, new Runnable() {
+                                @Override
+                                public void run() {
+                                    pb.setVisibility(View.GONE);
+                                    tvCountdown.setText("无Wi-Fi");
+                                    showStatus(act, tvStatus,
+                                            "未检测到局域网 Wi-Fi，请连接后点「重试」", true);
+                                    tvHint.setText("也支持连接手机热点或手表热点");
+                                    btnRefresh.setText("重试");
+                                }
+                            });
+                            return;
+                        }
+
+                        final String displayHost = candidate.address.getHostAddress();
+                        final String token = BridgeToken.generate();
+                        final LanCookieServer server = new LanCookieServer(
+                                candidate.address,
+                                displayHost,
+                                token,
+                                new LanCookieServer.Listener() {
+                                    @Override
+                                    public void onClientOpenedPage() {
+                                        postIfCurrent(handler, dismissed, act, generation, gen,
+                                                new Runnable() {
+                                                    @Override
+                                                    public void run() {
+                                                        showStatus(act, tvStatus,
+                                                                "手机已打开页面，等待提交 Cookie…", false);
+                                                    }
+                                                });
+                                    }
+
+                                    @Override
+                                    public void onVerifying(final int keyCount) {
+                                        postIfCurrent(handler, dismissed, act, generation, gen,
+                                                new Runnable() {
+                                                    @Override
+                                                    public void run() {
+                                                        showStatus(act, tvStatus,
+                                                                "收到 " + keyCount + " 个字段，正在联网验证…",
+                                                                false);
+                                                    }
+                                                });
+                                    }
+
+                                    @Override
+                                    public void onVerifyFailed(final String errorMessage) {
+                                        postIfCurrent(handler, dismissed, act, generation, gen,
+                                                new Runnable() {
+                                                    @Override
+                                                    public void run() {
+                                                        showStatus(act, tvStatus,
+                                                                "验证未通过：" + errorMessage + "，可在手机修改后重发",
+                                                                true);
+                                                    }
+                                                });
+                                    }
+
+                                    @Override
+                                    public void onVerified(final String cookieHeader, final int keyCount) {
+                                        postIfCurrent(handler, dismissed, act, generation, gen,
+                                                new Runnable() {
+                                                    @Override
+                                                    public void run() {
+                                                        handler.removeCallbacks(tickerRef[0]);
+                                                        LoginManager.applyPastedSession(act, cookieHeader);
+                                                        AppLog.i(TAG,
+                                                                "局域网 Cookie 登录成功（字段数=" + keyCount + "）");
+                                                        dismissed.set(true);
+                                                        dlg.dismiss();
+                                                        UiToast.show(act, "局域网 Cookie 登录成功");
+                                                        if (onLoginSuccess != null) {
+                                                            onLoginSuccess.run();
+                                                        }
+                                                    }
+                                                });
+                                    }
+
+                                    @Override
+                                    public void onStopped(final String reason) {
+                                        if (reason != null && reason.contains("异常")) {
+                                            postIfCurrent(handler, dismissed, act, generation, gen,
+                                                    new Runnable() {
+                                                        @Override
+                                                        public void run() {
+                                                            handler.removeCallbacks(tickerRef[0]);
+                                                            ivQr.setAlpha(0.28f);
+                                                            showStatus(act, tvStatus, reason, true);
+                                                        }
+                                                    });
+                                        }
+                                    }
+                                },
+                                new LanCookieServer.CookieVerifier() {
+                                    @Override
+                                    public LanCookieServer.VerifyOutcome verify(
+                                            CookiePasteParser.ParseResult parsed) {
+                                        String err = CookieLoginDialog.verifyCookieOnline(
+                                                act, parsed.cookieHeader);
+                                        return err == null
+                                                ? LanCookieServer.VerifyOutcome.success()
+                                                : LanCookieServer.VerifyOutcome.failure(err);
+                                    }
+                                });
+
+                        try {
+                            server.start();
+                            final Bitmap qr = QrCode.toBitmap(server.getPairingUrl(), qrPx);
+                            if (dismissed.get() || generation.get() != gen) {
+                                server.stop("界面已切换");
+                                return;
+                            }
+                            synchronized (serverRef) {
+                                serverRef[0] = server;
+                            }
+                            postIfCurrent(handler, dismissed, act, generation, gen, new Runnable() {
+                                @Override
+                                public void run() {
+                                    pb.setVisibility(View.GONE);
+                                    ivQr.setImageBitmap(qr);
+                                    remainSec.set(TTL_SECONDS);
+                                    tvCountdown.setText(TTL_SECONDS + "s");
+                                    showStatus(act, tvStatus, "等待手机扫码打开…", false);
+                                    tvHint.setText("同一 Wi-Fi 下扫码  ·  " + server.getHostPort());
+                                    handler.postDelayed(tickerRef[0], 1000L);
+                                }
+                            });
+                        } catch (final Exception e) {
+                            server.stop("启动失败");
+                            AppLog.i(TAG, "局域网配对启动失败: " + e.getClass().getSimpleName());
+                            postIfCurrent(handler, dismissed, act, generation, gen, new Runnable() {
+                                @Override
+                                public void run() {
+                                    pb.setVisibility(View.GONE);
+                                    showStatus(act, tvStatus,
+                                            "启动失败：" + e.getClass().getSimpleName() + "，请点重试",
+                                            true);
+                                    btnRefresh.setText("重试");
+                                }
+                            });
+                        }
+                    }
+                }, "lan-cookie-start").start();
+            }
+        };
+
+        dlg.setOnDismissListener(new DialogInterface.OnDismissListener() {
+            @Override
+            public void onDismiss(DialogInterface d) {
+                dismissed.set(true);
+                generation.incrementAndGet();
+                handler.removeCallbacks(tickerRef[0]);
+                stopServer(serverRef, "浮窗关闭");
+            }
+        });
+
+        PressScale.attach(btnRefresh);
+        btnRefresh.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                startPairing.run();
+            }
+        });
+
+        PressScale.attach(btnClose);
+        btnClose.setOnClickListener(new View.OnClickListener() {
+            @Override
+            public void onClick(View v) {
+                dlg.dismiss();
+            }
+        });
+
+        dlg.show();
+        if (w != null) {
+            w.setLayout((int) (vw * 0.92f), ViewGroup.LayoutParams.WRAP_CONTENT);
+        }
+        startPairing.run();
+    }
+
+    private static void postIfCurrent(Handler handler, AtomicBoolean dismissed, Activity act,
+                                      AtomicInteger currentGen, int expectedGen, Runnable task) {
+        handler.post(new Runnable() {
+            @Override
+            public void run() {
+                if (dismissed.get() || act.isFinishing() || act.isDestroyed()) return;
+                if (currentGen.get() != expectedGen) return;
+                task.run();
+            }
+        });
+    }
+
+    private static void stopServer(LanCookieServer[] ref, String reason) {
+        LanCookieServer s;
+        synchronized (ref) {
+            s = ref[0];
+            ref[0] = null;
+        }
+        if (s != null) {
+            s.stop(reason);
+        }
+    }
+
+    private static void showStatus(Activity act, TextView tv, String msg, boolean accent) {
+        tv.setText(msg);
+        tv.setTextColor(ContextCompat.getColor(act, accent ? R.color.accent : R.color.text_primary));
+    }
+}

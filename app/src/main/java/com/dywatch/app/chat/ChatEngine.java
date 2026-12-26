@@ -152,6 +152,9 @@ public class ChatEngine {
 
         @Override
         public void onAuth(boolean ok, String message) {
+            if (!ok && LoginManager.isSessionExpiredMessage(message) && mCtx != null) {
+                LoginManager.markSessionExpired(mCtx, "webview_auth");
+            }
             if (mListener != null) mListener.onAuth(ok, message);
         }
 

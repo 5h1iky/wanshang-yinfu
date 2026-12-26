@@ -58,6 +58,7 @@ public class MineActivity extends UiActivity {
             openAt((Integer) payload);
         });
         mList.setAdapter(mAdapter);
+        CollapsibleSubHeader.attach(mList, findViewById(R.id.mine_sub_header));
         mHint = findViewById(R.id.tv_mine_hint);
         mTabLike = findViewById(R.id.btn_tab_like);
         mTabHistory = findViewById(R.id.btn_tab_history);
@@ -119,10 +120,13 @@ public class MineActivity extends UiActivity {
 
     private void loadLikes() {
         if (!LoginManager.hasSession(this)) {
-            hintAction("未登录，看不到喜欢列表 · 点此扫码登录", new View.OnClickListener() {
+            hintAction("未登录，看不到喜欢列表 · 点此登录", new View.OnClickListener() {
                 @Override public void onClick(View v) {
-                    startActivity(new android.content.Intent(MineActivity.this,
-                            com.dywatch.app.login.LoginActivity.class));
+                    com.dywatch.app.login.LoginMethodDialog.show(MineActivity.this, new Runnable() {
+                        @Override public void run() {
+                            loadLikes();
+                        }
+                    });
                 }
             });
             return;
@@ -158,6 +162,9 @@ public class MineActivity extends UiActivity {
                         }
                     });
                 } catch (final Exception e) {
+                    if (LoginManager.isSessionExpiredMessage(e.getMessage())) {
+                        LoginManager.markSessionExpired(MineActivity.this, "mine");
+                    }
                     AppLog.i("mine", "喜欢列表失败: " + e);
                     runOnUiThread(new Runnable() {
                         @Override

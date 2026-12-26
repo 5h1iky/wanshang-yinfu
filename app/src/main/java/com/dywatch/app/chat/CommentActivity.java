@@ -65,6 +65,12 @@ public class CommentActivity extends UiActivity implements ChatEngine.Listener {
             it.putExtra(ReplyActivity.EXTRA_ROOT_COMMENT, comment);
             startActivity(it);
         });
+        mAdapter.setOnRowLongClick(payload -> {
+            if (!(payload instanceof Comment)) return false;
+            Comment comment = (Comment) payload;
+            com.dywatch.app.ui.CopyTextDialog.show(this, comment.text);
+            return true;
+        });
         mList.setAdapter(mAdapter);
         mHint = findViewById(R.id.tv_comment_hint);
         mFooter = findViewById(R.id.tv_comment_footer);
@@ -300,7 +306,16 @@ public class CommentActivity extends UiActivity implements ChatEngine.Listener {
         boolean hasLikes = !c.likes.isEmpty() && !"0".equals(c.likes.trim());
         String meta = c.time + (hasLikes ? ("  ·  " + c.likes + " 赞") : "");
         if (!c.cid.isEmpty() && c.replyCount > 0) meta += "  ·  " + c.replyCount + " 条回复 ›";
-        return new RowAdapter.Item(c.name.isEmpty() ? "匿名" : c.name, meta, c.text, c);
+        return new RowAdapter.Item(
+                c.name.isEmpty() ? "匿名" : c.name,
+                meta,
+                c.text,
+                c,
+                c.imageUrls,
+                c.originImageUrls,
+                c.hasSticker,
+                c.avatarUrl,
+                true);
     }
 
     /**

@@ -66,13 +66,16 @@
     </style>
     <style name="NoticeTab">
         <item name="android:layout_width">wrap_content</item>
-        <item name="android:layout_height">@dimen/ctrl_min</item>
+        <item name="android:layout_height">32dp</item>
         <item name="android:layout_marginEnd">@dimen/s2</item>
         <item name="android:background">@drawable/bg_tab_pill</item>
         <item name="android:backgroundTint">@null</item>
-        <item name="android:minWidth">@dimen/ctrl_md</item>
-        <item name="android:paddingStart">@dimen/s4</item>
-        <item name="android:paddingEnd">@dimen/s4</item>
+        <item name="android:minWidth">42dp</item>
+        <item name="android:minHeight">32dp</item>
+        <item name="android:paddingStart">@dimen/s3</item>
+        <item name="android:paddingEnd">@dimen/s3</item>
+        <item name="android:paddingTop">0dp</item>
+        <item name="android:paddingBottom">0dp</item>
         <item name="android:stateListAnimator">@null</item>
         <item name="android:textAllCaps">false</item>
         <item name="android:textColor">@color/text_secondary</item>

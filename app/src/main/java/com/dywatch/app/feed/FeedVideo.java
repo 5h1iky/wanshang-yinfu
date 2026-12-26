@@ -21,6 +21,8 @@ public class FeedVideo implements java.io.Serializable {
     public String authorSecUid = "";
     /** 作者头像直链 URL */
     public String authorAvatar = "";
+    /** 视频时长（毫秒；0 表示未知，不展示时长角标） */
+    public long durationMs;
     public long diggCount;
     public long commentCount;
     public long collectCount;

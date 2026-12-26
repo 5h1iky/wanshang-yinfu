@@ -50,7 +50,9 @@
                 style="@style/EntryCard"
                 android:layout_marginRight="@dimen/s3">
 
-                <ImageView style="@style/EntryCardIcon" android:src="@drawable/ic_play" />
+                <ImageView style="@style/EntryCardIcon"
+                    android:src="@drawable/ic_play"
+                    app:tint="@color/accent" />
 
                 <TextView style="@style/EntryCardLabel" android:text="刷视频" />
             </LinearLayout>

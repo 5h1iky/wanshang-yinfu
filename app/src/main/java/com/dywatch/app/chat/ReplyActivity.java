@@ -4,19 +4,24 @@ import android.os.Bundle;
 import android.text.TextUtils;
 import android.view.KeyEvent;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
 import android.widget.EditText;
 import android.widget.ImageButton;
+import android.widget.ImageView;
 import android.widget.LinearLayout;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
+import androidx.recyclerview.widget.ConcatAdapter;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.dywatch.app.R;
 import com.dywatch.app.chat.model.Comment;
 import com.dywatch.app.net.DouyinApi;
+import com.dywatch.app.ui.CommentImages;
+import com.dywatch.app.ui.CopyTextDialog;
 import com.dywatch.app.ui.DyDialog;
 import com.dywatch.app.ui.Fonts;
 import com.dywatch.app.ui.Loading;
@@ -47,12 +52,16 @@ public class ReplyActivity extends UiActivity {
 
     private RecyclerView mList;
     private RowAdapter mAdapter;
+    private SingleViewAdapter mFooterAdapter;
     private TextView mHint;
     private TextView mFooter;
     private TextView mRootName;
     private TextView mRootMeta;
     private TextView mRootText;
+    private ImageView mRootAvatar;
+    private LinearLayout mRootImages;
     private TextView mRootAction;
+    private TextView mRepliesDivider;
     private TextView mTargetLabel;
     private LinearLayout mTargetBar;
     private EditText mInput;
@@ -118,11 +127,6 @@ public class ReplyActivity extends UiActivity {
 
         mList = findViewById(R.id.rv_replies);
         mHint = findViewById(R.id.tv_reply_hint);
-        mFooter = findViewById(R.id.tv_reply_footer);
-        mRootName = findViewById(R.id.tv_root_name);
-        mRootMeta = findViewById(R.id.tv_root_meta);
-        mRootText = findViewById(R.id.tv_root_text);
-        mRootAction = findViewById(R.id.tv_root_action);
         mTargetLabel = findViewById(R.id.tv_reply_target);
         mTargetBar = findViewById(R.id.reply_target_bar);
         mInput = findViewById(R.id.et_reply);
@@ -130,6 +134,28 @@ public class ReplyActivity extends UiActivity {
         mMore = findViewById(R.id.btn_replies_more);
 
         mList.setLayoutManager(new LinearLayoutManager(this));
+        View rootItem = getLayoutInflater().inflate(R.layout.item_reply_root, mList, false);
+        View rootCard = rootItem.findViewById(R.id.root_comment);
+        mRootName = rootItem.findViewById(R.id.tv_root_name);
+        mRootMeta = rootItem.findViewById(R.id.tv_root_meta);
+        mRootText = rootItem.findViewById(R.id.tv_root_text);
+        mRootAvatar = rootItem.findViewById(R.id.iv_root_avatar);
+        mRootImages = rootItem.findViewById(R.id.root_images);
+        mRootAction = rootItem.findViewById(R.id.tv_root_action);
+        mRepliesDivider = rootItem.findViewById(R.id.tv_replies_divider);
+
+        mFooter = new TextView(this);
+        mFooter.setLayoutParams(new RecyclerView.LayoutParams(
+                RecyclerView.LayoutParams.MATCH_PARENT,
+                RecyclerView.LayoutParams.WRAP_CONTENT));
+        mFooter.setGravity(android.view.Gravity.CENTER);
+        int footPad = com.dywatch.app.ui.Rows.dp(this, 8);
+        mFooter.setPadding(0, footPad, 0, footPad);
+        mFooter.setTextColor(androidx.core.content.ContextCompat.getColor(this, R.color.text_muted));
+        mFooter.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,
+                getResources().getDimension(R.dimen.t_caption));
+        mFooterAdapter = new SingleViewAdapter(mFooter, false);
+
         mAdapter = new RowAdapter(new RowAdapter.OnRowClick() {
             @Override
             public void onClick(Object payload) {
@@ -139,7 +165,15 @@ public class ReplyActivity extends UiActivity {
                 setTarget(mTarget != null && sameReply(mTarget, next) ? null : next);
             }
         });
-        mList.setAdapter(mAdapter);
+        mAdapter.setOnRowLongClick(new RowAdapter.OnRowLongClick() {
+            @Override
+            public boolean onLongClick(Object payload) {
+                if (!(payload instanceof Comment)) return false;
+                CopyTextDialog.show(ReplyActivity.this, ((Comment) payload).text);
+                return true;
+            }
+        });
+        mList.setAdapter(new ConcatAdapter(new SingleViewAdapter(rootItem, true), mAdapter, mFooterAdapter));
         Fonts.scale(mInput, R.dimen.t_body);
         Fonts.scale(mRootName, R.dimen.t_body);
         Fonts.scale(mRootText, R.dimen.t_body);
@@ -175,12 +209,22 @@ public class ReplyActivity extends UiActivity {
                 finish();
             }
         });
-        findViewById(R.id.root_comment).setOnClickListener(new View.OnClickListener() {
+        rootCard.setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
                 if (!mSending) setTarget(null);
             }
         });
+        View.OnLongClickListener copyRoot = new View.OnLongClickListener() {
+            @Override
+            public boolean onLongClick(View v) {
+                if (mRoot == null) return false;
+                CopyTextDialog.show(ReplyActivity.this, mRoot.text);
+                return true;
+            }
+        };
+        rootCard.setOnLongClickListener(copyRoot);
+        mRootText.setOnLongClickListener(copyRoot);
         findViewById(R.id.btn_cancel_reply).setOnClickListener(new View.OnClickListener() {
             @Override
             public void onClick(View v) {
@@ -233,7 +277,14 @@ public class ReplyActivity extends UiActivity {
     private void bindRoot() {
         mRootName.setText(displayName(mRoot));
         mRootMeta.setText(meta(mRoot));
-        mRootText.setText(mRoot.text);
+        CommentImages.bindAvatar(mRootAvatar, mRoot.avatarUrl, true);
+        if (TextUtils.isEmpty(mRoot.text) && mRoot.hasImages()) {
+            mRootText.setVisibility(View.GONE);
+        } else {
+            mRootText.setVisibility(View.VISIBLE);
+            mRootText.setText(mRoot.text);
+        }
+        CommentImages.bindStrip(mRootImages, mRoot.imageUrls, mRoot.originImageUrls, mRoot.hasSticker);
         setPageTitle("回复 " + (mRoot.replyCount > 0 ? mRoot.replyCount : ""));
     }
 
@@ -269,37 +320,16 @@ public class ReplyActivity extends UiActivity {
                         @Override
                         public void run() {
                             if (!alive() || generation != mPageGeneration) return;
-                            mLoading = false;
-                            Loading.show(ReplyActivity.this, false);
-                            mHasMore = more;
-                            mCursor = next > 0 ? next : cursor + page.size();
-                            appendUnique(page == null ? new ArrayList<Comment>() : page);
-                            AppLog.i("chat", "回复直连 " + (page == null ? 0 : page.size())
-                                    + " 条 cursor=" + cursor + " next=" + mCursor
-                                    + " more=" + more + " total=" + mAll.size());
-                            updateListState();
+                            onReplyPageLoaded(page, more, next, cursor);
                         }
                     });
                 } catch (final Exception e) {
-                    AppLog.i("chat", "回复读取失败: " + e);
+                    AppLog.i("chat", "回复直连失败: " + e.getClass().getSimpleName());
                     runOnUiThread(new Runnable() {
                         @Override
                         public void run() {
                             if (!alive() || generation != mPageGeneration) return;
-                            mLoading = false;
-                            Loading.show(ReplyActivity.this, false);
-                            // 一级评论自带首条回复预览；分页接口被上游限制时先保留预览，
-                            // 明说“更多暂不可用”，不伪造条目也不把已有内容清空。
-                            if (!mAll.isEmpty()) {
-                                mHasMore = false;
-                                updateListState();
-                                hint("已显示现有回复；更多回复暂不可用");
-                            } else {
-                                mHasMore = false;
-                                mLoadFailed = true;
-                                updateListState();
-                                hint("回复加载失败：" + DouyinApi.friendlyMessage(e));
-                            }
+                            onReplyLoadError(e);
                         }
                     });
                 }
@@ -307,12 +337,50 @@ public class ReplyActivity extends UiActivity {
         }, "reply-api").start();
     }
 
+    private void onReplyPageLoaded(List<Comment> page, boolean more, long next, long cursor) {
+        mLoading = false;
+        Loading.show(this, false);
+        int count = page == null ? 0 : page.size();
+        mHasMore = more && count > 0;
+        mCursor = next > 0 ? next : cursor + count;
+        appendUnique(page == null ? new ArrayList<Comment>() : page);
+        AppLog.i("chat", "回复直连 " + count
+                + " 条 cursor=" + cursor + " next=" + mCursor
+                + " more=" + mHasMore + " total=" + mAll.size());
+        updateListState();
+    }
+
+    private void onReplyLoadError(Exception e) {
+        mLoading = false;
+        Loading.show(this, false);
+        // 一级评论自带首条回复预览；接口受限时保留已有回复，避免把已有内容清空。
+        if (!mAll.isEmpty()) {
+            mHasMore = false;
+            updateListState();
+            hint("已显示现有回复；更多回复暂不可用");
+        } else {
+            mHasMore = false;
+            mLoadFailed = true;
+            updateListState();
+            hint("回复加载失败：" + DouyinApi.friendlyMessage(e));
+        }
+    }
+
     private void appendUnique(List<Comment> page) {
         List<RowAdapter.Item> items = new ArrayList<>();
         for (Comment c : page) {
             if (c == null || TextUtils.isEmpty(c.cid) || !mKnownReplyIds.add(c.cid)) continue;
             mAll.add(c);
-            items.add(new RowAdapter.Item(replyTitle(c), meta(c), c.text, c));
+            items.add(new RowAdapter.Item(
+                    replyTitle(c),
+                    meta(c),
+                    c.text,
+                    c,
+                    c.imageUrls,
+                    c.originImageUrls,
+                    c.hasSticker,
+                    c.avatarUrl,
+                    true));
             if (mAll.size() >= MAX_REPLIES) {
                 mHasMore = false;
                 break;
@@ -360,14 +428,16 @@ public class ReplyActivity extends UiActivity {
     private void maybeAutoLoadMore() {
         if (!alive() || mLoading || !mHasMore) return;
         final LinearLayoutManager lm = (LinearLayoutManager) mList.getLayoutManager();
-        if (lm == null) return;
+        final RecyclerView.Adapter<?> rootAdapter = mList.getAdapter();
+        if (lm == null || rootAdapter == null) return;
         mList.post(new Runnable() {
             @Override
             public void run() {
                 if (!alive() || mLoading || !mHasMore) return;
-                int count = mAdapter.getItemCount();
+                int replyCount = mAdapter.getItemCount();
+                int totalCount = rootAdapter.getItemCount();
                 int last = lm.findLastVisibleItemPosition();
-                if (count == 0 || last >= count - 3) loadMore();
+                if (replyCount == 0 || last >= totalCount - 3) loadMore();
             }
         });
     }
@@ -375,14 +445,20 @@ public class ReplyActivity extends UiActivity {
     private void updateListState() {
         if (mAll.isEmpty()) {
             setPageTitle("回复 " + (mRoot != null && mRoot.replyCount > 0 ? mRoot.replyCount : ""));
+            if (mRepliesDivider != null) mRepliesDivider.setVisibility(View.GONE);
             if (!mLoading) hint(mHasMore ? "暂无回复" : "暂无回复，发条回复吧");
-            mFooter.setVisibility(View.GONE);
+            if (mFooterAdapter != null) mFooterAdapter.setVisible(false);
         } else {
             setPageTitle("回复 " + mAll.size());
+            if (mRepliesDivider != null) {
+                mRepliesDivider.setText(mRoot != null && mRoot.replyCount > 0
+                        ? ("全部回复 · " + mRoot.replyCount) : "全部回复");
+                mRepliesDivider.setVisibility(View.VISIBLE);
+            }
             if (!mLoading) clearHint();
             mFooter.setText(mLoading ? "正在加载更多…"
                     : (mHasMore ? "继续下滑加载更多" : "已经到底了"));
-            mFooter.setVisibility(View.VISIBLE);
+            if (mFooterAdapter != null) mFooterAdapter.setVisible(true);
         }
         boolean auto = Settings.commentAutoLoad(this);
         // 失败必须留人工重试入口，不能靠滚动监听猜测是否该重新请求。
@@ -391,6 +467,38 @@ public class ReplyActivity extends UiActivity {
         mMore.setEnabled(!mLoading);
         mMore.setText(mLoading ? "加载中…" : (mLoadFailed ? "重试加载回复" : "加载更多回复"));
         if (auto && !mLoadFailed) maybeAutoLoadMore();
+    }
+
+    /** 承载单个固定视图（原评论头项 / 列表尾提示），随 RecyclerView 一并滚动 */
+    private static final class SingleViewAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
+        private final View mView;
+        private boolean mVisible;
+
+        SingleViewAdapter(View view, boolean visible) {
+            mView = view;
+            mVisible = visible;
+        }
+
+        void setVisible(boolean visible) {
+            if (mVisible == visible) return;
+            mVisible = visible;
+            if (visible) notifyItemInserted(0);
+            else notifyItemRemoved(0);
+        }
+
+        @NonNull
+        @Override
+        public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            return new RecyclerView.ViewHolder(mView) {};
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {}
+
+        @Override
+        public int getItemCount() {
+            return mVisible ? 1 : 0;
+        }
     }
 
     /** 公开发送入口：先确认，只有确认回调才会登记引擎写动作。 */

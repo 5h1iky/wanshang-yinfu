@@ -97,7 +97,40 @@ public final class DouyinApi {
         public long awemeCount;
     }
 
+    /** 评论回复分页解析结果（供原生直连与 WebView 同源通道共用） */
+    public static final class ReplyPage {
+        public final List<Comment> comments;
+        public final boolean hasMore;
+        public final long cursor;
+
+        public ReplyPage(List<Comment> comments, boolean hasMore, long cursor) {
+            this.comments = comments == null ? Collections.<Comment>emptyList() : comments;
+            this.hasMore = hasMore;
+            this.cursor = cursor;
+        }
+    }
+
+    /** 点赞/取消点赞原生接口返回结果 */
+    public static final class DiggResult {
+        public final boolean ok;
+        public final int httpCode;
+        public final int statusCode;
+        public final String decision;
+        public final String message;
+
+        public DiggResult(boolean ok, int httpCode, int statusCode, String decision, String message) {
+            this.ok = ok;
+            this.httpCode = httpCode;
+            this.statusCode = statusCode;
+            this.decision = decision == null ? "" : decision;
+            this.message = message == null ? "" : message;
+        }
+    }
+
     private final DouyinTransport mTransport;
+    private volatile String mCsrfToken = "";
+    private volatile long mCsrfAt;
+    private static final long CSRF_TTL_MS = 10 * 60 * 1000L;
     private int mRefreshIndex = 0;
 
     public volatile boolean lastFollowingHasMore;
@@ -501,48 +534,270 @@ public final class DouyinApi {
         return out;
     }
 
-    /** 拉取指定一级评论的回复列表 */
+    /** 拉取指定一级评论的回复列表（纯 HTTP 接口，不依赖 WebView） */
     public List<Comment> fetchCommentReplies(String awemeId, String commentId, long cursor, int count)
             throws IOException {
-        Map<String, String> p = DouyinTransport.baseDeviceParams(
-                DouyinTransport.VER_COMMON_CODE, DouyinTransport.VER_COMMON_NAME);
+        mTransport.ensureTtwid();
+        String verifyFp = mTransport.cookieValue("s_v_web_id");
+        if (verifyFp.isEmpty()) verifyFp = generateVerifyFp();
+        String webid = mTransport.cookieValue("webid");
+        String msToken = mTransport.cookieValue("msToken");
+        String fullQuery = buildCommentRepliesQuery(
+                awemeId, commentId, cursor, count, webid, msToken, verifyFp, mTransport.signer());
+        Map<String, String> headers = new LinkedHashMap<>();
+        headers.put("Accept", "application/json, text/plain, */*");
+        String body = mTransport.getRaw(
+                "https://www.douyin.com/aweme/v1/web/comment/list/reply/?" + fullQuery,
+                "https://www.douyin.com/video/" + (awemeId == null ? "" : awemeId),
+                headers);
+        AppLog.i("api", "评论回复直连响应 len=" + (body == null ? 0 : body.length()));
+        ReplyPage page = parseCommentReplyPage(body);
+        lastCommentHasMore = page.hasMore;
+        lastCommentCursor = page.cursor;
+        return page.comments;
+    }
+
+    /**
+     * 按浏览器实录线序构建二级评论回复查询串：
+     * 不带 uifid，使用主站 www.douyin.com 专用 a_bogus 档位，
+     * 且 verifyFp / fp 必须追加在 a_bogus 之后而不参与签名。
+     */
+    static String buildCommentRepliesQuery(String awemeId, String commentId, long cursor, int count,
+                                           String webid, String msToken, String verifyFp,
+                                           Signer signer) {
+        Map<String, String> p = new LinkedHashMap<>();
+        p.put("device_platform", "webapp");
+        p.put("aid", "6383");
+        p.put("channel", "channel_pc_web");
         p.put("item_id", awemeId == null ? "" : awemeId);
         p.put("comment_id", commentId == null ? "" : commentId);
         p.put("cut_version", "1");
         p.put("cursor", String.valueOf(cursor));
         p.put("count", String.valueOf(count));
         p.put("item_type", "0");
+        p.put("update_version_code", DouyinTransport.VER_COMMON_CODE);
+        p.put("pc_client_type", "1");
+        p.put("pc_libra_divert", "Windows");
+        p.put("support_h265", "1");
+        p.put("support_dash", "1");
+        p.put("cpu_core_num", "20");
+        p.put("version_code", DouyinTransport.VER_COMMON_CODE);
+        p.put("version_name", DouyinTransport.VER_COMMON_NAME);
+        p.put("cookie_enabled", "true");
+        p.put("screen_width", "2560");
+        p.put("screen_height", "1440");
+        p.put("browser_language", "zh-CN");
+        p.put("browser_platform", "Win32");
+        p.put("browser_name", "Chrome");
+        p.put("browser_version", "135.0.0.0");
+        p.put("browser_online", "true");
+        p.put("engine_name", "Blink");
+        p.put("engine_version", "135.0.0.0");
+        p.put("os_name", "Windows");
+        p.put("os_version", "10");
+        p.put("device_memory", "8");
+        p.put("platform", "PC");
+        p.put("downlink", "10");
+        p.put("effective_type", "4g");
+        p.put("round_trip_time", "0");
+        if (webid != null && !webid.isEmpty()) p.put("webid", webid);
+        if (msToken != null && !msToken.isEmpty()) p.put("msToken", msToken);
+        String baseQuery = DouyinTransport.joinQuery(p);
+        StringBuilder q = new StringBuilder(baseQuery)
+                .append("&a_bogus=")
+                .append(DouyinTransport.urlEncode(signer.makeABogusForReply(baseQuery)));
+        if (verifyFp != null && !verifyFp.isEmpty()) {
+            String encFp = DouyinTransport.urlEncode(verifyFp);
+            q.append("&verifyFp=").append(encFp).append("&fp=").append(encFp);
+        }
+        return q.toString();
+    }
+
+    private static String generateVerifyFp() {
+        final String chars = "0123456789ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz";
+        java.security.SecureRandom rng = new java.security.SecureRandom();
+        String ts = Long.toString(System.currentTimeMillis(), 36);
+        StringBuilder sb = new StringBuilder("verify_").append(ts).append('_');
+        int[] groups = {8, 4, 4, 4, 12};
+        for (int g = 0; g < groups.length; g++) {
+            if (g > 0) sb.append('_');
+            for (int i = 0; i < groups[g]; i++) {
+                sb.append(chars.charAt(rng.nextInt(chars.length())));
+            }
+        }
+        return sb.toString();
+    }
+
+    /** 解析评论回复分页 JSON */
+    public static ReplyPage parseCommentReplyPage(String rawJson) throws IOException {
+        return DouyinDomainParser.parseCommentReplyPage(rawJson);
+    }
+
+    /**
+     * 原生视频点赞 / 取消点赞（POST /aweme/v1/web/commit/item/digg/）。
+     * 以 status_code == 0 判定成功（响应中的 is_digg 为操作前状态，不可作为结果）。
+     */
+    public DiggResult diggVideo(String awemeId, boolean like, String selfUid,
+                                com.dywatch.app.chat.api.ImCreds creds) throws IOException {
+        if (awemeId == null || awemeId.isEmpty()) {
+            throw new IOException("视频 ID 为空");
+        }
+        if (mTransport.cookieValue("sessionid").isEmpty()) {
+            throw new IOException("未登录（缺少 sessionid）");
+        }
+        mTransport.ensureTtwid();
+        String referer = "https://www.douyin.com/discover?modal_id=" + awemeId;
+        String csrf = ensureCsrfToken(referer);
         String verifyFp = mTransport.cookieValue("s_v_web_id");
-        String webid = mTransport.cookieValue("webid");
-        String uifid = mTransport.cookieValueAny("uifid", "uifid_temp", "uifidtemp", "UIFID", "UIFID_TEMP");
-        if (!webid.isEmpty()) p.put("webid", webid);
-        if (!uifid.isEmpty()) p.put("uifid", uifid);
-        if (!verifyFp.isEmpty()) {
+        if (verifyFp.isEmpty()) verifyFp = generateVerifyFp();
+        String uifid = mTransport.cookieValue("UIFID");
+        String msToken = mTransport.cookieValue("msToken");
+        String uidMd5 = (selfUid == null || selfUid.isEmpty()) ? "" : md5Hex(selfUid);
+
+        String query = buildDiggQuery(verifyFp, uifid, msToken, uidMd5, mTransport.signer());
+        String form = "aweme_id=" + DouyinTransport.urlEncode(awemeId)
+                + "&item_type=0&type=" + (like ? "1" : "0");
+
+        Map<String, String> headers = new LinkedHashMap<>();
+        headers.put("Origin", "https://www.douyin.com");
+        headers.put("Accept", "application/json, text/plain, */*");
+        if (!csrf.isEmpty()) headers.put("x-secsdk-csrf-token", csrf);
+        if (!uifid.isEmpty()) headers.put("uifid", uifid);
+        headers.putAll(com.dywatch.app.chat.api.ImSend.buildReadonlyGuardHeaders(creds));
+
+        DouyinTransport.HttpResult res = mTransport.postForm(
+                "https://www.douyin.com/aweme/v1/web/commit/item/digg/?" + query,
+                form, referer, headers, "原生点赞");
+        DiggResult parsed = parseDiggResponse(res.code, res.body, res.decision);
+        AppLog.i("api", "原生点赞 HTTP=" + parsed.httpCode + " status=" + parsed.statusCode
+                + " ok=" + parsed.ok + " like=" + like
+                + " csrf=" + (!csrf.isEmpty())
+                + " guard=" + (creds != null && creds.complete())
+                + " decision=" + (parsed.decision.isEmpty() ? "none" : ("len=" + parsed.decision.length()))
+                + " aweme=" + awemeId);
+        return parsed;
+    }
+
+    static String buildDiggBaseQuery(String verifyFp, String uifid, String msToken) {
+        Map<String, String> p = new LinkedHashMap<>();
+        p.put("device_platform", "webapp");
+        p.put("aid", "6383");
+        p.put("channel", "channel_pc_web");
+        p.put("update_version_code", DouyinTransport.VER_COMMON_CODE);
+        p.put("pc_client_type", "1");
+        p.put("pc_libra_divert", "Windows");
+        p.put("support_h265", "1");
+        p.put("support_dash", "1");
+        p.put("cpu_core_num", "20");
+        p.put("version_code", DouyinTransport.VER_COMMON_CODE);
+        p.put("version_name", DouyinTransport.VER_COMMON_NAME);
+        p.put("cookie_enabled", "true");
+        p.put("screen_width", "2560");
+        p.put("screen_height", "1440");
+        p.put("browser_language", "zh-CN");
+        p.put("browser_platform", "Win32");
+        p.put("browser_name", "Chrome");
+        p.put("browser_version", "135.0.0.0");
+        p.put("browser_online", "true");
+        p.put("engine_name", "Blink");
+        p.put("engine_version", "135.0.0.0");
+        p.put("os_name", "Windows");
+        p.put("os_version", "10");
+        p.put("device_memory", "8");
+        p.put("platform", "PC");
+        p.put("downlink", "10");
+        p.put("effective_type", "4g");
+        p.put("round_trip_time", "0");
+        if (verifyFp != null && !verifyFp.isEmpty()) {
             p.put("verifyFp", verifyFp);
             p.put("fp", verifyFp);
         }
-        String msToken = mTransport.cookieValue("msToken");
-        if (!msToken.isEmpty()) p.put("msToken", msToken);
-        String baseQuery = DouyinTransport.joinQuery(p);
-        String query = baseQuery + "&a_bogus="
-                + DouyinTransport.urlEncode(mTransport.signer().makeABogusWithMagic(baseQuery, 8));
-        Map<String, String> extra = new LinkedHashMap<>();
-        if (!uifid.isEmpty()) extra.put("uifid", uifid);
-        JsonObject root = mTransport.getJson("/aweme/v1/web/comment/list/reply/", query,
-                "https://www.douyin.com/video/" + awemeId, "评论回复", extra);
-        lastCommentHasMore = DouyinJson.optInt(root, "has_more") == 1;
-        lastCommentCursor = DouyinJson.optLong(root, "cursor");
-        List<Comment> out = new ArrayList<>();
-        JsonArray arr = DouyinJson.arrOf(root, "comments");
-        if (arr != null) {
-            for (JsonElement el : arr) {
-                if (el.isJsonObject()) {
-                    Comment cm = DouyinDomainParser.parseComment(el.getAsJsonObject());
-                    if (cm != null) out.add(cm);
-                }
-            }
+        if (uifid != null && !uifid.isEmpty()) p.put("uifid", uifid);
+        if (msToken != null && !msToken.isEmpty()) p.put("msToken", msToken);
+        return DouyinTransport.joinQuery(p);
+    }
+
+    static String buildDiggQuery(String verifyFp, String uifid, String msToken,
+                                 String uidMd5, Signer signer) {
+        String baseQuery = buildDiggBaseQuery(verifyFp, uifid, msToken);
+        return appendDiggSignature(baseQuery, signer.makeABogusForReply(baseQuery), uidMd5);
+    }
+
+    static String appendDiggSignature(String baseQuery, String aBogus, String uidMd5) {
+        StringBuilder q = new StringBuilder(baseQuery)
+                .append("&a_bogus=")
+                .append(DouyinTransport.urlEncode(aBogus));
+        if (uidMd5 != null && !uidMd5.isEmpty()) {
+            q.append("&uid=").append(DouyinTransport.urlEncode(uidMd5));
         }
-        return out;
+        return q.toString();
+    }
+
+    static DiggResult parseDiggResponse(int httpCode, String body, String decisionHeader) {
+        String decision = decisionHeader == null ? "" : decisionHeader.trim();
+        if (!decision.isEmpty()) {
+            return new DiggResult(false, httpCode, -1, decision, "风控拦截");
+        }
+        String trimmed = body == null ? "" : body.trim();
+        if (httpCode < 200 || httpCode >= 300 || !trimmed.startsWith("{")) {
+            return new DiggResult(false, httpCode, -1, "", "HTTP " + httpCode);
+        }
+        try {
+            com.google.gson.JsonElement el = com.google.gson.JsonParser.parseString(trimmed);
+            if (el == null || !el.isJsonObject()) {
+                return new DiggResult(false, httpCode, -1, "", "响应格式异常");
+            }
+            com.google.gson.JsonObject root = el.getAsJsonObject();
+            int status = (root.has("status_code") && !root.get("status_code").isJsonNull())
+                    ? DouyinJson.optInt(root, "status_code") : -1;
+            String msg = DouyinJson.optString(root, "status_msg");
+            if (status == 0) {
+                return new DiggResult(true, httpCode, 0, "", "");
+            }
+            return new DiggResult(false, httpCode, status, "",
+                    msg.isEmpty() ? ("status=" + status) : msg);
+        } catch (Exception e) {
+            return new DiggResult(false, httpCode, -1, "", "解析失败");
+        }
+    }
+
+    private String ensureCsrfToken(String referer) {
+        long now = System.currentTimeMillis();
+        if (!mCsrfToken.isEmpty() && now - mCsrfAt < CSRF_TTL_MS) {
+            return mCsrfToken;
+        }
+        try {
+            Map<String, String> h = new LinkedHashMap<>();
+            h.put("x-secsdk-csrf-request", "1");
+            h.put("x-secsdk-csrf-version", "1.2.22");
+            h.put("accept", "*/*");
+            h.put("accept-language", "zh-CN,zh;q=0.9");
+            String raw = mTransport.headHeader(
+                    "https://www.douyin.com/service/2/abtest_config/",
+                    referer, h, "X-Ware-Csrf-Token");
+            String[] parts = raw.split(",");
+            if (parts.length > 1 && !parts[1].trim().isEmpty()) {
+                mCsrfToken = parts[1].trim();
+                mCsrfAt = now;
+            }
+        } catch (IOException ignored) {
+        }
+        return mCsrfToken;
+    }
+
+    static String md5Hex(String input) {
+        if (input == null || input.isEmpty()) return "";
+        try {
+            java.security.MessageDigest md = java.security.MessageDigest.getInstance("MD5");
+            byte[] dig = md.digest(input.getBytes(java.nio.charset.StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder(32);
+            for (byte b : dig) {
+                sb.append(String.format(java.util.Locale.US, "%02x", b & 0xFF));
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return "";
+        }
     }
 
     // ---- Query 构建与静态工具转发（供纯函数单元测试调用） ----

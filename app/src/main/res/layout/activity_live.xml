@@ -1,75 +1,190 @@
 <?xml version="1.0" encoding="utf-8"?>
+<!-- 独立直播播放页：与全屏视频播放器统一的深色毛玻璃上下浮层，少遮挡、易单手操作 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
-    android:layout_width="match_parent" android:layout_height="match_parent"
+    xmlns:tools="http://schemas.android.com/tools"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
     android:background="@color/bg_base">
-    <ImageView android:id="@+id/iv_live_cover" android:layout_width="match_parent"
-        android:layout_height="match_parent" android:scaleType="centerCrop" />
-    <xyz.doikki.videoplayer.player.VideoView android:id="@+id/live_player"
-        android:layout_width="match_parent" android:layout_height="match_parent" />
-    <FrameLayout android:id="@+id/live_touch" android:layout_width="match_parent"
-        android:layout_height="match_parent" android:clickable="true" android:focusable="true" />
-    <ProgressBar android:id="@+id/live_progress" android:layout_width="@dimen/spinner_size"
-        android:layout_height="@dimen/spinner_size" android:layout_gravity="center"
-        android:indeterminateTint="@color/spinner" />
-    <LinearLayout android:id="@+id/live_title_bar" android:layout_width="match_parent"
-        android:layout_height="wrap_content" android:layout_gravity="top"
-        android:orientation="vertical" android:background="@color/scrim"
-        android:paddingHorizontal="@dimen/s4" android:paddingVertical="@dimen/s2">
-        <TextView android:id="@+id/tv_live_title" android:layout_width="match_parent"
-            android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1"
-            android:textColor="@color/text_primary" android:textSize="@dimen/t_body"
-            android:textStyle="bold" />
-        <TextView android:id="@+id/tv_live_owner" android:layout_width="match_parent"
-            android:layout_height="wrap_content" android:ellipsize="end" android:maxLines="1"
-            android:textColor="@color/text_secondary" android:textSize="@dimen/t_caption" />
+
+    <ImageView
+        android:id="@+id/iv_live_cover"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:contentDescription="@null"
+        android:scaleType="centerCrop" />
+
+    <xyz.doikki.videoplayer.player.VideoView
+        android:id="@+id/live_player"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent" />
+
+    <FrameLayout
+        android:id="@+id/live_touch"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:clickable="true"
+        android:focusable="true" />
+
+    <ProgressBar
+        android:id="@+id/live_progress"
+        android:layout_width="32dp"
+        android:layout_height="32dp"
+        android:layout_gravity="center"
+        android:indeterminateTint="@color/accent" />
+
+    <!-- 顶栏透明渐变浮层：返回 + LIVE 点/主播/标题 + 重连 -->
+    <LinearLayout
+        android:id="@+id/live_title_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:background="@drawable/bg_player_top_scrim"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="@dimen/s3"
+        android:paddingTop="@dimen/s3"
+        android:paddingEnd="@dimen/s3"
+        android:paddingBottom="10dp">
+
+        <ImageView
+            android:id="@+id/btn_live_exit"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:background="@drawable/bg_player_glass_circle"
+            android:contentDescription="退出直播"
+            android:padding="9dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/arrow_back" />
+
+        <LinearLayout
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="8dp"
+            android:layout_marginEnd="8dp"
+            android:layout_weight="1"
+            android:orientation="vertical">
+
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal">
+
+                <View
+                    android:id="@+id/v_live_dot"
+                    android:layout_width="6dp"
+                    android:layout_height="6dp"
+                    android:layout_marginEnd="5dp"
+                    android:background="@drawable/bg_live_dot" />
+
+                <TextView
+                    android:id="@+id/tv_live_owner"
+                    android:layout_width="0dp"
+                    android:layout_height="wrap_content"
+                    android:layout_weight="1"
+                    android:ellipsize="end"
+                    android:maxLines="1"
+                    android:shadowColor="@color/on_video_shadow"
+                    android:shadowRadius="2"
+                    android:textColor="@color/on_video_text"
+                    android:textSize="@dimen/t_caption"
+                    android:textStyle="bold"
+                    tools:text="主播名称" />
+            </LinearLayout>
+
+            <com.dywatch.app.ui.MarqueeTextView
+                android:id="@+id/tv_live_title"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:shadowColor="@color/on_video_shadow"
+                android:shadowRadius="2"
+                android:textColor="@color/text_secondary"
+                android:textSize="11sp"
+                tools:text="直播间标题" />
+        </LinearLayout>
+
+        <ImageView
+            android:id="@+id/btn_live_reconnect"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:background="@drawable/bg_player_glass_circle"
+            android:contentDescription="重连"
+            android:padding="8dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_player_refresh" />
     </LinearLayout>
-    <TextView android:id="@+id/tv_live_hint" android:layout_width="match_parent"
-        android:layout_height="wrap_content" android:layout_gravity="bottom"
-        android:layout_marginBottom="96dp" android:background="@color/scrim"
-        android:gravity="center" android:paddingHorizontal="@dimen/s4"
-        android:paddingVertical="@dimen/s2" android:textColor="@color/text_secondary"
-        android:textSize="@dimen/t_caption" />
-    <LinearLayout android:id="@+id/live_controls" android:layout_width="match_parent"
-        android:layout_height="wrap_content" android:layout_gravity="bottom"
-        android:layout_marginBottom="@dimen/s2"
-        android:background="@color/bg_surface" android:orientation="vertical"
-        android:paddingHorizontal="@dimen/s3" android:paddingVertical="@dimen/s2">
 
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:orientation="horizontal">
-            <Button android:id="@+id/btn_live_quality" android:layout_width="0dp"
-                android:layout_height="@dimen/ctrl_min" android:layout_weight="1.4"
-                android:background="@drawable/bg_settings_row" app:backgroundTint="@null"
-                android:text="流畅" android:textColor="@color/text_primary" android:textSize="@dimen/t_caption" />
-            <Button android:id="@+id/btn_live_fullscreen" android:layout_width="0dp"
-                android:layout_height="@dimen/ctrl_min" android:layout_weight="1"
-                android:layout_marginStart="@dimen/s2" android:background="@drawable/bg_settings_row"
-                app:backgroundTint="@null" android:text="全屏" android:textColor="@color/text_primary"
-                android:textSize="@dimen/t_caption" />
-            <Button android:id="@+id/btn_live_rotate" android:layout_width="0dp"
-                android:layout_height="@dimen/ctrl_min" android:layout_weight="1"
-                android:layout_marginStart="@dimen/s2" android:background="@drawable/bg_settings_row"
-                app:backgroundTint="@null" android:text="旋转" android:textColor="@color/text_primary"
-                android:textSize="@dimen/t_caption" />
-        </LinearLayout>
+    <!-- 轻量状态胶囊（连接中 / 音量 / 失败提示） -->
+    <TextView
+        android:id="@+id/tv_live_hint"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|center_horizontal"
+        android:layout_marginTop="52dp"
+        android:background="@drawable/bg_player_glass_pill"
+        android:paddingHorizontal="12dp"
+        android:paddingVertical="5dp"
+        android:textColor="@color/on_video_text"
+        android:textSize="@dimen/t_caption"
+        android:visibility="gone"
+        tools:text="正在连接直播…" />
 
-        <LinearLayout android:layout_width="match_parent" android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/s2" android:orientation="horizontal">
-            <Button android:id="@+id/btn_live_reset" android:layout_width="0dp"
-                android:layout_height="@dimen/ctrl_min" android:layout_weight="1"
-                android:background="@drawable/bg_settings_row" app:backgroundTint="@null"
-                android:text="复位" android:textColor="@color/text_primary" android:textSize="@dimen/t_caption" />
-            <Button android:id="@+id/btn_live_reconnect" android:layout_width="0dp"
-                android:layout_height="@dimen/ctrl_min" android:layout_weight="1"
-                android:layout_marginStart="@dimen/s2" android:background="@drawable/bg_settings_row"
-                app:backgroundTint="@null" android:text="重连" android:textColor="@color/text_primary"
-                android:textSize="@dimen/t_caption" />
-            <Button android:id="@+id/btn_live_exit" android:layout_width="0dp"
-                android:layout_height="@dimen/ctrl_min" android:layout_weight="1"
-                android:layout_marginStart="@dimen/s2" android:background="@drawable/bg_settings_row"
-                app:backgroundTint="@null" android:text="退出" android:textColor="@color/text_primary"
-                android:textSize="@dimen/t_caption" />
-        </LinearLayout>
+    <!-- 动态缩放复位胶囊：仅放大后出现 -->
+    <TextView
+        android:id="@+id/btn_live_reset"
+        android:layout_width="wrap_content"
+        android:layout_height="30dp"
+        android:layout_gravity="bottom|center_horizontal"
+        android:layout_marginBottom="58dp"
+        android:background="@drawable/bg_player_accent_pill"
+        android:clickable="true"
+        android:focusable="true"
+        android:gravity="center"
+        android:paddingHorizontal="12dp"
+        android:text="1.0x · 复位"
+        android:textColor="@color/on_video_text"
+        android:textSize="@dimen/t_caption"
+        android:textStyle="bold"
+        android:visibility="gone" />
+
+    <!-- 底部单行精致毛玻璃控制条：清晰度胶囊 + 旋转/横屏 -->
+    <LinearLayout
+        android:id="@+id/live_controls"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom"
+        android:background="@drawable/bg_player_bottom_scrim"
+        android:gravity="center"
+        android:orientation="horizontal"
+        android:paddingStart="12dp"
+        android:paddingTop="14dp"
+        android:paddingEnd="12dp"
+        android:paddingBottom="12dp">
+
+        <TextView
+            android:id="@+id/btn_live_quality"
+            android:layout_width="wrap_content"
+            android:layout_height="34dp"
+            android:background="@drawable/bg_player_glass_pill"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:minWidth="86dp"
+            android:paddingHorizontal="14dp"
+            android:text="清晰度"
+            android:textColor="@color/on_video_text"
+            android:textSize="@dimen/t_caption"
+            android:textStyle="bold" />
+
+        <ImageView
+            android:id="@+id/btn_live_rotate"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:layout_marginStart="10dp"
+            android:background="@drawable/bg_player_glass_circle"
+            android:contentDescription="横竖屏旋转"
+            android:padding="8dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_player_rotate" />
     </LinearLayout>
 </FrameLayout>

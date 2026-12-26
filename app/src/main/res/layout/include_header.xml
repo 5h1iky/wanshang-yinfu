@@ -1,9 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <!--
-  单行页头（参考 BiliClient）：
-  左：返回热区（44dp×42dp）；
-  中：页名 + 轻下拉箭（点标题或下拉箭展开/收起可折叠快捷切换条，不占常驻高度）；
-  右：系统时钟。
+  紧凑单行页头（34dp 视觉高度，为手表内容区留出更多视野）：
+  左：紧凑返回键；中：标题与轻下拉箭紧贴（点任意位置展开全视口快捷导航）；右：系统时钟。
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
@@ -13,53 +11,61 @@
     android:layout_height="wrap_content"
     android:background="@color/bg_base"
     android:gravity="center_vertical"
+    android:minHeight="34dp"
     android:orientation="horizontal"
-    android:paddingTop="@dimen/s1"
-    android:paddingBottom="@dimen/s1">
+    android:paddingTop="1dp"
+    android:paddingBottom="1dp">
 
     <TextView
         android:id="@+id/btn_back"
         android:layout_width="wrap_content"
-        android:layout_height="wrap_content"
+        android:layout_height="34dp"
         android:background="?android:attr/selectableItemBackgroundBorderless"
         android:gravity="center_vertical"
-        android:minWidth="44dp"
-        android:minHeight="@dimen/ctrl_min"
-        android:paddingStart="@dimen/s3"
-        android:paddingEnd="@dimen/s3"
+        android:minWidth="34dp"
+        android:paddingStart="8dp"
+        android:paddingEnd="4dp"
         app:drawableStartCompat="@drawable/arrow_back" />
 
-    <!-- 页名：单行放不下时自己滚；点击可展开/收起顶栏快捷切换条 -->
-    <com.dywatch.app.ui.MarqueeTextView
-        android:id="@+id/tv_page_name"
+    <!-- 标题 + 紧贴的下拉箭整体作为热区，最大化标题可读宽度 -->
+    <LinearLayout
+        android:id="@+id/header_title_group"
         android:layout_width="0dp"
-        android:layout_height="wrap_content"
+        android:layout_height="34dp"
         android:layout_weight="1"
-        android:gravity="center_vertical"
-        android:minHeight="@dimen/ctrl_min"
-        android:shadowColor="@color/on_video_shadow"
-        android:textColor="@color/text_primary"
-        android:textSize="@dimen/t_lede"
-        android:textStyle="bold"
-        tools:text="评论" />
-
-    <ImageView
-        android:id="@+id/btn_header_nav"
-        android:layout_width="28dp"
-        android:layout_height="@dimen/ctrl_min"
         android:background="?android:attr/selectableItemBackgroundBorderless"
-        android:contentDescription="快捷切换"
-        android:paddingHorizontal="6dp"
-        android:scaleType="centerInside"
-        android:src="@drawable/ic_chevron_down"
-        android:visibility="gone" />
+        android:gravity="center_vertical|start"
+        android:orientation="horizontal">
+
+        <com.dywatch.app.ui.MarqueeTextView
+            android:id="@+id/tv_page_name"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:maxWidth="180dp"
+            android:shadowColor="@color/on_video_shadow"
+            android:textColor="@color/text_primary"
+            android:textSize="14sp"
+            android:textStyle="bold"
+            tools:text="刷视频" />
+
+        <ImageView
+            android:id="@+id/btn_header_nav"
+            android:layout_width="18dp"
+            android:layout_height="18dp"
+            android:layout_marginStart="2dp"
+            android:contentDescription="快捷切换"
+            android:padding="2dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_chevron_down"
+            android:visibility="gone" />
+    </LinearLayout>
 
     <TextClock
         android:id="@+id/tv_clock"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:layout_marginStart="@dimen/s1"
-        android:layout_marginEnd="@dimen/s4"
+        android:layout_marginStart="4dp"
+        android:layout_marginEnd="8dp"
         android:format12Hour="HH:mm"
         android:format24Hour="HH:mm"
         android:textColor="@color/text_muted"

@@ -54,6 +54,27 @@ public final class LoginManager {
         return ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).getBoolean(KEY_VERIFIED, false);
     }
 
+    /** 判断服务端错误文案是否明确代表登录会话已失效（排除普通网络抖动/超时） */
+    public static boolean isSessionExpiredMessage(String message) {
+        if (message == null || message.isEmpty()) return false;
+        String lower = message.toLowerCase(java.util.Locale.US);
+        return message.contains("登录状态已失效")
+                || message.contains("登录已失效")
+                || message.contains("会话无效")
+                || lower.contains("unexepcted session length")
+                || lower.contains("unexpected session length");
+    }
+
+    /** 服务端明确返回会话失效时将本地 verified 标记回写为 false，避免主页继续显示已登录 */
+    public static void markSessionExpired(Context ctx, String reason) {
+        if (ctx == null) return;
+        SharedPreferences sp = ctx.getApplicationContext()
+                .getSharedPreferences(PREF, Context.MODE_PRIVATE);
+        if (!sp.getBoolean(KEY_VERIFIED, false)) return;
+        sp.edit().putBoolean(KEY_VERIFIED, false).apply();
+        AppLog.i("login", "会话已失效，已标记需重登: " + (reason == null ? "" : reason));
+    }
+
     /**
      * 把备份 cookie 回写 WebView CookieStore（幂等；只补缺失键）。
      * 返回补齐的键数量，0 = 无需动作或无备份。
@@ -104,6 +125,49 @@ public final class LoginManager {
         if (!lower.contains("domain=")) sb.append("; Domain=.douyin.com");
         if (!lower.contains("path=")) sb.append("; Path=/");
         return sb.toString();
+    }
+
+    /**
+     * 粘贴 Cookie 登录成功后原子替换当前会话：
+     * 清理旧账号残留的 IM 凭证与缓存、写入新会话并直接覆写 WebView CookieManager 同名键，
+     * 避免异步 removeAllCookies 造成竞态。
+     */
+    public static void applyPastedSession(Context ctx, String cookieHeader) {
+        if (ctx == null || cookieHeader == null || cookieHeader.isEmpty()) return;
+        try {
+            com.dywatch.app.chat.api.ImCreds.clear(ctx);
+        } catch (Throwable ignored) {}
+        try {
+            ChatEngine.resetForLogout();
+        } catch (Throwable ignored) {}
+        try {
+            com.dywatch.app.chat.ChatCache.clearAll();
+        } catch (Throwable ignored) {}
+        clearKernelSession(ctx);
+
+        SharedPreferences sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE);
+        sp.edit()
+                .putString(KEY_COOKIES, cookieHeader)
+                .putBoolean(KEY_VERIFIED, true)
+                .apply();
+
+        try {
+            CookieManager cm = CookieManager.getInstance();
+            cm.setAcceptCookie(true);
+            int written = 0;
+            for (String p : cookieHeader.split(";")) {
+                int i = p.indexOf('=');
+                if (i <= 0) continue;
+                String name = p.substring(0, i).trim();
+                if (name.isEmpty()) continue;
+                cm.setCookie(COOKIE_URL, withDouyinDomain(p.trim()));
+                written++;
+            }
+            cm.flush();
+            AppLog.i("login", "粘贴 Cookie 会话已写入（共 " + written + " 个键）");
+        } catch (Throwable t) {
+            AppLog.i("login", "粘贴 Cookie 同步 WebView 失败: " + t.getClass().getSimpleName());
+        }
     }
 
     public static void clear(Context ctx) {

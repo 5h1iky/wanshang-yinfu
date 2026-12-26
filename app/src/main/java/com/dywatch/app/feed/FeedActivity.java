@@ -2,23 +2,29 @@ package com.dywatch.app.feed;
 
 // Based on DKVideoPlayer TikTok2Activity (Apache-2.0, Copyright Doikki; see lib/LICENSE-DKVideoPlayer.txt).
 
+import android.content.Context;
 import android.content.pm.ApplicationInfo;
+import android.media.AudioManager;
+import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.Gravity;
+import android.view.InputDevice;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.TextView;
-import android.widget.Toast;
 
 import androidx.viewpager.widget.ViewPager;
 
 import com.dywatch.app.R;
 import com.dywatch.app.kernel.KernelSeam;
 import com.dywatch.app.ui.Loading;
+import com.dywatch.app.ui.Settings;
 import com.dywatch.app.ui.UiActivity;
+import com.dywatch.app.ui.UiToast;
 import com.dywatch.app.util.AppLog;
 import com.dywatch.app.widget.VerticalViewPager;
 
@@ -46,6 +52,13 @@ public class FeedActivity extends UiActivity implements FeedAdapter.ActionListen
     private FeedLoader mLoader;
     private FeedPlayerHost mPlayerHost;
     private FeedInteractionController mInteractions;
+    private float mCrownAccum;
+    private long mLastCrownStepMs;
+
+    @Override
+    protected int pageTransitionStyle() {
+        return TRANSITION_MEDIA;
+    }
 
     @Override
     protected boolean enableSwipeBack() {
@@ -236,9 +249,8 @@ public class FeedActivity extends UiActivity implements FeedAdapter.ActionListen
                 KernelSeam.debugVisible(FeedActivity.this, shown[0]);
                 btn.setText(shown[0] ? "收回" : "内核");
                 btn.bringToFront();
-                Toast.makeText(FeedActivity.this,
-                        shown[0] ? "显示内核页面（点「收回」返回）" : "已收回内核页面",
-                        Toast.LENGTH_SHORT).show();
+                UiToast.show(FeedActivity.this,
+                        shown[0] ? "显示内核页面（点「收回」返回）" : "已收回内核页面");
             }
         });
         try {
@@ -290,6 +302,55 @@ public class FeedActivity extends UiActivity implements FeedAdapter.ActionListen
     @Override
     public void onAvatar(FeedVideo video) {
         mInteractions.onAvatar(video);
+    }
+
+    @Override
+    public boolean dispatchGenericMotionEvent(MotionEvent ev) {
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O
+                && ev != null
+                && ev.getAction() == MotionEvent.ACTION_SCROLL
+                && (ev.getSource() & InputDevice.SOURCE_ROTARY_ENCODER) != 0) {
+            int mode = Settings.feedCrownMode(this);
+            if (mode != Settings.CROWN_OFF) {
+                float delta = ev.getAxisValue(MotionEvent.AXIS_SCROLL);
+                if (handleFeedCrown(mode, delta)) return true;
+            }
+        }
+        return super.dispatchGenericMotionEvent(ev);
+    }
+
+    /** 播放页表冠接管：默认微调媒体音量并显示胶囊；可选切上下视频 */
+    private boolean handleFeedCrown(int mode, float scrollDelta) {
+        if (Math.abs(scrollDelta) < 0.01f) return true;
+        mCrownAccum += scrollDelta;
+        long now = System.currentTimeMillis();
+        if (mode == Settings.CROWN_VOLUME) {
+            if (Math.abs(mCrownAccum) < 0.45f || (now - mLastCrownStepMs) < 90L) return true;
+            int dir = mCrownAccum > 0 ? AudioManager.ADJUST_RAISE : AudioManager.ADJUST_LOWER;
+            mCrownAccum = 0f;
+            mLastCrownStepMs = now;
+            AudioManager am = (AudioManager) getSystemService(Context.AUDIO_SERVICE);
+            if (am != null) {
+                am.adjustStreamVolume(AudioManager.STREAM_MUSIC, dir, 0);
+                int max = Math.max(1, am.getStreamMaxVolume(AudioManager.STREAM_MUSIC));
+                int cur = am.getStreamVolume(AudioManager.STREAM_MUSIC);
+                int pct = Math.round(cur * 100f / max);
+                if (mPlayerHost != null) mPlayerHost.showVolumeFeedback(pct);
+            }
+            return true;
+        }
+        if (mode == Settings.CROWN_SWITCH && mViewPager != null && mLoader != null) {
+            if (Math.abs(mCrownAccum) < 0.8f || (now - mLastCrownStepMs) < 280L) return true;
+            int step = mCrownAccum < 0 ? 1 : -1;
+            mCrownAccum = 0f;
+            mLastCrownStepMs = now;
+            int target = mViewPager.getCurrentItem() + step;
+            if (target >= 0 && target < mLoader.items().size()) {
+                mViewPager.setCurrentItem(target, true);
+            }
+            return true;
+        }
+        return false;
     }
 
     // ---- Activity 生命周期 ----

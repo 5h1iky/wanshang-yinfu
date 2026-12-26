@@ -15,6 +15,8 @@ public final class Settings {
     public static final int SHAPE_AUTO = 0, SHAPE_ROUND = 1, SHAPE_SQUARE = 2;
     /** 画质档：决定 DouyinApi 选码率时的偏好（省流量优先低分辨率，清晰档放开到 1080p）。 */
     public static final int Q_SAVE = 0, Q_BALANCED = 1, Q_CLEAR = 2;
+    /** 播放页表冠动作：0=调音量（默认）/ 1=切上下条视频 / 2=关闭。 */
+    public static final int CROWN_VOLUME = 0, CROWN_SWITCH = 1, CROWN_OFF = 2;
 
     private Settings() {}
 
@@ -243,6 +245,35 @@ public final class Settings {
 
     public static void setWatchPreviewPreset(Context c, int preset) {
         sp(c).edit().putInt("watch_preview_preset", WatchPreviewSpec.byId(preset).id).apply();
+    }
+
+    /** 界面切换与微交互动画开关（默认开启，老手表可切为精简关闭）。 */
+    public static boolean animationsEnabled(Context c) {
+        return sp(c).getBoolean("ui_animations", true);
+    }
+
+    public static void setAnimationsEnabled(Context c, boolean v) {
+        sp(c).edit().putBoolean("ui_animations", v).apply();
+    }
+
+    /** 刷视频主入口模式：false=先进选片列表（默认），true=直达全屏沉浸连播。 */
+    public static boolean directFeedMode(Context c) {
+        return sp(c).getBoolean("direct_feed_mode", false);
+    }
+
+    public static void setDirectFeedMode(Context c, boolean v) {
+        sp(c).edit().putBoolean("direct_feed_mode", v).apply();
+    }
+
+    /** 播放页表冠动作（默认调媒体音量，支持切上下条或关闭）。 */
+    public static int feedCrownMode(Context c) {
+        int raw = sp(c).getInt("feed_crown_mode", CROWN_VOLUME);
+        return (raw < CROWN_VOLUME || raw > CROWN_OFF) ? CROWN_VOLUME : raw;
+    }
+
+    public static void setFeedCrownMode(Context c, int mode) {
+        int safe = (mode < CROWN_VOLUME || mode > CROWN_OFF) ? CROWN_VOLUME : mode;
+        sp(c).edit().putInt("feed_crown_mode", safe).apply();
     }
 
     /** 一键重置全部显示参数（缩放/字号/屏形/边距），供主屏长按 2.5s 防锁死与设置页共用。 */

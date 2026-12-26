@@ -316,14 +316,153 @@ final class DouyinDomainParser {
         }
         if (u != null) {
             cm.secUid = DouyinJson.optString(u, "sec_uid");
-            cm.avatarUrl = DouyinJson.imageUrl(u, "avatar_thumb");
+            cm.avatarUrl = pickFirstCompatibleUrl(u, "avatar_thumb", "avatar_medium");
         }
         JsonObject replyTo = DouyinJson.objOf(c, "reply_to_user");
         if (replyTo != null) cm.replyToName = DouyinJson.optString(replyTo, "nickname");
         JsonObject reply = DouyinJson.objOf(c, "reply_to_reply");
         if (reply != null) cm.replyToCid = DouyinJson.optString(reply, "cid");
         if (cm.replyToCid.isEmpty()) cm.replyToCid = DouyinJson.optString(c, "reply_to_reply_id");
+        parseCommentMedia(c, cm);
         return cm;
+    }
+
+    /** 解析评论附带的图片列表（image_list）与表情贴纸（sticker），规避 HEIC 与异常 CDN 节点 */
+    private static void parseCommentMedia(JsonObject c, Comment cm) {
+        JsonArray imageList = DouyinJson.arrOf(c, "image_list");
+        if (imageList != null) {
+            for (JsonElement el : imageList) {
+                if (el == null || !el.isJsonObject()) continue;
+                JsonObject img = el.getAsJsonObject();
+                String thumb = pickFirstCompatibleUrl(img,
+                        "medium_url", "thumb_url", "crop_url", "origin_url", "download_url");
+                String origin = pickFirstCompatibleUrl(img,
+                        "origin_url", "download_url", "medium_url", "thumb_url", "crop_url");
+                if (thumb.isEmpty()) thumb = origin;
+                if (origin.isEmpty()) origin = thumb;
+                if (!thumb.isEmpty() && !cm.imageUrls.contains(thumb)) {
+                    cm.imageUrls.add(thumb);
+                    cm.originImageUrls.add(origin);
+                }
+            }
+        }
+        JsonObject sticker = DouyinJson.objOf(c, "sticker");
+        if (sticker != null) {
+            String staticUrl = pickCompatibleImageUrl(DouyinJson.objOf(sticker, "static_url"));
+            String animateUrl = pickCompatibleImageUrl(DouyinJson.objOf(sticker, "animate_url"));
+            String thumb = !staticUrl.isEmpty() ? staticUrl : animateUrl;
+            String origin = (!animateUrl.isEmpty() && hasGifExtension(animateUrl))
+                    ? animateUrl : (!staticUrl.isEmpty() ? staticUrl : animateUrl);
+            if (!thumb.isEmpty()) {
+                cm.hasSticker = true;
+                if (!cm.imageUrls.contains(thumb)) {
+                    cm.imageUrls.add(thumb);
+                    cm.originImageUrls.add(origin.isEmpty() ? thumb : origin);
+                }
+            }
+        }
+    }
+
+    private static String pickFirstCompatibleUrl(JsonObject holder, String... keys) {
+        if (holder == null) return "";
+        for (String key : keys) {
+            String u = pickCompatibleImageUrl(DouyinJson.objOf(holder, key));
+            if (!u.isEmpty()) return u;
+        }
+        return "";
+    }
+
+    /**
+     * 从 url_list 中挑选兼容性最高的图片地址：
+     * 优先选择常见标准 CDN 节点（非 -ex- 边缘节点）上的 JPEG/PNG/WEBP/GIF，
+     * 尽量避开老版 Android 5.x 无法硬解的 HEIC/AVIF。
+     */
+    static String pickCompatibleImageUrl(JsonObject urlObj) {
+        if (urlObj == null) return "";
+        JsonArray list = DouyinJson.arrOf(urlObj, "url_list");
+        if (list == null || list.size() == 0) return "";
+        String best = "";
+        int bestScore = -1;
+        for (int i = 0; i < list.size(); i++) {
+            JsonElement el = list.get(i);
+            if (el == null || el.isJsonNull() || !el.isJsonPrimitive()) continue;
+            String raw;
+            try {
+                raw = el.getAsString();
+            } catch (Exception ignored) {
+                continue;
+            }
+            if (raw == null) continue;
+            String u = raw.trim();
+            if (u.startsWith("http://")) u = "https://" + u.substring(7);
+            if (!u.startsWith("https://")) continue;
+            int score = scoreImageUrl(u);
+            if (score > bestScore) {
+                bestScore = score;
+                best = u;
+            }
+        }
+        return best;
+    }
+
+    private static int scoreImageUrl(String url) {
+        int q = url.indexOf('?');
+        String path = (q >= 0 ? url.substring(0, q) : url).toLowerCase(java.util.Locale.US);
+        int schemeEnd = url.indexOf("://");
+        int hostStart = schemeEnd >= 0 ? schemeEnd + 3 : 0;
+        int hostEnd = url.indexOf('/', hostStart);
+        String host = (hostEnd >= 0 ? url.substring(hostStart, hostEnd) : url.substring(hostStart))
+                .toLowerCase(java.util.Locale.US);
+        boolean exHost = host.contains("-ex-");
+        boolean unsupported = path.endsWith(".heic") || path.endsWith(".heif") || path.endsWith(".avif");
+        boolean compatExt = path.endsWith(".jpeg") || path.endsWith(".jpg")
+                || path.endsWith(".png") || path.endsWith(".webp") || path.endsWith(".gif");
+        if (compatExt && !exHost) return 4;
+        if (compatExt) return 3;
+        if (!unsupported && !exHost) return 2;
+        if (!unsupported) return 1;
+        return 0;
+    }
+
+    private static boolean hasGifExtension(String url) {
+        if (url == null) return false;
+        int q = url.indexOf('?');
+        String path = (q >= 0 ? url.substring(0, q) : url).toLowerCase(java.util.Locale.US);
+        return path.endsWith(".gif");
+    }
+
+    static DouyinApi.ReplyPage parseCommentReplyPage(String rawJson) throws java.io.IOException {
+        String trimmed = rawJson == null ? "" : rawJson.trim();
+        if (trimmed.isEmpty() || !trimmed.startsWith("{")) {
+            throw new java.io.IOException("评论回复响应非 JSON");
+        }
+        JsonElement el;
+        try {
+            el = JsonParser.parseString(trimmed);
+        } catch (Exception e) {
+            throw new java.io.IOException("评论回复 JSON 解析失败", e);
+        }
+        if (el == null || !el.isJsonObject()) {
+            throw new java.io.IOException("评论回复响应格式无效");
+        }
+        JsonObject root = el.getAsJsonObject();
+        int code = DouyinJson.optInt(root, "status_code");
+        if (code != 0) {
+            throw new java.io.IOException("评论回复 status=" + code);
+        }
+        boolean hasMore = DouyinJson.optInt(root, "has_more") == 1;
+        long cursor = DouyinJson.optLong(root, "cursor");
+        List<Comment> out = new ArrayList<>();
+        JsonArray arr = DouyinJson.arrOf(root, "comments");
+        if (arr != null) {
+            for (JsonElement item : arr) {
+                if (item != null && item.isJsonObject()) {
+                    Comment cm = parseComment(item.getAsJsonObject());
+                    if (cm != null) out.add(cm);
+                }
+            }
+        }
+        return new DouyinApi.ReplyPage(out, hasMore, cursor);
     }
 
     static DouyinApi.UserInfo parseUserInfo(JsonObject u) {

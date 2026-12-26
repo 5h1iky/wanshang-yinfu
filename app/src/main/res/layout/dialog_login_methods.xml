@@ -1,0 +1,50 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 登录方式选择浮窗：可扩展卡片列表，后续接入原生扫码等新登录方式只需追加条目 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="wrap_content"
+    android:background="@drawable/bg_dialog"
+    android:orientation="vertical"
+    android:padding="@dimen/s4">
+
+    <TextView
+        android:id="@+id/login_picker_title"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="选择登录方式"
+        android:textColor="@color/text_primary"
+        android:textSize="@dimen/t_lede"
+        android:textStyle="bold" />
+
+    <TextView
+        android:id="@+id/login_picker_sub"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="2dp"
+        android:text="会话仅保存在本机"
+        android:textColor="@color/text_muted"
+        android:textSize="@dimen/t_caption" />
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/s3"
+        android:overScrollMode="never"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/login_picker_list"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
+    </ScrollView>
+
+    <TextView
+        android:id="@+id/login_picker_cancel"
+        style="@style/DyDialogButton.Ghost"
+        android:layout_width="match_parent"
+        android:layout_height="36dp"
+        android:layout_marginTop="@dimen/s3"
+        android:text="取消"
+        android:textSize="@dimen/t_caption" />
+</LinearLayout>

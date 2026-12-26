@@ -1,7 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 刷视频页控制层布局（适配手表小屏尺寸与色板资源） -->
+<!-- 刷视频页控制层：深色毛玻璃控件、上下渐变暗罩、2dp 常驻底线与可展开进度条 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
     xmlns:tools="http://schemas.android.com/tools"
     android:layout_width="match_parent"
     android:layout_height="match_parent">
@@ -10,50 +9,161 @@
         android:id="@+id/iv_thumb"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:scaleType="centerCrop"
-        android:contentDescription="@null"/>
+        android:contentDescription="@null"
+        android:scaleType="centerCrop" />
 
-    <!-- 返回键：放进播放面板，随“点一下画面”的面板显隐；正常上下滑时隐藏 -->
-    <ImageView
-        android:id="@+id/btn_feed_back"
-        android:layout_width="@dimen/ctrl_min"
-        android:layout_height="@dimen/ctrl_min"
-        android:layout_gravity="top|start"
-        android:layout_margin="@dimen/s3"
-        android:background="@drawable/bg_pill"
-        android:contentDescription="返回"
-        android:padding="@dimen/s3"
-        android:scaleType="centerInside"
-        android:src="@drawable/arrow_back"
+    <!-- 上下柔和渐变暗罩：亮色视频上依然保证文字与按钮清晰可读 -->
+    <View
+        android:id="@+id/v_top_scrim"
+        android:layout_width="match_parent"
+        android:layout_height="56dp"
+        android:layout_gravity="top"
+        android:background="@drawable/bg_player_top_scrim"
         android:visibility="gone" />
 
-    <!-- 双击左右 ±10s 轻量视觉提示（0.65s 自动淡隐） -->
+    <View
+        android:id="@+id/v_bottom_scrim"
+        android:layout_width="match_parent"
+        android:layout_height="96dp"
+        android:layout_gravity="bottom"
+        android:background="@drawable/bg_player_bottom_scrim" />
+
+    <!-- 顶栏浮层（随面板显隐）：返回 + 倍速 + 清屏 -->
+    <LinearLayout
+        android:id="@+id/ll_feed_top_bar"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top"
+        android:elevation="7dp"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingStart="@dimen/s3"
+        android:paddingTop="@dimen/s3"
+        android:paddingEnd="@dimen/s3"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/btn_feed_back"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:background="@drawable/bg_player_glass_circle"
+            android:contentDescription="返回"
+            android:padding="9dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/arrow_back" />
+
+        <View
+            android:layout_width="0dp"
+            android:layout_height="1dp"
+            android:layout_weight="1" />
+
+        <TextView
+            android:id="@+id/btn_feed_speed"
+            android:layout_width="wrap_content"
+            android:layout_height="30dp"
+            android:layout_marginEnd="@dimen/s2"
+            android:background="@drawable/bg_player_glass_pill"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center"
+            android:minWidth="46dp"
+            android:paddingHorizontal="10dp"
+            android:text="1.0x"
+            android:textColor="@color/on_video_text"
+            android:textSize="@dimen/t_caption"
+            android:textStyle="bold" />
+
+        <ImageView
+            android:id="@+id/btn_feed_clean"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:background="@drawable/bg_player_glass_circle"
+            android:contentDescription="清屏模式"
+            android:padding="8dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_player_clean" />
+    </LinearLayout>
+
+    <!-- 轻量反馈胶囊（双击 ±10s / 长按 2.0x 倍速 / 表冠音量 / 清屏提示） -->
     <TextView
         android:id="@+id/tv_seek_feedback"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
         android:layout_gravity="top|center_horizontal"
-        android:layout_marginTop="52dp"
-        android:background="@drawable/bg_pill"
-        android:elevation="7dp"
+        android:layout_marginTop="46dp"
+        android:background="@drawable/bg_player_accent_pill"
+        android:elevation="8dp"
         android:paddingHorizontal="@dimen/s4"
-        android:paddingVertical="@dimen/s2"
-        android:textColor="@color/text_primary"
+        android:paddingVertical="5dp"
+        android:textColor="@color/on_video_text"
         android:textSize="@dimen/t_caption"
         android:textStyle="bold"
         android:visibility="gone"
-        tools:text="+10s  00:25" />
+        tools:text="+10s »  00:25" />
 
-    <ImageView
-        android:id="@+id/play_btn"
-        android:layout_width="@dimen/dkplayer_play_btn_size"
-        android:layout_height="@dimen/dkplayer_play_btn_size"
+    <!-- 缓冲加载细环 -->
+    <ProgressBar
+        android:id="@+id/pb_feed_buffering"
+        android:layout_width="32dp"
+        android:layout_height="32dp"
         android:layout_gravity="center"
-        android:background="@drawable/dkplayer_shape_play_bg"
-        android:padding="@dimen/dkplayer_default_spacing"
-        android:src="@drawable/dkplayer_selector_play_button"
-        android:visibility="gone"
-        tools:visibility="visible"/>
+        android:elevation="5dp"
+        android:indeterminate="true"
+        android:indeterminateTint="@color/accent"
+        android:visibility="gone" />
+
+    <!-- 播放失败重试浮层 -->
+    <LinearLayout
+        android:id="@+id/ll_feed_error"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:background="@drawable/bg_player_glass_pill"
+        android:clickable="true"
+        android:elevation="7dp"
+        android:focusable="true"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:paddingHorizontal="14dp"
+        android:paddingVertical="9dp"
+        android:visibility="gone">
+
+        <ImageView
+            android:layout_width="16dp"
+            android:layout_height="16dp"
+            android:layout_marginEnd="6dp"
+            android:contentDescription="@null"
+            android:src="@drawable/ic_player_refresh" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:text="播放失败 · 点此重试"
+            android:textColor="@color/on_video_text"
+            android:textSize="@dimen/t_caption"
+            android:textStyle="bold" />
+    </LinearLayout>
+
+    <!-- 统一深色毛玻璃中心播放/暂停圆钮（彻底取代原库青绿图标） -->
+    <FrameLayout
+        android:id="@+id/fl_play_toggle"
+        android:layout_width="52dp"
+        android:layout_height="52dp"
+        android:layout_gravity="center"
+        android:background="@drawable/bg_player_glass_circle"
+        android:clickable="true"
+        android:elevation="6dp"
+        android:focusable="true"
+        android:visibility="gone">
+
+        <ImageView
+            android:id="@+id/iv_play_state"
+            android:layout_width="24dp"
+            android:layout_height="24dp"
+            android:layout_gravity="center"
+            android:contentDescription="播放/暂停"
+            android:src="@drawable/ic_player_play_selector" />
+    </FrameLayout>
 
     <!-- 右侧操作栏 -->
     <LinearLayout
@@ -62,41 +172,43 @@
         android:layout_height="wrap_content"
         android:layout_gravity="end|center_vertical"
         android:layout_marginEnd="@dimen/feed_bar_margin"
-        android:orientation="vertical"
-        android:gravity="center_horizontal">
+        android:gravity="center_horizontal"
+        android:orientation="vertical">
 
         <ImageView
             android:id="@+id/iv_avatar"
             android:layout_width="@dimen/feed_avatar"
             android:layout_height="@dimen/feed_avatar"
             android:layout_marginBottom="@dimen/feed_action_gap"
-            android:src="@drawable/ic_avatar"
-            android:contentDescription="@null"/>
+            android:contentDescription="@null"
+            android:src="@drawable/ic_avatar" />
 
         <LinearLayout
             android:id="@+id/btn_like"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginBottom="@dimen/feed_action_gap"
-            android:orientation="vertical"
-            android:gravity="center_horizontal"
             android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
             android:padding="@dimen/s2">
+
             <ImageView
                 android:id="@+id/iv_like"
                 android:layout_width="@dimen/feed_action_icon"
                 android:layout_height="@dimen/feed_action_icon"
-                android:src="@drawable/ic_heart"
-                android:contentDescription="点赞"/>
+                android:contentDescription="点赞"
+                android:src="@drawable/ic_heart" />
+
             <TextView
                 android:id="@+id/tv_like_count"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:textColor="@color/on_video_text"
-                android:textSize="@dimen/feed_count_text"
                 android:shadowColor="@color/on_video_shadow"
                 android:shadowRadius="3"
-                tools:text="1.2万"/>
+                android:textColor="@color/on_video_text"
+                android:textSize="@dimen/feed_count_text"
+                tools:text="1.2万" />
         </LinearLayout>
 
         <LinearLayout
@@ -104,25 +216,27 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginBottom="@dimen/feed_action_gap"
-            android:orientation="vertical"
-            android:gravity="center_horizontal"
             android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
             android:padding="@dimen/s2">
+
             <ImageView
                 android:id="@+id/iv_comment"
                 android:layout_width="@dimen/feed_action_icon"
                 android:layout_height="@dimen/feed_action_icon"
-                android:src="@drawable/ic_comment"
-                android:contentDescription="评论"/>
+                android:contentDescription="评论"
+                android:src="@drawable/ic_comment" />
+
             <TextView
                 android:id="@+id/tv_comment_count"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:textColor="@color/on_video_text"
-                android:textSize="@dimen/feed_count_text"
                 android:shadowColor="@color/on_video_shadow"
                 android:shadowRadius="3"
-                tools:text="328"/>
+                android:textColor="@color/on_video_text"
+                android:textSize="@dimen/feed_count_text"
+                tools:text="328" />
         </LinearLayout>
 
         <LinearLayout
@@ -130,101 +244,92 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginBottom="@dimen/feed_action_gap"
-            android:orientation="vertical"
-            android:gravity="center_horizontal"
             android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
             android:padding="@dimen/s2">
+
             <ImageView
                 android:id="@+id/iv_collect"
                 android:layout_width="@dimen/feed_action_icon"
                 android:layout_height="@dimen/feed_action_icon"
-                android:src="@drawable/ic_star"
-                android:contentDescription="收藏"/>
+                android:contentDescription="收藏"
+                android:src="@drawable/ic_star" />
+
             <TextView
                 android:id="@+id/tv_collect_count"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:textColor="@color/on_video_text"
-                android:textSize="@dimen/feed_count_text"
                 android:shadowColor="@color/on_video_shadow"
                 android:shadowRadius="3"
-                tools:text="收藏"/>
+                android:textColor="@color/on_video_text"
+                android:textSize="@dimen/feed_count_text"
+                tools:text="收藏" />
         </LinearLayout>
 
         <LinearLayout
             android:id="@+id/btn_share"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:gravity="center_horizontal"
             android:background="?android:attr/selectableItemBackgroundBorderless"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
             android:padding="@dimen/s2">
+
             <ImageView
                 android:id="@+id/iv_share"
                 android:layout_width="@dimen/feed_action_icon"
                 android:layout_height="@dimen/feed_action_icon"
-                android:src="@drawable/ic_share"
-                android:contentDescription="分享"/>
+                android:contentDescription="分享"
+                android:src="@drawable/ic_share" />
+
             <TextView
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
+                android:shadowColor="@color/on_video_shadow"
+                android:shadowRadius="3"
                 android:text="分享"
                 android:textColor="@color/on_video_text"
-                android:textSize="@dimen/feed_count_text"
-                android:shadowColor="@color/on_video_shadow"
-                android:shadowRadius="3"/>
+                android:textSize="@dimen/feed_count_text" />
         </LinearLayout>
     </LinearLayout>
 
-    <!-- 标题：单行放不下时自己滚（MarqueeTextView 不依赖焦点——刷视频页没有可聚焦控件，
-         原生 marquee 的 selected=true 写法在这里根本不会动） -->
+    <!-- 底部标题：置于渐变暗罩之上，避免贴底裁切 -->
     <com.dywatch.app.ui.MarqueeTextView
         android:id="@+id/tv_title"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom"
-        android:layout_marginEnd="62dp"
-        android:padding="@dimen/s5"
-        android:textSize="@dimen/t_lede"
+        android:layout_marginStart="12dp"
+        android:layout_marginEnd="58dp"
+        android:layout_marginBottom="12dp"
+        android:elevation="5dp"
         android:lineSpacingExtra="@dimen/s1"
-        android:textColor="@color/on_video_text"
         android:shadowColor="@color/on_video_shadow"
         android:shadowRadius="4"
+        android:textColor="@color/on_video_text"
+        android:textSize="@dimen/t_lede"
+        tools:text="@作者  标题标题标题" />
+
+    <!-- 常驻 2dp 极细底边进度线（面板隐藏时低干扰呈现播放进度） -->
+    <ProgressBar
+        android:id="@+id/pb_mini_progress"
+        style="?android:attr/progressBarStyleHorizontal"
+        android:layout_width="match_parent"
+        android:layout_height="2dp"
+        android:layout_gravity="bottom"
         android:elevation="5dp"
-        tools:text="标题标题标题"/>
+        android:max="1000"
+        android:progressDrawable="@drawable/feed_mini_progress" />
 
-    <!-- 播放控制面板：置于 TikTokView 顶层直接子视图以确保触摸优先 -->
-    <FrameLayout
-        android:id="@+id/fl_play_toggle"
-        android:layout_width="@dimen/ctrl_lg"
-        android:layout_height="@dimen/ctrl_lg"
-        android:layout_gravity="center"
-        android:background="@drawable/bg_action_circle"
-        android:clickable="true"
-        android:focusable="true"
-        android:elevation="6dp"
-        android:visibility="gone">
-
-        <ImageView
-            android:id="@+id/iv_play_state"
-            android:layout_width="28dp"
-            android:layout_height="28dp"
-            android:layout_gravity="center"
-            android:src="@drawable/dkplayer_selector_play_button"
-            android:contentDescription="播放/暂停" />
-    </FrameLayout>
-
-    <!--
-      进度面板：上方极简时间显示（拖动时实时预览目标秒数），下方「全屏键 + 进度条」。
-      整体由 TikTokView.onSizeChanged 收窄到父宽 76% 居中，避免圆屏边缘裁切。
-    -->
+    <!-- 展开后的进度面板：上方时间胶囊，下方全屏键 + 纤细带圆点滑块进度条 -->
     <LinearLayout
         android:id="@+id/ll_progress_row"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_gravity="bottom|center_horizontal"
-        android:layout_marginBottom="18dp"
-        android:elevation="6dp"
+        android:layout_marginBottom="14dp"
+        android:elevation="7dp"
         android:gravity="center_horizontal"
         android:orientation="vertical"
         android:visibility="gone">
@@ -233,9 +338,10 @@
             android:id="@+id/tv_progress_time"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
-            android:layout_marginBottom="@dimen/s1"
-            android:shadowColor="@color/on_video_shadow"
-            android:shadowRadius="3"
+            android:layout_marginBottom="4dp"
+            android:background="@drawable/bg_player_glass_pill"
+            android:paddingHorizontal="10dp"
+            android:paddingVertical="2dp"
             android:textColor="@color/on_video_text"
             android:textSize="@dimen/t_caption"
             android:textStyle="bold"
@@ -249,24 +355,32 @@
 
             <ImageView
                 android:id="@+id/btn_fullscreen"
-                android:layout_width="@dimen/ctrl_min"
-                android:layout_height="@dimen/ctrl_min"
-                android:background="?android:attr/selectableItemBackgroundBorderless"
+                android:layout_width="34dp"
+                android:layout_height="34dp"
+                android:layout_marginEnd="6dp"
+                android:background="@drawable/bg_player_glass_circle"
                 android:contentDescription="全屏"
-                android:padding="@dimen/s3"
+                android:padding="8dp"
+                android:scaleType="centerInside"
                 android:src="@drawable/ic_fullscreen" />
 
             <SeekBar
                 android:id="@+id/sb_progress"
                 android:layout_width="0dp"
-                android:layout_height="28dp"
+                android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:background="@null"
                 android:max="1000"
-                android:minHeight="0dp"
+                android:maxHeight="12dp"
+                android:minHeight="12dp"
+                android:paddingStart="8dp"
+                android:paddingTop="8dp"
+                android:paddingEnd="8dp"
+                android:paddingBottom="8dp"
                 android:progressDrawable="@drawable/feed_seek_bar"
                 android:splitTrack="false"
-                android:thumb="@null" />
+                android:thumb="@drawable/feed_seek_thumb"
+                android:thumbOffset="6dp" />
         </LinearLayout>
     </LinearLayout>
 

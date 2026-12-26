@@ -35,15 +35,22 @@ public class MediaRowAdapter extends RecyclerView.Adapter<MediaRowAdapter.Holder
         public final String imageUrl;
         public final Object payload;
         public final int kind;
+        public final String badge;
 
         public Item(String title, String meta, String summary, String imageUrl,
                     Object payload, int kind) {
+            this(title, meta, summary, imageUrl, payload, kind, "");
+        }
+
+        public Item(String title, String meta, String summary, String imageUrl,
+                    Object payload, int kind, String badge) {
             this.title = title;
             this.meta = meta;
             this.summary = summary;
             this.imageUrl = imageUrl;
             this.payload = payload;
             this.kind = kind;
+            this.badge = badge == null ? "" : badge;
         }
     }
 
@@ -93,11 +100,16 @@ public class MediaRowAdapter extends RecyclerView.Adapter<MediaRowAdapter.Holder
         holder.title.setSingleLine(item.kind != KIND_VIDEO);
         holder.title.setMaxLines(item.kind == KIND_VIDEO ? 2 : 1);
         // 搜索历史是纯文字行：没有图标列，标题占满整行。
-        holder.image.setVisibility(item.kind == KIND_HISTORY ? View.GONE : View.VISIBLE);
+        holder.thumbWrap.setVisibility(item.kind == KIND_HISTORY ? View.GONE : View.VISIBLE);
         holder.title.setText(item.title == null ? "" : item.title);
         holder.meta.setText(item.meta == null ? "" : item.meta);
         holder.summary.setText(item.summary == null ? "" : item.summary);
         holder.summary.setVisibility(TextUtils.isEmpty(item.summary) ? View.GONE : View.VISIBLE);
+        if (holder.duration != null) {
+            boolean showBadge = item.kind == KIND_VIDEO && !TextUtils.isEmpty(item.badge);
+            holder.duration.setText(item.badge);
+            holder.duration.setVisibility(showBadge ? View.VISIBLE : View.GONE);
+        }
 
         // 媒体卡片文字应用正文字号缩放
         Fonts.scale(holder.title, R.dimen.t_card_title);
@@ -105,6 +117,7 @@ public class MediaRowAdapter extends RecyclerView.Adapter<MediaRowAdapter.Holder
         Fonts.scale(holder.summary, R.dimen.t_card_summary);
         bindImage(holder, item);
 
+        PressScale.attach(holder.itemView);
         holder.itemView.setOnClickListener(v -> {
             if (mClick != null) mClick.onClick(item.payload);
         });
@@ -116,11 +129,11 @@ public class MediaRowAdapter extends RecyclerView.Adapter<MediaRowAdapter.Holder
             return;
         }
         boolean video = item.kind == KIND_VIDEO;
-        int width = video ? 89 : 38;
-        int height = video ? 63 : 38;
-        holder.image.getLayoutParams().width = Rows.dp(holder.image.getContext(), width);
-        holder.image.getLayoutParams().height = Rows.dp(holder.image.getContext(), height);
-        holder.image.requestLayout();
+        int width = video ? 88 : 38;
+        int height = video ? 62 : 38;
+        holder.thumbWrap.getLayoutParams().width = Rows.dp(holder.thumbWrap.getContext(), width);
+        holder.thumbWrap.getLayoutParams().height = Rows.dp(holder.thumbWrap.getContext(), height);
+        holder.thumbWrap.requestLayout();
 
         holder.image.setBackgroundColor(androidx.core.content.ContextCompat.getColor(
                 holder.image.getContext(), R.color.bg_surface));
@@ -186,14 +199,18 @@ public class MediaRowAdapter extends RecyclerView.Adapter<MediaRowAdapter.Holder
     }
 
     public static class Holder extends RecyclerView.ViewHolder {
+        final View thumbWrap;
         final ImageView image;
+        final TextView duration;
         final TextView title;
         final TextView meta;
         final TextView summary;
 
         Holder(@NonNull View itemView) {
             super(itemView);
+            thumbWrap = itemView.findViewById(R.id.media_row_thumb_wrap);
             image = itemView.findViewById(R.id.media_row_image);
+            duration = itemView.findViewById(R.id.media_row_duration);
             title = itemView.findViewById(R.id.media_row_title);
             meta = itemView.findViewById(R.id.media_row_meta);
             summary = itemView.findViewById(R.id.media_row_summary);

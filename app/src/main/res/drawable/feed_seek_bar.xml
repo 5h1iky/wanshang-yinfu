@@ -1,29 +1,32 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 播放进度条样式：12dp 圆角轨道，保留 SeekBar 触控高度 -->
+<!-- 纤细播放进度条（API 1+ 通用 inset 居中 4dp 轨道，与 12dp 滑块完美对齐） -->
 <layer-list xmlns:android="http://schemas.android.com/apk/res/android">
-    <item android:id="@android:id/background"
-          android:top="8dp" android:bottom="8dp">
-        <shape>
-            <corners android:radius="6dp" />
-            <solid android:color="#4DFFFFFF" />
-        </shape>
-    </item>
-    <item android:id="@android:id/secondaryProgress"
-          android:top="8dp" android:bottom="8dp">
-        <clip>
+    <item android:id="@android:id/background">
+        <inset android:insetTop="4dp" android:insetBottom="4dp">
             <shape>
-                <corners android:radius="6dp" />
-                <solid android:color="#80FFFFFF" />
+                <corners android:radius="2dp" />
+                <solid android:color="#40FFFFFF" />
             </shape>
-        </clip>
+        </inset>
     </item>
-    <item android:id="@android:id/progress"
-          android:top="8dp" android:bottom="8dp">
-        <clip>
-            <shape>
-                <corners android:radius="6dp" />
-                <solid android:color="@color/accent" />
-            </shape>
-        </clip>
+    <item android:id="@android:id/secondaryProgress">
+        <inset android:insetTop="4dp" android:insetBottom="4dp">
+            <clip>
+                <shape>
+                    <corners android:radius="2dp" />
+                    <solid android:color="#73FFFFFF" />
+                </shape>
+            </clip>
+        </inset>
+    </item>
+    <item android:id="@android:id/progress">
+        <inset android:insetTop="4dp" android:insetBottom="4dp">
+            <clip>
+                <shape>
+                    <corners android:radius="2dp" />
+                    <solid android:color="@color/accent" />
+                </shape>
+            </clip>
+        </inset>
     </item>
 </layer-list>
