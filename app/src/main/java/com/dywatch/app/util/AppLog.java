@@ -20,6 +20,8 @@ public final class AppLog {
     private static final ArrayDeque<String> RING = new ArrayDeque<>();
     private static final int MAX = 200;
     private static Context sCtx;
+    private static volatile boolean sLogcatEnabled;
+    private static final Object FILE_IO_LOCK = new Object();
 
     /** 落盘日志大小上限与裁剪保留大小（按行对齐截断，防止占用手表存储） */
     private static final long MAX_FILE_BYTES = 256 * 1024L;
@@ -44,16 +46,24 @@ public final class AppLog {
 
     public static synchronized void init(Context ctx) {
         sCtx = ctx.getApplicationContext();
-        // 启动时就先看一次（上次运行可能已经涨过线）
         try {
-            java.io.File f = new java.io.File(sCtx.getFilesDir(), LOG_FILE);
-            long len = f.length();
-            if (len > MAX_FILE_BYTES) {
-                trim(f, KEEP_FILE_BYTES);
-                len = f.length();
-            }
-            sFileLen = len;
+            sLogcatEnabled = (sCtx.getApplicationInfo().flags
+                    & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0;
         } catch (Throwable ignored) {
+            sLogcatEnabled = false;
+        }
+        // 启动时就先看一次（上次运行可能已经涨过线）
+        synchronized (FILE_IO_LOCK) {
+            try {
+                java.io.File f = new java.io.File(sCtx.getFilesDir(), LOG_FILE);
+                long len = f.length();
+                if (len > MAX_FILE_BYTES) {
+                    trim(f, KEEP_FILE_BYTES);
+                    len = f.length();
+                }
+                sFileLen = len;
+            } catch (Throwable ignored) {
+            }
         }
     }
 
@@ -61,10 +71,12 @@ public final class AppLog {
         String line = STAMP.format(new Date()) + " [" + tag + "] " + msg;
         RING.addLast(line);
         while (RING.size() > MAX) RING.removeFirst();
-        // 系统日志（让 adb logcat 能看到；失败不影响落盘）——保持同步，诊断不能有延迟
-        try {
-            android.util.Log.i(LOGCAT_TAG, line);
-        } catch (Throwable ignored) {
+        // 仅在可调试构建同步输出至 logcat，正式发布包仅落盘至应用私有目录
+        if (sLogcatEnabled) {
+            try {
+                android.util.Log.i(LOGCAT_TAG, line);
+            } catch (Throwable ignored) {
+            }
         }
         if (sCtx == null) return;
         PENDING.addLast(line);
@@ -135,17 +147,14 @@ public final class AppLog {
         try {
             byte[] bytes = batch.getBytes("UTF-8");
             java.io.File f = new java.io.File(ctx.getFilesDir(), LOG_FILE);
-            synchronized (AppLog.class) {
+            synchronized (FILE_IO_LOCK) {
                 if (sFileLen < 0) sFileLen = f.length();
-                // 到线才查真长度并裁剪（不再每条日志都 stat 一次）
                 if (sFileLen > MAX_FILE_BYTES) {
                     if (trim(f, KEEP_FILE_BYTES)) sFileLen = f.length();
                 }
-            }
-            try (FileOutputStream fos = ctx.openFileOutput(LOG_FILE, Context.MODE_APPEND)) {
-                fos.write(bytes);
-            }
-            synchronized (AppLog.class) {
+                try (FileOutputStream fos = ctx.openFileOutput(LOG_FILE, Context.MODE_APPEND)) {
+                    fos.write(bytes);
+                }
                 sFileLen += bytes.length;
             }
         } catch (Throwable ignored) {

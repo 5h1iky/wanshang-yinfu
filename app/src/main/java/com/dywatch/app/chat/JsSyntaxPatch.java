@@ -184,10 +184,11 @@ public final class JsSyntaxPatch {
 
         for (int i = 0; i < len; i++) {
             char c = sb.charAt(i);
-            // 注释/字符串状态推进（不依赖它返回值，因为我们还要数花括号）
+            // 字符串与注释内的花括号和分号一律忽略，避免破坏类体层级或篡改字符串字面量
             boolean code = sc.feed(sb, i);
+            if (!code) continue;
 
-            if (code && !pendingClass && c == 'c' && matchesAt(sb, i, "class")) {
+            if (!pendingClass && c == 'c' && matchesAt(sb, i, "class")) {
                 char before = i > 0 ? sb.charAt(i - 1) : 0;
                 char after = i + 5 < len ? sb.charAt(i + 5) : 0;
                 if (!isIdPart(before) && (after == 0 || !isIdPart(after))) {

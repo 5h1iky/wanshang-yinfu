@@ -16,6 +16,7 @@ public class CommentImageSaverTest {
     public void isSafeDownloadUrl_acceptsOnlyHttps() {
         assertTrue(CommentImageSaver.isSafeDownloadUrl("https://p3-sign.douyinpic.com/a.jpeg"));
         assertFalse(CommentImageSaver.isSafeDownloadUrl("http://p3-sign.douyinpic.com/a.jpeg"));
+        assertFalse(CommentImageSaver.isSafeDownloadUrl("https://evil.example/a.jpeg"));
         assertFalse(CommentImageSaver.isSafeDownloadUrl("file:///sdcard/a.jpg"));
         assertFalse(CommentImageSaver.isSafeDownloadUrl("javascript:alert(1)"));
         assertFalse(CommentImageSaver.isSafeDownloadUrl(""));
@@ -34,6 +35,8 @@ public class CommentImageSaverTest {
         CommentImageSaver.ImageFormat pFmt = CommentImageSaver.detectFormat("", "", png);
         assertNotNull(pFmt);
         assertEquals("png", pFmt.ext);
+        assertNull("PNG 魔数配 text/html 必须拒绝",
+                CommentImageSaver.detectFormat("text/html; charset=utf-8", "", png));
 
         byte[] gif = "GIF89a000000".getBytes(StandardCharsets.US_ASCII);
         CommentImageSaver.ImageFormat gFmt = CommentImageSaver.detectFormat("", "", gif);
@@ -47,6 +50,8 @@ public class CommentImageSaverTest {
 
         byte[] html = "<html>403 Forbidden</html>".getBytes(StandardCharsets.US_ASCII);
         assertNull(CommentImageSaver.detectFormat("text/html", "https://x/a.jpg", html));
+        assertNull("伪造 image/jpeg 配 HTML 正文必须拒绝",
+                CommentImageSaver.detectFormat("image/jpeg", "https://x/a.jpg", html));
         assertNull(CommentImageSaver.detectFormat("image/jpeg", "https://x/a.jpg", new byte[]{1, 2, 3}));
     }
 }

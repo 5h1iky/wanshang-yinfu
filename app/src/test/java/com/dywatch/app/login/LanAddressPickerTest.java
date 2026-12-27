@@ -13,6 +13,10 @@ public class LanAddressPickerTest {
         assertTrue(LanAddressPicker.score("rmnet_data0", new byte[]{10, 42, 0, 8}, false, false, true, false) <= 0);
         assertTrue(LanAddressPicker.score("tun0", new byte[]{10, 8, 0, 2}, false, false, true, false) <= 0);
         assertTrue(LanAddressPicker.score("ccmni0", new byte[]{(byte) 192, (byte) 168, 1, 2}, false, false, true, false) <= 0);
+        assertTrue(LanAddressPicker.score("seth_lte0", new byte[]{(byte) 192, (byte) 168, 1, 2}, false, false, true, false) <= 0);
+        assertTrue(LanAddressPicker.score("wwan0", new byte[]{(byte) 192, (byte) 168, 1, 2}, false, false, true, false) <= 0);
+        assertTrue(LanAddressPicker.score("clat4", new byte[]{(byte) 192, (byte) 168, 1, 2}, false, false, true, false) <= 0);
+        assertTrue(LanAddressPicker.score("svnet0", new byte[]{(byte) 192, (byte) 168, 1, 2}, false, false, true, false) <= 0);
         assertTrue(LanAddressPicker.score("wlan0", new byte[]{8, 8, 8, 8}, false, false, false, false) <= 0);
     }
 

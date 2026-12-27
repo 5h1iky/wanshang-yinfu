@@ -108,7 +108,8 @@
             android:focusable="true"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="@dimen/s4">
+            android:paddingStart="@dimen/s4"
+            android:paddingEnd="@dimen/s4">
 
             <ImageView
                 android:layout_width="20dp"
@@ -139,7 +140,8 @@
             android:background="@drawable/bg_settings_row"
             android:gravity="center_vertical"
             android:orientation="horizontal"
-            android:paddingHorizontal="@dimen/s4">
+            android:paddingStart="@dimen/s4"
+            android:paddingEnd="@dimen/s4">
 
             <ImageView
                 android:layout_width="20dp"

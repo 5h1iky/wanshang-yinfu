@@ -142,4 +142,29 @@ public class ConvPeerTest {
         assertEquals(1672502400010000L, msgs.get(0).indexInConversation);
         assertEquals(1790332455891L, msgs.get(0).timeMs);
     }
+
+    @Test
+    public void readReceiptIsHiddenAndConvResolverDoesNotFallbackOnAuthoritativeIdMiss() {
+        ImModels.Conv c = new ImModels.Conv();
+        c.id = "0:1:100:200";
+        c.nickname = "好友A";
+        ImModels.Msg visible = new ImModels.Msg();
+        visible.type = 7;
+        visible.text = "你好";
+        visible.timeMs = 1000L;
+        ImModels.Msg receipt = new ImModels.Msg();
+        receipt.type = 50001;
+        receipt.text = "[已读]";
+        receipt.timeMs = 2000L;
+        c.recent.add(visible);
+        c.recent.add(receipt);
+        assertTrue(visible.isVisible());
+        assertFalse(receipt.isVisible());
+        assertEquals("你好", c.lastText());
+        assertEquals(1000L, c.lastTimeMs());
+
+        java.util.List<ImModels.Conv> convs = java.util.Collections.singletonList(c);
+        assertEquals(null, ConvResolver.resolve(convs, "0:1:100:999", "好友A"));
+        assertEquals(c, ConvResolver.resolve(convs, "0:1:100:200", ""));
+    }
 }

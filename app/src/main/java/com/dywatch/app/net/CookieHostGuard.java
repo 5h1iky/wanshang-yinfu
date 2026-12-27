@@ -15,25 +15,34 @@ import okhttp3.Response;
 public final class CookieHostGuard implements Interceptor {
 
     private final String[] allowed;
+    private final boolean requireHttps;
 
     public CookieHostGuard() {
         this.allowed = null;
+        this.requireHttps = true;
     }
 
-    /** 仅供单测注入自定义白名单 */
+    /** 仅供单测注入自定义白名单（本地回环模拟 HTTP 跳转场景） */
     CookieHostGuard(String[] allowed) {
+        this(allowed, false);
+    }
+
+    /** 仅供单测同时校验自定义白名单与 HTTPS 约束 */
+    CookieHostGuard(String[] allowed, boolean requireHttps) {
         this.allowed = allowed;
+        this.requireHttps = requireHttps;
     }
 
     @Override
     public Response intercept(Chain chain) throws java.io.IOException {
         Request req = chain.request();
         if (req.header("Cookie") != null) {
+            boolean schemeOk = !requireHttps || req.isHttps();
             String host = req.url().host();
-            boolean ok = (allowed == null)
+            boolean hostOk = (allowed == null)
                     ? WebOriginPolicy.isTrustedCookieHost(host)
                     : WebOriginPolicy.matchesHost(host, allowed);
-            if (!ok) {
+            if (!schemeOk || !hostOk) {
                 req = req.newBuilder().removeHeader("Cookie").build();
             }
         }

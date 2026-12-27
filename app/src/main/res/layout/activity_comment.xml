@@ -5,6 +5,7 @@
   光 chrome 就吃掉约 90dp；现在页头 22dp、提示行只在加载/空/失败时出现，省下的都换成评论内容。
 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/bg_base"
@@ -18,8 +19,10 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="@color/scrim"
-        android:paddingHorizontal="@dimen/s4"
-        android:paddingVertical="@dimen/s2"
+        android:paddingStart="@dimen/s4"
+        android:paddingEnd="@dimen/s4"
+        android:paddingTop="@dimen/s2"
+        android:paddingBottom="@dimen/s2"
         android:textColor="@color/accent"
         android:textSize="@dimen/t_caption"
         android:visibility="gone" />
@@ -47,7 +50,8 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:gravity="center"
-        android:paddingVertical="@dimen/s2"
+        android:paddingTop="@dimen/s2"
+        android:paddingBottom="@dimen/s2"
         android:textColor="@color/text_muted"
         android:textSize="@dimen/t_caption"
         android:visibility="gone" />
@@ -61,8 +65,10 @@
         android:background="@color/bg_surface"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="@dimen/s3"
-        android:paddingVertical="@dimen/s2">
+        android:paddingStart="@dimen/s3"
+        android:paddingEnd="@dimen/s3"
+        android:paddingTop="@dimen/s2"
+        android:paddingBottom="@dimen/s2">
 
         <!-- 输入框：同聊天页，去掉固定高度（原 42dp 固定 → 字号调大即切字） -->
         <EditText
@@ -91,7 +97,7 @@
             android:layout_height="@dimen/input_min_h"
             android:layout_marginStart="@dimen/s2"
             android:background="@drawable/bg_pill"
-            android:backgroundTint="@null"
+            app:backgroundTint="@null"
             android:minWidth="@dimen/ctrl_min"
             android:paddingStart="@dimen/s4"
             android:paddingEnd="@dimen/s4"
@@ -106,10 +112,11 @@
         android:id="@+id/btn_comments_more"
         android:layout_width="match_parent"
         android:layout_height="@dimen/ctrl_min"
-        android:layout_marginHorizontal="@dimen/s3"
+        android:layout_marginStart="@dimen/s3"
+        android:layout_marginEnd="@dimen/s3"
         android:layout_marginBottom="@dimen/s2"
         android:background="@drawable/bg_settings_row"
-        android:backgroundTint="@null"
+        app:backgroundTint="@null"
         android:text="加载更多评论"
         android:textColor="@color/accent"
         android:textSize="@dimen/t_body"

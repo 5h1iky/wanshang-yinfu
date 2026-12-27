@@ -16,11 +16,7 @@ import static com.danikula.videocache.Preconditions.checkNotNull;
  */
 class ProxyCache {
 
-    /**
-     * 2026-11-07：原来只允许 1 次失败，且没有总等待上限——源站/缓存线程卡住时
-     * 播放器会永远停在缓冲。现在允许 3 次连续失败（有数据进展就重新计数），
-     * 并且每次 read 请求最多等待 {@link #DEFAULT_MAX_WAIT_MS}。
-     */
+    /** 允许最多 3 次连续读取失败（有数据进展即重置），单次 read 最多等待 DEFAULT_MAX_WAIT_MS */
     private static final int MAX_READ_SOURCE_ATTEMPTS = 3;
     private static final long DEFAULT_MAX_WAIT_MS = 30_000L;
     private static final long WAIT_INTERVAL_MS = 1_000L;
@@ -167,7 +163,7 @@ class ProxyCache {
                 offset += readBytes;
                 notifyNewCacheDataAvailable(offset, sourceAvailable);
             }
-            tryComplete();
+            tryComplete(offset, sourceAvailable);
             onSourceRead();
         } catch (Throwable e) {
             readSourceErrorsCount.incrementAndGet();
@@ -184,9 +180,12 @@ class ProxyCache {
         onCachePercentsAvailableChanged(percentsAvailable);
     }
 
-    private void tryComplete() throws ProxyCacheException {
+    private void tryComplete(long readOffset, long sourceAvailable) throws ProxyCacheException {
         synchronized (stopLock) {
-            if (!isStopped() && cache.available() == source.length()) {
+            if (isStopped()) return;
+            long expected = sourceAvailable >= 0 ? sourceAvailable : source.length();
+            if ((expected >= 0 && cache.available() == expected)
+                    || (expected < 0 && readOffset > 0 && cache.available() == readOffset)) {
                 cache.complete();
             }
         }

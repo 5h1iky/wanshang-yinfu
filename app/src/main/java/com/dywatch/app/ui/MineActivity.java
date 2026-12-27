@@ -8,20 +8,17 @@ import android.widget.Button;
 import android.widget.TextView;
 
 import com.dywatch.app.R;
+import com.dywatch.app.feed.FeedListTransfer;
 import com.dywatch.app.feed.FeedVideo;
 import com.dywatch.app.feed.HistoryStore;
 import com.dywatch.app.login.LoginManager;
 import com.dywatch.app.net.DouyinApi;
+import com.dywatch.app.net.NetClients;
 import com.dywatch.app.net.PageResult;
-import com.dywatch.app.sign.Signer;
 import com.dywatch.app.util.AppLog;
 import com.dywatch.app.util.InFlightGuard;
 
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 
 public class MineActivity extends UiActivity {
@@ -150,12 +147,9 @@ public class MineActivity extends UiActivity {
                         @Override
                         public void run() {
                             mLoading = false;
-                            if (mTab != tab) return; // 请求回来时已切到“看过”，别覆盖当前列表
-                            // 记录服务端下一页游标：播放页续拉喜欢列表时用它，
-                            // 不能再用 mVideos.size() 冒充 max_cursor。
+                            if (isFinishing() || isDestroyed() || mTab != tab) return;
                             mLikesCursor = page.cursor();
                             mLikesHasMore = page.hasMore();
-                            // 成功路径也落一行：只记失败的话，"列表是空的"到底是没数据还是没拉到就分不清
                             AppLog.i("mine", "喜欢列表拉到 " + list.size() + " 条，hasMore="
                                     + mLikesHasMore);
                             show(list, "还没有喜欢过的视频");
@@ -165,12 +159,12 @@ public class MineActivity extends UiActivity {
                     if (LoginManager.isSessionExpiredMessage(e.getMessage())) {
                         LoginManager.markSessionExpired(MineActivity.this, "mine");
                     }
-                    AppLog.i("mine", "喜欢列表失败: " + e);
+                    AppLog.i("mine", "喜欢列表失败: " + e.getClass().getSimpleName());
                     runOnUiThread(new Runnable() {
                         @Override
                         public void run() {
                             mLoading = false;
-                            if (mTab != tab) return; // 别把喜欢页的风控提示带到已切换的“看过”页
+                            if (isFinishing() || isDestroyed() || mTab != tab) return;
                             Loading.show(MineActivity.this, false);
                             hintAction(com.dywatch.app.net.DouyinApi.friendlyMessage(e) + " · 点此重试",
                                     new View.OnClickListener() {
@@ -241,7 +235,8 @@ public class MineActivity extends UiActivity {
                         }
                     } catch (Exception e) {
                         // 换址失败就带 stub 进去（播放页自己会再试/报错，而不是黑屏）
-                        AppLog.i("mine", "换址失败 " + stub.awemeId + ": " + e.getMessage());
+                        AppLog.i("mine", "换址失败 aweme=" + stub.awemeId
+                                + " err=" + e.getClass().getSimpleName());
                     }
                     final FeedVideo resolvedOne = playable;
                     runOnUiThread(new Runnable() {
@@ -251,19 +246,16 @@ public class MineActivity extends UiActivity {
                             if (isFinishing() || isDestroyed()) return;
                             Loading.show(MineActivity.this, false);
                             clearHint();
-                            // 进播放页的列表 = 点击时的历史快照，只把当前条换成换好址的版本。
-                            // 其余条目在播放页里按需换址（FeedActivity 已实现单条换址路径）。
                             java.util.List<FeedVideo> list = new ArrayList<>(snapshot);
                             if (targetIndex >= 0 && targetIndex < list.size()) {
                                 list.set(targetIndex, resolvedOne);
                             }
                             android.content.Intent it = new android.content.Intent(MineActivity.this,
                                     com.dywatch.app.feed.FeedActivity.class);
-                            it.putExtra(com.dywatch.app.feed.FeedActivity.EXTRA_VIDEO_LIST,
-                                    new ArrayList<>(list));
+                            it.putExtra(FeedListTransfer.EXTRA_TRANSFER_TOKEN,
+                                    FeedListTransfer.put(list));
                             it.putExtra(com.dywatch.app.feed.FeedActivity.EXTRA_START_INDEX,
                                     Math.max(0, targetIndex));
-                            // 标记"需要按需换址"，让播放页知道这些条目可能没有播放地址
                             it.putExtra("need_detail_resolve", true);
                             startActivity(it);
                         }
@@ -274,8 +266,8 @@ public class MineActivity extends UiActivity {
         }
         android.content.Intent it = new android.content.Intent(this,
                 com.dywatch.app.feed.FeedActivity.class);
-        it.putExtra(com.dywatch.app.feed.FeedActivity.EXTRA_VIDEO_LIST,
-                new ArrayList<>(mVideos));
+        it.putExtra(FeedListTransfer.EXTRA_TRANSFER_TOKEN,
+                FeedListTransfer.put(mVideos));
         it.putExtra(com.dywatch.app.feed.FeedActivity.EXTRA_START_INDEX, index);
         if (mTab == TAB_LIKE) {
             com.dywatch.app.feed.VideoSource source =
@@ -288,21 +280,8 @@ public class MineActivity extends UiActivity {
 
     private synchronized DouyinApi ensureApi() throws Exception {
         if (mApi != null) return mApi;
-        mApi = new DouyinApi(new Signer(Arrays.asList(
-                readAll(getAssets().open("sign/utils.js")),
-                readAll(getAssets().open("sign/sm3.js")),
-                readAll(getAssets().open("sign/vm_decode.js")))));
-        mApi.setSessionCookie(LoginManager.getCookies(this));
+        mApi = NetClients.createDouyinApi(this);
         return mApi;
-    }
-
-    private static String readAll(InputStream is) throws IOException {
-        ByteArrayOutputStream bos = new ByteArrayOutputStream();
-        byte[] buf = new byte[8192];
-        int n;
-        while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
-        is.close();
-        return new String(bos.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
     }
 
     private void hint(String text) {

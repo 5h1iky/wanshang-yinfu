@@ -17,6 +17,7 @@ import androidx.annotation.NonNull;
 import androidx.viewpager.widget.PagerAdapter;
 
 import com.bumptech.glide.Glide;
+import com.bumptech.glide.load.DecodeFormat;
 import com.dywatch.app.R;
 import com.dywatch.app.cache.PreloadManager;
 
@@ -96,6 +97,7 @@ public class FeedAdapter extends PagerAdapter {
         PreloadManager.getInstance(context).addPreloadTask(item.playUrl, position);
         Glide.with(context)
                 .load(item.coverUrl)
+                .format(DecodeFormat.PREFER_RGB_565)
                 .placeholder(android.R.color.black)
                 .listener(imageLog("封面", item.awemeId))
                 .into(viewHolder.mThumb);
@@ -207,7 +209,7 @@ public class FeedAdapter extends PagerAdapter {
                                         @NonNull com.bumptech.glide.request.target.Target<android.graphics.drawable.Drawable> target,
                                         boolean isFirstResource) {
                 com.dywatch.app.util.AppLog.i("feed", what + "加载失败 aweme=" + awemeId
-                        + " err=" + (e == null ? "?" : e.getMessage()));
+                        + " err=" + (e == null ? "?" : e.getClass().getSimpleName()));
                 return false;   // 交回 Glide 继续走 error 占位图
             }
 

@@ -12,6 +12,20 @@
   window.__dyShim = true;
   window.__dywatch_key = 'kernel';
 
+  window.__dyPendingStore = {
+    save: function (action) {
+      send({ type: 'savePendingAction', action: action });
+    },
+    take: function (cb) {
+      var p = send({ type: 'takePendingAction' });
+      if (p && typeof p.then === 'function') {
+        p.then(function (act) {
+          if (act && typeof cb === 'function') cb(act);
+        }, function () { /* ignore */ });
+      }
+    }
+  };
+
   function send(msg) {
     try {
       return browser.runtime.sendMessage(msg);

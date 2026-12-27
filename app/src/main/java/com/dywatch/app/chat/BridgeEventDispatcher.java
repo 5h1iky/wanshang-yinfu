@@ -25,6 +25,7 @@ final class BridgeEventDispatcher {
         void onComments(List<Comment> list);
         void onCommentsMore(List<Comment> list, boolean atEnd);
         void onAuth(boolean ok, String message);
+        default void onAuthPending(String message) {}
         void onSent(String reqId, boolean ok, String note);
         void onActionFinal(String reqId, String action, boolean ok, String before, String after, String detail);
         void onNavigation(String type);
@@ -54,9 +55,14 @@ final class BridgeEventDispatcher {
             } else if ("commentsMore".equals(type)) {
                 sink.onCommentsMore(parseComments(optArray(o, "items")), optBool(o, "atEnd", false));
             } else if ("auth".equals(type)) {
-                boolean ok = optBool(o, "ok", false);
-                String msg = ok ? ("已登录 " + optString(o, "user")) : optString(o, "message");
-                sink.onAuth(ok, msg);
+                JsonElement okEl = o.get("ok");
+                if (okEl == null || okEl.isJsonNull()) {
+                    sink.onAuthPending(optString(o, "message"));
+                } else {
+                    boolean ok = optBool(o, "ok", false);
+                    String msg = ok ? ("已登录 " + optString(o, "user")) : optString(o, "message");
+                    sink.onAuth(ok, msg);
+                }
             } else if ("sent".equals(type)) {
                 sink.onSent(optString(o, "reqId"), optBool(o, "ok", false), optString(o, "note"));
             } else if ("action".equals(type)) {

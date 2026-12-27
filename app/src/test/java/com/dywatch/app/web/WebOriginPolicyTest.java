@@ -82,4 +82,17 @@ public class WebOriginPolicyTest {
         assertTrue(WebOriginPolicy.isAboutBlank("  ABOUT:BLANK "));
         assertFalse(WebOriginPolicy.isAboutBlank("about:blank?x=1"));
     }
+
+    @Test
+    public void trustedStaticJsAndImagePoliciesEnforceHttpsAndAllowlist() {
+        assertFalse(WebOriginPolicy.isTrustedCookieUrl("http://www.douyin.com/x"));
+        assertTrue(WebOriginPolicy.isTrustedStaticJsUrl("https://lf3-cdn-tos.bytegoofy.com/pcim/static/js/a.js"));
+        assertFalse(WebOriginPolicy.isTrustedStaticJsUrl("http://lf3-cdn-tos.bytegoofy.com/pcim/static/js/a.js"));
+        assertFalse(WebOriginPolicy.isTrustedStaticJsUrl("https://evil.com/pcim/static/js/a.js"));
+
+        assertTrue(WebOriginPolicy.isTrustedImageUrl("https://p3-sign.douyinpic.com/img.jpeg"));
+        assertFalse(WebOriginPolicy.isTrustedImageUrl("http://p3-sign.douyinpic.com/img.jpeg"));
+        assertFalse(WebOriginPolicy.isTrustedImageUrl("https://evil.com/img.jpeg"));
+        assertFalse(WebOriginPolicy.isTrustedImageUrl("https://user@p3-sign.douyinpic.com/img.jpeg"));
+    }
 }

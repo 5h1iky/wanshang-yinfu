@@ -40,12 +40,11 @@ final class DouyinTransport {
 
     DouyinTransport(Signer signer) {
         mSigner = signer;
-        mClient = new OkHttpClient.Builder()
-                .connectTimeout(10, TimeUnit.SECONDS)
-                .readTimeout(15, TimeUnit.SECONDS)
-                .followRedirects(true)
-                .addNetworkInterceptor(new CookieHostGuard())
-                .build();
+        mClient = NetClients.guardedHttp();
+        String cached = NetClients.cachedTtwid();
+        if (!cached.isEmpty()) {
+            mCookies.put("ttwid", cached);
+        }
     }
 
     Signer signer() {
@@ -58,6 +57,17 @@ final class DouyinTransport {
 
     synchronized void ensureTtwid() throws IOException {
         if (mCookies.containsKey("ttwid")) return;
+        String fromSession = extractCookieKey(mSessionCookie, "ttwid");
+        if (!fromSession.isEmpty()) {
+            mCookies.put("ttwid", fromSession);
+            NetClients.cacheTtwid(fromSession);
+            return;
+        }
+        String cached = NetClients.cachedTtwid();
+        if (!cached.isEmpty()) {
+            mCookies.put("ttwid", cached);
+            return;
+        }
         Request req = new Request.Builder()
                 .url("https://live.douyin.com/646454278948")
                 .header("User-Agent", DouyinApi.UA)
@@ -65,9 +75,22 @@ final class DouyinTransport {
         try (Response resp = mClient.newCall(req).execute()) {
             absorbCookies(resp);
         }
-        if (!mCookies.containsKey("ttwid")) {
+        String got = mCookies.get("ttwid");
+        if (got == null || got.isEmpty()) {
             throw new IOException("ttwid 获取失败");
         }
+        NetClients.cacheTtwid(got);
+    }
+
+    private static String extractCookieKey(String cookieHeader, String key) {
+        if (cookieHeader == null || cookieHeader.isEmpty()) return "";
+        for (String part : cookieHeader.split(";")) {
+            int eq = part.indexOf('=');
+            if (eq > 0 && part.substring(0, eq).trim().equalsIgnoreCase(key)) {
+                return part.substring(eq + 1).trim();
+            }
+        }
+        return "";
     }
 
     String fullCookie() {

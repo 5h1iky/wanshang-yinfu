@@ -47,6 +47,8 @@ final class ApiChatPort implements ChatPort {
     private final ExecutorService mIo = Executors.newSingleThreadExecutor();
 
     private ImApi mApi;
+    private ImSend mSender;
+    private ImUserInfo mUserInfo;
     /** 当前会话（进聊天页时由 openConversation 设；volatile：IO 线程写、主线程读） */
     private volatile String mConvId;
     private volatile long mConvShortId;
@@ -81,9 +83,12 @@ final class ApiChatPort implements ChatPort {
     ApiChatPort(Activity activity, ChatEngine.Listener listener) {
         mActivity = activity;
         mOuter = listener;
+        String cookie = LoginManager.getCookies(activity);
         mApi = new ImApi()
-                .setCookie(LoginManager.getCookies(activity))
+                .setCookie(cookie)
                 .setScreen(viewportW(), viewportH());
+        mSender = new ImSend().setCookie(cookie);
+        mUserInfo = new ImUserInfo();
     }
 
     private int viewportW() {
@@ -120,7 +125,9 @@ final class ApiChatPort implements ChatPort {
     @Override
     public void rebind() {
         // 没有页面监听者需要重绑；但 cookie 可能被刷新过 → 同步一次
-        mApi.setCookie(LoginManager.getCookies(mActivity));
+        String cookie = LoginManager.getCookies(mActivity);
+        mApi.setCookie(cookie);
+        if (mSender != null) mSender.setCookie(cookie);
     }
 
     @Override
@@ -202,7 +209,7 @@ final class ApiChatPort implements ChatPort {
         try {
             String cookie = LoginManager.getCookies(mActivity);
             java.util.Map<String, ImUserInfo.Profile> p =
-                    new ImUserInfo().fetch(cookie, ImUserInfo.uifidFromCookie(cookie), secs);
+                    mUserInfo.fetch(cookie, ImUserInfo.uifidFromCookie(cookie), secs);
             for (ImModels.Conv c : list) {
                 ImUserInfo.Profile prof = p.get(c.peerSecUid);
                 if (prof != null && prof.nickname != null && !prof.nickname.isEmpty()) {
@@ -278,8 +285,7 @@ final class ApiChatPort implements ChatPort {
 
                     ImModels.Conv hit = ConvResolver.resolve(init.convs, key, name);
                     if (hit == null) {
-                        String show = name == null || name.trim().isEmpty() ? key : name;
-                        if (seq == mConvSeq) postError("找不到会话「" + show + "」");
+                        if (seq == mConvSeq) postError("找不到该会话，请返回列表刷新");
                         return;
                     }
                     mConvId = hit.id;
@@ -287,8 +293,7 @@ final class ApiChatPort implements ChatPort {
                     mConvTicket = hit.ticket;
                     mMsgs.clear();
                     mMsgs.addAll(hit.recent);
-                    AppLog.i(TAG, "进入会话 short=" + hit.shortId + " recent=" + hit.recent.size()
-                            + " self=" + init.selfUid);
+                    AppLog.i(TAG, "进入会话 short=" + hit.shortId + " recent=" + hit.recent.size());
                     postMessages(toUi(hit.recent, init.selfUid));
                 } catch (Throwable t) {
                     if (seq == mConvSeq) postError("打开会话: " + friendly(t));
@@ -321,7 +326,7 @@ final class ApiChatPort implements ChatPort {
         mSendText = text;
         mMain.removeCallbacks(mSendTimeout);
         mMain.postDelayed(mSendTimeout, SEND_TIMEOUT_MS);
-        AppLog.i(TAG, "发送开始 seq=" + seq + " conv=" + convId);
+        AppLog.i(TAG, "发送开始 seq=" + seq + " short=" + shortId);
 
         // 凭证：先用缓存，过期/缺失则临时提一次（提取要几秒，先让 UI 知道"在发"）
         ImCreds creds = ImCreds.load(mActivity);
@@ -374,8 +379,8 @@ final class ApiChatPort implements ChatPort {
                 // 排队期间可能已超时/切换页面；不要再多发一条已作废的消息。
                 if (!isCurrentSend(seq)) return;
                 try {
-                    ImSend send = new ImSend().setCookie(LoginManager.getCookies(mActivity));
-                    final ImSend.Result r = send.sendText(convId, shortId, ticket, creds, text);
+                    mSender.setCookie(LoginManager.getCookies(mActivity));
+                    final ImSend.Result r = mSender.sendText(convId, shortId, ticket, creds, text);
                     AppLog.i(TAG, "发送 " + r);
                     mMain.post(new Runnable() {
                         @Override
@@ -564,6 +569,7 @@ final class ApiChatPort implements ChatPort {
         List<ChatMessage> out = new ArrayList<>();
         for (int i = msgs.size() - 1; i >= 0; i--) {
             ImModels.Msg m = msgs.get(i);
+            if (!m.isVisible()) continue;
             int dir = m.direction;
             if (selfUid != 0 && m.senderUid != 0) {
                 dir = m.senderUid == selfUid ? ChatMessage.OUT : ChatMessage.IN;

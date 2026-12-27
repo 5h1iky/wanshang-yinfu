@@ -68,6 +68,7 @@ public class PreloadTask implements Runnable {
         com.dywatch.app.util.AppLog.i("cache", "预加载开始 #" + mPosition + " " + tail(mRawUrl));
         L.i("预加载开始：" + mPosition);
         HttpURLConnection connection = null;
+        InputStream in = null;
         try {
             //获取HttpProxyCacheServer的代理地址
             String proxyUrl = mCacheServer.getProxyUrl(mRawUrl);
@@ -75,9 +76,9 @@ public class PreloadTask implements Runnable {
             connection = (HttpURLConnection) url.openConnection();
             connection.setConnectTimeout(5_000);
             connection.setReadTimeout(5_000);
-            InputStream in = new BufferedInputStream(connection.getInputStream());
+            in = new BufferedInputStream(connection.getInputStream());
             int length;
-            int read = -1;
+            int read = 0;
             byte[] bytes = new byte[8 * 1024];
             while ((length = in.read(bytes)) != -1) {
                 read += length;
@@ -94,11 +95,9 @@ public class PreloadTask implements Runnable {
                 }
             }
         } catch (Exception e) {
-            // 失败原因必须落盘：这是"下一条视频要不要重新缓冲"的直接答案
             com.dywatch.app.util.AppLog.i("cache", "预加载失败 #" + mPosition + "："
-                    + e.getClass().getSimpleName() + " " + e.getMessage());
-            L.i("预加载异常：" + mPosition + " 异常信息："+ e.getMessage());
-            // 关入小黑屋（带上限：见 blackList 注释）
+                    + e.getClass().getSimpleName());
+            L.i("预加载异常：" + mPosition + " 异常信息：" + e.getClass().getSimpleName());
             synchronized (blackList) {
                 if (!blackList.contains(mRawUrl)) {
                     if (blackList.size() >= BLACKLIST_MAX) blackList.remove(0);
@@ -106,6 +105,9 @@ public class PreloadTask implements Runnable {
                 }
             }
         } finally {
+            if (in != null) {
+                try { in.close(); } catch (Exception ignored) {}
+            }
             if (connection != null) {
                 connection.disconnect();
             }

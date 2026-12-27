@@ -50,4 +50,17 @@ public class PbTest {
         }
         assertTrue("截断 varint 应抛异常", threw);
     }
+
+    @Test
+    public void sliceLengthOverflowThrowsIllegalArgument() {
+        // field 2 (wireType=2) + length=Integer.MAX_VALUE (0x7fffffff)
+        byte[] crafted = new byte[]{0x12, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF, 0x07, 0x01};
+        boolean threw = false;
+        try {
+            Pb.decode(crafted);
+        } catch (IllegalArgumentException e) {
+            threw = true;
+        }
+        assertTrue("长度溢出必须抛 IllegalArgumentException", threw);
+    }
 }

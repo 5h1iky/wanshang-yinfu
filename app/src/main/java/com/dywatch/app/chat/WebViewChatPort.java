@@ -22,7 +22,9 @@ final class WebViewChatPort implements ChatPort {
 
     @Override
     public void rebind() {
-        // WebView 线由 ChatEngine.attachTo/detachFrom 管理，这里无需额外动作。
+        if (mEngine != null && mListener != null) {
+            mEngine.rebindListener(mListener);
+        }
     }
 
     @Override

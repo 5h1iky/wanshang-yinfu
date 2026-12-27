@@ -77,7 +77,9 @@ public final class AnnounceStore {
      */
     public static void refreshInBackground(final Context ctx, final boolean force, final Runnable done) {
         if (!force && sFetchedThisProcess) {
-            if (done != null) done.run();
+            if (done != null) {
+                new android.os.Handler(android.os.Looper.getMainLooper()).post(done);
+            }
             return;
         }
         sFetchedThisProcess = true;
@@ -89,7 +91,7 @@ public final class AnnounceStore {
                     AnnounceApi.Announcement a = new AnnounceApi().fetch();
                     save(app, a);
                 } catch (Throwable t) {
-                    com.dywatch.app.util.AppLog.i("announce", "拉取异常：" + t);
+                    com.dywatch.app.util.AppLog.i("announce", "拉取异常: " + t.getClass().getSimpleName());
                 }
                 if (done != null) {
                     new android.os.Handler(android.os.Looper.getMainLooper()).post(done);

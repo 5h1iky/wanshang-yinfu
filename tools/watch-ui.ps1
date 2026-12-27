@@ -1,4 +1,4 @@
-﻿# watch-ui.ps1 —— 手表真机验证助手（2026-10-01 建，软件内问题第一批验证用）
+﻿# watch-ui.ps1 —— 手表真机界面弹窗与节点验证助手
 # ⚠️ 本文件必须带 UTF-8 BOM（Windows PowerShell 5.1 无 BOM 时按 GBK 读，中文注释会解析失败）
 #
 # 为什么需要它：
@@ -61,8 +61,9 @@ foreach ($p in $pops) { "   弹窗 window={0} frame={1}" -f $p.Id, $p.Frame }
 if ($pops.Count -gt 1) { "   ⚠️ 异常：同时有 $($pops.Count) 个弹窗（判据要求 <= 1）" }
 
 # ---------- 2. 当前活动窗口的可见文本（含中心坐标，便于点按）----------
-& $adb -s $Serial shell uiautomator dump /sdcard/ui.xml | Out-Null
-& $adb -s $Serial pull /sdcard/ui.xml "$tmp\ui.xml" 2>$null | Out-Null
+& $adb -s $Serial shell uiautomator dump /data/local/tmp/ui.xml | Out-Null
+& $adb -s $Serial pull /data/local/tmp/ui.xml "$tmp\ui.xml" 2>$null | Out-Null
+& $adb -s $Serial shell rm -f /data/local/tmp/ui.xml /sdcard/ui.xml 2>$null | Out-Null
 try {
     [xml]$x = Get-Content "$tmp\ui.xml" -Encoding UTF8
     "== 可见文本节点（当前活动窗口）=="

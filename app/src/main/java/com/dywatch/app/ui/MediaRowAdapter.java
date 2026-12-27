@@ -13,6 +13,7 @@ import androidx.annotation.NonNull;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.bumptech.glide.Glide;
+import com.bumptech.glide.load.DecodeFormat;
 import com.dywatch.app.R;
 
 import java.util.ArrayList;
@@ -57,6 +58,24 @@ public class MediaRowAdapter extends RecyclerView.Adapter<MediaRowAdapter.Holder
     public interface OnRowClick {
         void onClick(Object payload);
     }
+
+    private static final ViewOutlineProvider OUTLINE_OVAL = new ViewOutlineProvider() {
+        @Override public void getOutline(View view, Outline outline) {
+            outline.setOval(0, 0, view.getWidth(), view.getHeight());
+        }
+    };
+    private static final ViewOutlineProvider OUTLINE_ROUND_8 = new ViewOutlineProvider() {
+        @Override public void getOutline(View view, Outline outline) {
+            outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(),
+                    Rows.dp(view.getContext(), 8));
+        }
+    };
+    private static final ViewOutlineProvider OUTLINE_ROUND_10 = new ViewOutlineProvider() {
+        @Override public void getOutline(View view, Outline outline) {
+            outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(),
+                    Rows.dp(view.getContext(), 10));
+        }
+    };
 
     private final List<Item> mItems = new ArrayList<>();
     private final OnRowClick mClick;
@@ -142,12 +161,7 @@ public class MediaRowAdapter extends RecyclerView.Adapter<MediaRowAdapter.Holder
             Glide.with(holder.image).clear(holder.image);
             int pad = Rows.dp(holder.image.getContext(), 8);
             holder.image.setPadding(pad, pad, pad, pad);
-            holder.image.setOutlineProvider(new ViewOutlineProvider() {
-                @Override public void getOutline(View view, Outline outline) {
-                    outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(),
-                            Rows.dp(view.getContext(), 10));
-                }
-            });
+            holder.image.setOutlineProvider(OUTLINE_ROUND_10);
             holder.image.setClipToOutline(true);
             holder.image.setScaleType(ImageView.ScaleType.FIT_CENTER);
             holder.image.setImageResource(item.kind == KIND_FOLDER
@@ -158,21 +172,10 @@ public class MediaRowAdapter extends RecyclerView.Adapter<MediaRowAdapter.Holder
 
         holder.image.setScaleType(ImageView.ScaleType.CENTER_CROP);
         if (video) {
-            // 草案 .thumb：8px 圆角
-            holder.image.setOutlineProvider(new ViewOutlineProvider() {
-                @Override public void getOutline(View view, Outline outline) {
-                    outline.setRoundRect(0, 0, view.getWidth(), view.getHeight(),
-                            Rows.dp(view.getContext(), 8));
-                }
-            });
+            holder.image.setOutlineProvider(OUTLINE_ROUND_8);
             holder.image.setClipToOutline(true);
         } else {
-            // 用户头像：圆形
-            holder.image.setOutlineProvider(new ViewOutlineProvider() {
-                @Override public void getOutline(View view, Outline outline) {
-                    outline.setOval(0, 0, view.getWidth(), view.getHeight());
-                }
-            });
+            holder.image.setOutlineProvider(OUTLINE_OVAL);
             holder.image.setClipToOutline(true);
         }
         int placeholder = item.kind == KIND_USER ? R.drawable.ic_avatar : R.drawable.ic_play;
@@ -187,6 +190,7 @@ public class MediaRowAdapter extends RecyclerView.Adapter<MediaRowAdapter.Holder
             Glide.with(holder.image)
                     .load(item.imageUrl)
                     .centerCrop()
+                    .format(DecodeFormat.PREFER_RGB_565)
                     .placeholder(placeholder)
                     .error(placeholder)
                     .into(holder.image);
@@ -214,12 +218,7 @@ public class MediaRowAdapter extends RecyclerView.Adapter<MediaRowAdapter.Holder
             title = itemView.findViewById(R.id.media_row_title);
             meta = itemView.findViewById(R.id.media_row_meta);
             summary = itemView.findViewById(R.id.media_row_summary);
-            image.setOutlineProvider(new ViewOutlineProvider() {
-                @Override
-                public void getOutline(View view, Outline outline) {
-                    outline.setOval(0, 0, view.getWidth(), view.getHeight());
-                }
-            });
+            image.setOutlineProvider(OUTLINE_OVAL);
         }
     }
 }

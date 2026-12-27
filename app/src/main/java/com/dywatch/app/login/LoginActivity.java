@@ -7,6 +7,7 @@ import android.os.Looper;
 import android.os.SystemClock;
 import android.view.View;
 import android.webkit.CookieManager;
+import android.webkit.ValueCallback;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
 
@@ -18,6 +19,7 @@ import com.dywatch.app.ui.UiActivity;
 import com.dywatch.app.util.AppLog;
 import com.dywatch.app.web.BridgeToken;
 import com.dywatch.app.web.SecureWebViewClient;
+import com.dywatch.app.web.WebOriginPolicy;
 import com.dywatch.app.web.WebViewBaseline;
 
 import org.json.JSONObject;
@@ -40,6 +42,7 @@ public class LoginActivity extends UiActivity {
                     + "&need_logo=false&aid=6383&account_sdk_source=web"
                     + "&qrcode_use_style=web_qrcode&language=zh";
     private static final String HOME_URL = "https://www.douyin.com/";
+    private static final String[] VERIFY_HOSTS = new String[]{"www.douyin.com"};
 
     private WebView mWebView;
     private final Handler mHandler = new Handler(Looper.getMainLooper());
@@ -195,8 +198,7 @@ public class LoginActivity extends UiActivity {
         if (r.startsWith("OK")) {
             mDone = true;
             String cookies = CookieManager.getInstance().getCookie(HOME_URL);
-            LoginManager.saveCookies(LoginActivity.this, cookies);
-            LoginManager.setVerified(LoginActivity.this, true);
+            LoginManager.applyWebLoginSession(LoginActivity.this, cookies);
             AppLog.i(TAG, "会话校验通过（昵称=" + (r.length() > 3 ? "有" : "无") + "），登录完成");
             startActivity(new android.content.Intent(LoginActivity.this, FeedActivity.class));
             finish();
@@ -215,15 +217,20 @@ public class LoginActivity extends UiActivity {
     private final Runnable mCookiePoll = new Runnable() {
         @Override
         public void run() {
-            if (!mResumed || mDone || isFinishing() || mWebView == null) return;
+            if (!mResumed || mDone || isFinishing() || isDestroyed() || mWebView == null) return;
+            String currentUrl = mWebView.getUrl();
             String cookies = CookieManager.getInstance().getCookie(HOME_URL);
             if (cookies != null && cookies.contains("sessionid=")) {
-                String verifyToken = mVerifyGate.begin(SystemClock.elapsedRealtime());
-                if (verifyToken != null) {
-                    setHint("正在验证登录状态…");
-                    AppLog.i(TAG, "检测到 sessionid，开始会话校验");
-                    scheduleVerifyTimeout(verifyToken);
-                    mWebView.evaluateJavascript(buildVerifyJs(verifyToken), null);
+                // 仅在已完成预热并回到 www.douyin.com 主站同源页时才向页内注入校验令牌，
+                // 避免在 sso/风控页执行跨域 fetch 或提前抢占导致二维码放大脚本被跳过
+                if (mWarmed && WebOriginPolicy.isAllowedBridgeUrl(currentUrl, VERIFY_HOSTS)) {
+                    String verifyToken = mVerifyGate.begin(SystemClock.elapsedRealtime());
+                    if (verifyToken != null) {
+                        setHint("正在验证登录状态…");
+                        AppLog.i(TAG, "检测到 sessionid，开始会话校验");
+                        scheduleVerifyTimeout(verifyToken);
+                        mWebView.evaluateJavascript(buildVerifyJs(verifyToken), null);
+                    }
                 }
             }
             schedulePoll(2000);
@@ -293,7 +300,22 @@ public class LoginActivity extends UiActivity {
 
         setHint("正在准备登录…");
         Loading.show(this, true);
-        mWebView.loadUrl(WARM_URL);
+        // 若此前会话已失效或即将换号，先清除 WebView 旧 Cookie 与 WebStorage，避免旧 sessionid 干扰扫码页与校验
+        if (!LoginManager.isVerified(this) || LoginManager.hasSession(this)) {
+            try {
+                android.webkit.WebStorage.getInstance().deleteAllData();
+            } catch (Throwable ignored) {}
+            cm.removeAllCookies(new ValueCallback<Boolean>() {
+                @Override
+                public void onReceiveValue(Boolean ignored) {
+                    if (!mDone && !isFinishing() && !isDestroyed() && mWebView != null) {
+                        mWebView.loadUrl(WARM_URL);
+                    }
+                }
+            });
+        } else {
+            mWebView.loadUrl(WARM_URL);
+        }
 
         findViewById(R.id.btn_back).setOnClickListener(new View.OnClickListener() {
             @Override

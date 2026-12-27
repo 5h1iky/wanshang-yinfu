@@ -7,6 +7,10 @@ captures/
 .DS_Store
 keystore.properties
 keystore/
+.cf-token.txt
+cf-cred.json
+**/*cred*.json
+**/*.token*
 
 # 构建产物、日志与本地测试截图
 build-*.log

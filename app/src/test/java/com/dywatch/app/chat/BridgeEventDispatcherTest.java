@@ -24,6 +24,7 @@ public class BridgeEventDispatcherTest {
         boolean atEnd;
         Boolean authOk;
         String authMsg;
+        String authPendingMsg;
         String sentReqId;
         Boolean sentOk;
         String sentNote;
@@ -45,6 +46,9 @@ public class BridgeEventDispatcherTest {
         @Override public void onAuth(boolean ok, String message) {
             authOk = ok;
             authMsg = message;
+        }
+        @Override public void onAuthPending(String message) {
+            authPendingMsg = message;
         }
         @Override public void onSent(String reqId, boolean ok, String note) {
             sentReqId = reqId;
@@ -134,5 +138,14 @@ public class BridgeEventDispatcherTest {
         BridgeEventDispatcher.dispatch("not-json", sink);
         assertNotNull(sink.parseError);
         assertFalse(sink.parseError.isEmpty());
+    }
+
+    @Test
+    public void dispatchesNullAuthAsPendingNotExpired() {
+        RecordingSink sink = new RecordingSink();
+        BridgeEventDispatcher.dispatch(
+                "{\"type\":\"auth\",\"ok\":null,\"message\":\"checking\"}", sink);
+        assertNull("ok=null 不得坍缩为 onAuth(false)", sink.authOk);
+        assertEquals("checking", sink.authPendingMsg);
     }
 }

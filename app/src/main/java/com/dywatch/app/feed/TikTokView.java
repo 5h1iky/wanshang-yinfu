@@ -117,6 +117,13 @@ public class TikTokView extends FrameLayout implements IControlComponent {
         }
     };
 
+    @Override
+    protected void onDetachedFromWindow() {
+        removeCallbacks(mHideSeekFeedback);
+        if (mSeekFeedback != null) mSeekFeedback.animate().cancel();
+        super.onDetachedFromWindow();
+    }
+
     public TikTokView(@NonNull Context context) {
         super(context);
     }

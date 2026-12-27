@@ -138,7 +138,7 @@ public final class Pb {
     // ---------- 底层 ----------
 
     private static byte[] slice(byte[] buf, int[] pos, int len) {
-        if (pos[0] + len > buf.length) {
+        if (len < 0 || len > buf.length - pos[0]) {
             throw new IllegalArgumentException("len EOF @ " + pos[0] + " want " + len + " have " + (buf.length - pos[0]));
         }
         byte[] out = new byte[len];

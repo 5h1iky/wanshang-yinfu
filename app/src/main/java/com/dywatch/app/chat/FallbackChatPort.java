@@ -52,11 +52,31 @@ final class FallbackChatPort implements ChatPort {
     private String mCurrentConv;
     private boolean mConvResponseThisRound;
     private boolean mReviveScheduled;
+    private SendCallback mPendingKernelSendCb;
+    private String mPendingKernelSendText = "";
 
     /** 退出登录时清空进程内静态会话与消息缓存，防止账号切换后数据串显 */
     static synchronized void clearCaches() {
         sConvCache = null;
         sMsgCache.clear();
+    }
+
+    private static synchronized List<Conversation> readConvCache() {
+        return sConvCache;
+    }
+
+    private static synchronized void writeConvCache(List<Conversation> list) {
+        sConvCache = list;
+    }
+
+    private static synchronized List<ChatMessage> readMsgCache(String convKey) {
+        return convKey == null ? null : sMsgCache.get(convKey);
+    }
+
+    private static synchronized void writeMsgCache(String convKey, List<ChatMessage> list) {
+        if (convKey != null && list != null && !list.isEmpty()) {
+            sMsgCache.put(convKey, list);
+        }
     }
 
     private final Runnable mRevive = new Runnable() {
@@ -140,9 +160,10 @@ final class FallbackChatPort implements ChatPort {
 
     @Override
     public void fetchConversations() {
-        if (mUsingKernel && sConvCache != null && !sConvCache.isEmpty()) {
+        List<Conversation> cached = readConvCache();
+        if (mUsingKernel && cached != null && !cached.isEmpty()) {
             // 先秒显上次的列表，别让用户对着转圈等内核重新拉
-            mOuter.onConversations(sConvCache);
+            mOuter.onConversations(cached);
             mConvResponseThisRound = false;
             if (!mReviveScheduled) {
                 mReviveScheduled = true;
@@ -156,7 +177,7 @@ final class FallbackChatPort implements ChatPort {
     @Override
     public void fetchMessages() {
         if (mUsingKernel && mCurrentConv != null) {
-            List<ChatMessage> cached = sMsgCache.get(mCurrentConv);
+            List<ChatMessage> cached = readMsgCache(mCurrentConv);
             if (cached != null && !cached.isEmpty()) mOuter.onMessages(cached);
         }
         active().fetchMessages();
@@ -172,7 +193,7 @@ final class FallbackChatPort implements ChatPort {
         // 缓存键优先用稳定 key（原生通道=conversation_id）；老通道没有 key 时退回 name。
         mCurrentConv = (key != null && !key.isEmpty()) ? key : name;
         if (mUsingKernel && mCurrentConv != null) {
-            List<ChatMessage> cached = sMsgCache.get(mCurrentConv);
+            List<ChatMessage> cached = readMsgCache(mCurrentConv);
             if (cached != null && !cached.isEmpty()) mOuter.onMessages(cached);
         }
         active().openConversation(key, name);
@@ -185,9 +206,28 @@ final class FallbackChatPort implements ChatPort {
     }
 
     @Override
-    public boolean sendText(String text, SendCallback cb) {
-        // 如实透传当前活跃通道的发送受理状态，未就绪时不追加乐观气泡
-        return active().sendText(text, cb);
+    public boolean sendText(String text, final SendCallback cb) {
+        if (!mUsingKernel || cb == null) {
+            return active().sendText(text, cb);
+        }
+        final SendCallback wrapped = new SendCallback() {
+            @Override
+            public void onSendResult(boolean ok, String detail, String sentText) {
+                if (mPendingKernelSendCb == cb) {
+                    mPendingKernelSendCb = null;
+                    mPendingKernelSendText = "";
+                }
+                cb.onSendResult(ok, detail, sentText);
+            }
+        };
+        mPendingKernelSendCb = cb;
+        mPendingKernelSendText = text == null ? "" : text;
+        boolean accepted = active().sendText(text, wrapped);
+        if (!accepted && mPendingKernelSendCb == cb) {
+            mPendingKernelSendCb = null;
+            mPendingKernelSendText = "";
+        }
+        return accepted;
     }
 
     @Override
@@ -205,6 +245,10 @@ final class FallbackChatPort implements ChatPort {
         mDetached = true;
         mMain.removeCallbacks(mTimeout);
         mMain.removeCallbacks(mDataTimeout);
+        mMain.removeCallbacks(mRevive);
+        mReviveScheduled = false;
+        mPendingKernelSendCb = null;
+        mPendingKernelSendText = "";
         if (mUsingKernel && mKernel != null) {
             mKernel.setListenerDetached(mKernelCallbacks);
         } else if (mWeb != null) {
@@ -236,15 +280,25 @@ final class FallbackChatPort implements ChatPort {
         mNeedWebFetch = true;
         mMain.removeCallbacks(mTimeout);
         mMain.removeCallbacks(mDataTimeout);
+        mMain.removeCallbacks(mRevive);
+        mReviveScheduled = false;
 
         AppLog.i("kernel", "聊天内核不可用，回落 WebView：" + why);
+        SendCallback pendingCb = mPendingKernelSendCb;
+        String pendingText = mPendingKernelSendText;
+        mPendingKernelSendCb = null;
+        mPendingKernelSendText = "";
+        if (pendingCb != null) {
+            pendingCb.onSendResult(false, "内核通道切换，请重试发送", pendingText);
+        }
+
         ChatPort old = mKernel;
         mKernel = null;
         if (old != null) {
             try {
                 old.setListenerDetached(mKernelCallbacks);
             } catch (Throwable t) {
-                AppLog.i("kernel", "解除内核聊天监听失败: " + t);
+                AppLog.i("kernel", "解除内核聊天监听失败: " + t.getClass().getSimpleName());
             }
         }
 
@@ -267,7 +321,7 @@ final class FallbackChatPort implements ChatPort {
         public void onMessages(List<ChatMessage> list) {
             if (!mUsingKernel) return;
             if (list != null && !list.isEmpty() && mCurrentConv != null) {
-                sMsgCache.put(mCurrentConv, list);
+                writeMsgCache(mCurrentConv, list);
             }
             mOuter.onMessages(list);
         }
@@ -280,7 +334,7 @@ final class FallbackChatPort implements ChatPort {
             mReviveScheduled = false;
             if (list != null && !list.isEmpty()) {
                 mKernelGotData = true;
-                sConvCache = list;
+                writeConvCache(list);
                 mMain.removeCallbacks(mDataTimeout);
             }
             mOuter.onConversations(list);
@@ -317,12 +371,19 @@ final class FallbackChatPort implements ChatPort {
     private final ChatEngine.Listener mWebCallbacks = new ChatEngine.Listener() {
         @Override
         public void onEngineReady() {
-            if (mUsingKernel) return;
-            if (mNeedWebFetch) {
-                mNeedWebFetch = false;
-                mWeb.fetchConversations();
-            }
-            mOuter.onEngineReady();
+            if (mUsingKernel || mDetached) return;
+            // ChatEngine 单例已就绪时会在 WebViewChatPort 构造期内同步回调，须延后到队尾确保 mWeb 已赋值
+            mMain.post(new Runnable() {
+                @Override
+                public void run() {
+                    if (mUsingKernel || mDetached || mWeb == null) return;
+                    if (mNeedWebFetch) {
+                        mNeedWebFetch = false;
+                        mWeb.fetchConversations();
+                    }
+                    mOuter.onEngineReady();
+                }
+            });
         }
 
         @Override

@@ -92,7 +92,10 @@ final class DouyinJson {
             JsonElement e = list.get(i);
             if (e == null || e.isJsonNull() || !e.isJsonPrimitive()) continue;
             String u = e.getAsString();
-            if (u != null && u.startsWith("http")) return u;
+            if (u == null) continue;
+            String trimmed = u.trim();
+            if (trimmed.startsWith("https://")) return trimmed;
+            if (trimmed.startsWith("http://")) return "https://" + trimmed.substring(7);
         }
         return "";
     }

@@ -15,8 +15,10 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="@color/scrim"
-        android:paddingHorizontal="@dimen/s4"
-        android:paddingVertical="@dimen/s2"
+        android:paddingStart="@dimen/s4"
+        android:paddingEnd="@dimen/s4"
+        android:paddingTop="@dimen/s2"
+        android:paddingBottom="@dimen/s2"
         android:textColor="@color/accent"
         android:textSize="@dimen/t_caption"
         android:visibility="gone" />

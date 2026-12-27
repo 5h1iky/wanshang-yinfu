@@ -5,6 +5,7 @@
     <permission
         android:name="com.dywatch.app.permission.KERNEL_TEST"
         android:protectionLevel="signature" />
+    <uses-permission android:name="com.dywatch.app.permission.KERNEL_TEST" />
 
     <application>
         <receiver

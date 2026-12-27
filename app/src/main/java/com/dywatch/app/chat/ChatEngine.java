@@ -159,6 +159,14 @@ public class ChatEngine {
         }
 
         @Override
+        public void onAuthPending(String message) {
+            if (mListener != null) {
+                mListener.onEngineWaiting(message == null || message.isEmpty()
+                        ? "正在确认登录状态…" : message);
+            }
+        }
+
+        @Override
         public void onSent(String reqId, boolean ok, String note) {
             AppLog.i(TAG, "发送结果: ok=" + ok + " " + BridgeLog.safeText(note));
             if (!reqId.isEmpty() && reqId.equals(mSendReqId)) {
@@ -248,7 +256,7 @@ public class ChatEngine {
             }
         });
 
-        mWebView.setWebViewClient(new SecureWebViewClient(TAG) {
+        mWebView.setWebViewClient(new SecureWebViewClient(TAG, new String[]{"www.douyin.com"}) {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
                 return mJsPatch.intercept(req);
@@ -355,8 +363,11 @@ public class ChatEngine {
                 mBridgeKey = BridgeToken.generate();
             }
             String js = readAsset("chat_bridge.js");
+            // 通过 IIFE 局部变量注入令牌，避免在 window 全局持久暴露 __dywatch_key
             mWebView.evaluateJavascript(
-                    "window.__dywatch_key=" + JSONObject.quote(mBridgeKey) + ";\n" + js, null);
+                    "(function(__dywatch_injected_key){\n" + js + "\n})("
+                            + JSONObject.quote(mBridgeKey) + ");",
+                    null);
         } catch (Exception e) {
             AppLog.i(TAG, "桥注入失败: " + e.getClass().getSimpleName());
         }
@@ -437,6 +448,10 @@ public class ChatEngine {
                 mWebView.evaluateJavascript("ChatBridge.ensureImHome();", null);
             }
         });
+    }
+
+    public void rebindListener(Listener l) {
+        if (l != null) mListener = l;
     }
 
     public void setListenerDetached(Listener l) {

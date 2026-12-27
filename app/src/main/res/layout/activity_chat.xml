@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/bg_base"
@@ -14,8 +15,10 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="@color/scrim"
-        android:paddingHorizontal="@dimen/s4"
-        android:paddingVertical="@dimen/s2"
+        android:paddingStart="@dimen/s4"
+        android:paddingEnd="@dimen/s4"
+        android:paddingTop="@dimen/s2"
+        android:paddingBottom="@dimen/s2"
         android:textColor="@color/accent"
         android:textSize="@dimen/t_caption"
         android:visibility="gone" />
@@ -47,8 +50,10 @@
         android:background="@color/bg_surface"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="@dimen/s3"
-        android:paddingVertical="@dimen/s2">
+        android:paddingStart="@dimen/s3"
+        android:paddingEnd="@dimen/s3"
+        android:paddingTop="@dimen/s2"
+        android:paddingBottom="@dimen/s2">
 
         <!-- 输入框：wrap_content + 最小高度，支持按内容和字号自然增高 -->
         <EditText
@@ -77,7 +82,7 @@
             android:layout_height="@dimen/input_min_h"
             android:layout_marginStart="@dimen/s2"
             android:background="@drawable/bg_pill"
-            android:backgroundTint="@null"
+            app:backgroundTint="@null"
             android:minWidth="@dimen/ctrl_min"
             android:paddingStart="@dimen/s4"
             android:paddingEnd="@dimen/s4"

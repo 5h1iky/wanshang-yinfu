@@ -3,7 +3,10 @@
 //   node cf-api.js GET /accounts/{id}/workers/scripts
 //   node cf-api.js PUT <path> '<json-body>'
 const fs = require('fs');
-const cred = JSON.parse(fs.readFileSync((process.env.CF_CRED_FILE || require('path').join(__dirname, '..', 'cf-cred.json')), 'utf8'));
+const os = require('os');
+const path = require('path');
+const CRED_FILE = process.env.CF_CRED_FILE || path.join(os.homedir(), '.config', 'dywatch', 'cf-cred.json');
+const cred = JSON.parse(fs.readFileSync(CRED_FILE, 'utf8'));
 const [method, rawPath, body] = process.argv.slice(2);
 if (!method || !rawPath) { console.error('usage: node cf-api.js <METHOD> <path> [jsonBody]'); process.exit(1); }
 const path = rawPath.replace('{id}', cred.accountId);

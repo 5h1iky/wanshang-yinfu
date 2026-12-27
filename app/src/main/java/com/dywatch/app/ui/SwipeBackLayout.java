@@ -30,6 +30,8 @@ public class SwipeBackLayout extends FrameLayout {
     private boolean mSwipeEnabled = true;
     private boolean mDragging;
     private boolean mDismissing;
+    private boolean mMultiTouchBlocked;
+    private int mActivePointerId = MotionEvent.INVALID_POINTER_ID;
     private float mDownX, mDownY;
     private VelocityTracker mVelocity;
     private OnSwipeBackListener mListener;
@@ -57,30 +59,49 @@ public class SwipeBackLayout extends FrameLayout {
     public boolean onInterceptTouchEvent(MotionEvent ev) {
         if (!mSwipeEnabled || mDismissing || getChildCount() == 0) return false;
         int action = ev.getActionMasked();
+        if (action == MotionEvent.ACTION_POINTER_DOWN || ev.getPointerCount() > 1) {
+            mMultiTouchBlocked = true;
+            mDragging = false;
+            mActivePointerId = MotionEvent.INVALID_POINTER_ID;
+            recycleVelocity();
+            return false;
+        }
         switch (action) {
             case MotionEvent.ACTION_DOWN:
-                mDownX = ev.getRawX();
-                mDownY = ev.getRawY();
+                mMultiTouchBlocked = false;
+                mActivePointerId = ev.getPointerId(0);
+                mDownX = ev.getX(0);
+                mDownY = ev.getY(0);
                 mDragging = false;
                 recycleVelocity();
                 mVelocity = VelocityTracker.obtain();
                 mVelocity.addMovement(ev);
                 break;
-            case MotionEvent.ACTION_MOVE:
+            case MotionEvent.ACTION_MOVE: {
+                if (mMultiTouchBlocked || mActivePointerId == MotionEvent.INVALID_POINTER_ID) {
+                    return false;
+                }
+                int idx = ev.findPointerIndex(mActivePointerId);
+                if (idx < 0) return false;
                 if (mVelocity != null) mVelocity.addMovement(ev);
-                float dx = ev.getRawX() - mDownX;
-                float dy = ev.getRawY() - mDownY;
+                float x = ev.getX(idx);
+                float y = ev.getY(idx);
+                float dx = x - mDownX;
+                float dy = y - mDownY;
                 if (dx > mTouchSlop && dx > Math.abs(dy) * 1.45f) {
-                    if (!canChildScrollRightSwipeConflict(this, (int) ev.getX(), (int) ev.getY())) {
+                    if (!canChildScrollRightSwipeConflict(this, (int) x, (int) y)) {
                         mDragging = true;
-                        mDownX = ev.getRawX();
+                        mDownX = x;
                         return true;
                     }
                 }
                 break;
+            }
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL:
                 mDragging = false;
+                mMultiTouchBlocked = false;
+                mActivePointerId = MotionEvent.INVALID_POINTER_ID;
                 recycleVelocity();
                 break;
             default:
@@ -92,20 +113,32 @@ public class SwipeBackLayout extends FrameLayout {
     @Override
     public boolean onTouchEvent(MotionEvent ev) {
         if (!mSwipeEnabled || mDismissing || !mDragging) return super.onTouchEvent(ev);
+        int action = ev.getActionMasked();
+        if (action == MotionEvent.ACTION_POINTER_DOWN || ev.getPointerCount() > 1) {
+            mDragging = false;
+            mMultiTouchBlocked = true;
+            mActivePointerId = MotionEvent.INVALID_POINTER_ID;
+            recycleVelocity();
+            View child = getChildAt(0);
+            if (child != null) animateBack(child);
+            return true;
+        }
         if (mVelocity != null) mVelocity.addMovement(ev);
         View child = getChildAt(0);
         if (child == null) return false;
+        int idx = mActivePointerId == MotionEvent.INVALID_POINTER_ID
+                ? 0 : ev.findPointerIndex(mActivePointerId);
+        if (idx < 0) idx = 0;
 
-        int action = ev.getActionMasked();
         switch (action) {
             case MotionEvent.ACTION_MOVE: {
-                float dx = Math.max(0f, ev.getRawX() - mDownX);
+                float dx = Math.max(0f, ev.getX(idx) - mDownX);
                 applyOffset(child, dx);
                 return true;
             }
             case MotionEvent.ACTION_UP:
             case MotionEvent.ACTION_CANCEL: {
-                float dx = Math.max(0f, ev.getRawX() - mDownX);
+                float dx = Math.max(0f, ev.getX(idx) - mDownX);
                 float vx = 0f;
                 if (mVelocity != null) {
                     mVelocity.computeCurrentVelocity(1000);
@@ -113,6 +146,7 @@ public class SwipeBackLayout extends FrameLayout {
                 }
                 recycleVelocity();
                 mDragging = false;
+                mActivePointerId = MotionEvent.INVALID_POINTER_ID;
 
                 float density = getResources().getDisplayMetrics().density;
                 float threshold = Math.max(54f * density, getWidth() * 0.24f);
@@ -128,6 +162,12 @@ public class SwipeBackLayout extends FrameLayout {
             default:
                 return true;
         }
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        recycleVelocity();
+        super.onDetachedFromWindow();
     }
 
     private void applyOffset(View child, float dx) {

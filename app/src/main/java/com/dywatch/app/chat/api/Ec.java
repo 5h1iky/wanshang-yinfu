@@ -135,6 +135,7 @@ public final class Ec {
         Der ec = octet.readTagged(0x30);         // ECPrivateKey
         ec.readInteger();                        // version = 1
         byte[] priv = ec.readTagged(0x04).raw();
+        ec.peekTagged(0xA0);                     // [0] 可选曲线 parameters
         Pt pub = null;
         Der rest = ec.peekTagged(0xA1);          // [1] publicKey
         if (rest != null) {
@@ -142,10 +143,14 @@ public final class Ec {
             byte[] v = bits.raw();
             if (v.length >= 66 && v[0] == 0x00 && v[1] == 0x04) {
                 // 未用位数(0) + 0x04 + X(32) + Y(32)
-                pub = new Pt(fromFixed(slice(v, 2, 34)), fromFixed(slice(v, 34, 66)));
+                Pt cand = new Pt(fromFixed(slice(v, 2, 34)), fromFixed(slice(v, 34, 66)));
+                if (isOnCurve(cand)) pub = cand;
             }
         }
         BigInteger k = fromFixed(priv);
+        if (k.signum() <= 0 || k.compareTo(N) >= 0) {
+            throw new IllegalArgumentException("EC 私钥标量超界");
+        }
         if (pub == null) pub = multiply(g(), k);   // 没带公钥就自己算（成本可接受，只做一次）
         return new Object[] { k, pub };
     }
@@ -172,23 +177,34 @@ public final class Ec {
         // 前缀里的 034200 已经包含 BIT STRING 标签 + 长度 + 未用位 0，紧接的就是 04||X||Y
         if (p + 65 > der.length) throw new IllegalArgumentException("公钥点被截断");
         if (der[p] != 0x04) throw new IllegalArgumentException("不是非压缩点");
-        return new Pt(fromFixed(slice(der, p + 1, p + 33)), fromFixed(slice(der, p + 33, p + 65)));
+        Pt pt = new Pt(fromFixed(slice(der, p + 1, p + 33)), fromFixed(slice(der, p + 33, p + 65)));
+        if (!isOnCurve(pt)) throw new IllegalArgumentException("公钥点不在 P-256 曲线上");
+        return pt;
     }
 
     /** P-256 SubjectPublicKeyInfo 的固定前缀（AlgorithmIdentifier + BIT STRING 头） */
     private static final String P256_SPKI_PREFIX =
             "3059301306072a8648ce3d020106082a8648ce3d030107034200";
 
-    /** 粗略校验：跟在 0x04 后的 64 字节"看起来像"曲线上一个点的坐标 */
+    /** 校验坐标位于合法域且满足 P-256 曲线方程 y^2 ≡ x^3 + ax + b (mod p) */
+    static boolean isOnCurve(Pt pt) {
+        if (pt == null || pt.isInfinity()) return false;
+        if (pt.x.signum() < 0 || pt.x.compareTo(P) >= 0) return false;
+        if (pt.y.signum() < 0 || pt.y.compareTo(P) >= 0) return false;
+        BigInteger lhs = pt.y.multiply(pt.y).mod(P);
+        BigInteger rhs = pt.x.multiply(pt.x).mod(P).multiply(pt.x).add(A.multiply(pt.x)).add(B).mod(P);
+        return lhs.equals(rhs);
+    }
+
+    /** 校验跟在 0x04 后的 64 字节是否为合法 P-256 曲线点 */
     private static boolean looksLikePoint(byte[] b, int at) {
         if (at + 65 > b.length) return false;
-        // X/Y 不能全 0（无穷远/占位），也不能明显超界
         boolean nonZero = false;
         for (int i = 1; i <= 64; i++) if (b[at + i] != 0) { nonZero = true; break; }
         if (!nonZero) return false;
         BigInteger x = fromFixed(slice(b, at + 1, at + 33));
         BigInteger y = fromFixed(slice(b, at + 33, at + 65));
-        return x.compareTo(P) < 0 && y.compareTo(P) < 0;
+        return isOnCurve(new Pt(x, y));
     }
 
     private static int indexOf(byte[] hay, byte[] needle) {
@@ -226,6 +242,12 @@ public final class Ec {
      * 与 Node 的 `crypto.diffieHellman()` / WebCrypto 的 `deriveBits` 输出一致。
      */
     public static byte[] ecdh(BigInteger d, Pt peer) {
+        if (d == null || d.signum() <= 0 || d.compareTo(N) >= 0) {
+            throw new IllegalArgumentException("ECDH 私钥标量超界");
+        }
+        if (!isOnCurve(peer)) {
+            throw new IllegalArgumentException("ECDH 对端公钥点不在 P-256 曲线上");
+        }
         Pt s = multiply(peer, d);
         if (s.isInfinity()) throw new IllegalStateException("ECDH 得到无穷远点");
         return fixed32(s.x);
@@ -304,7 +326,7 @@ public final class Ec {
                         + " 实际 0x" + Integer.toHexString(tag));
             }
             int len = readLen();
-            if (pos + len > buf.length) throw new IllegalArgumentException("DER 长度越界");
+            if (len < 0 || len > buf.length - pos) throw new IllegalArgumentException("DER 长度越界");
             Der sub = new Der(slice(buf, pos, pos + len));
             pos += len;
             return sub;
@@ -326,12 +348,13 @@ public final class Ec {
             if (b < 0x80) return b;
             int n = b & 0x7f;
             if (n == 0 || n > 4) throw new IllegalArgumentException("DER 不支持的变长编码");
-            int len = 0;
+            long len = 0;
             for (int i = 0; i < n; i++) {
                 if (pos >= buf.length) throw new IllegalArgumentException("DER 长度截断");
                 len = (len << 8) | (buf[pos++] & 0xff);
             }
-            return len;
+            if (len > Integer.MAX_VALUE) throw new IllegalArgumentException("DER 长度超界");
+            return (int) len;
         }
     }
 

@@ -15,17 +15,12 @@ import com.dywatch.app.chat.api.ImCreds;
 import com.dywatch.app.kernel.KernelSeam;
 import com.dywatch.app.login.LoginManager;
 import com.dywatch.app.net.DouyinApi;
-import com.dywatch.app.sign.Signer;
+import com.dywatch.app.net.NetClients;
 import com.dywatch.app.ui.Settings;
 import com.dywatch.app.ui.UiToast;
 import com.dywatch.app.ui.UserActivity;
 import com.dywatch.app.util.AppLog;
 
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
-import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
 
@@ -307,13 +302,10 @@ final class FeedInteractionController {
 
     private synchronized DouyinApi ensureApi() throws Exception {
         if (mApi == null) {
-            android.content.Context app = mActivity.getApplicationContext();
-            mApi = new DouyinApi(new Signer(Arrays.asList(
-                    readAll(app.getAssets().open("sign/utils.js")),
-                    readAll(app.getAssets().open("sign/sm3.js")),
-                    readAll(app.getAssets().open("sign/vm_decode.js")))));
+            mApi = NetClients.createDouyinApi(mActivity);
+        } else {
+            mApi.setSessionCookie(LoginManager.getCookies(mActivity.getApplicationContext()));
         }
-        mApi.setSessionCookie(LoginManager.getCookies(mActivity.getApplicationContext()));
         return mApi;
     }
 
@@ -325,18 +317,6 @@ final class FeedInteractionController {
         } catch (Exception ignored) {
         }
         return mSelfUid;
-    }
-
-    private static String readAll(InputStream is) throws IOException {
-        try {
-            ByteArrayOutputStream bos = new ByteArrayOutputStream();
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
-            return new String(bos.toByteArray(), StandardCharsets.UTF_8);
-        } finally {
-            is.close();
-        }
     }
 
     /** 超时仅解锁按钮，不撤销引擎侧回调登记，确保慢返回的终态仍可正确送达 */

@@ -20,7 +20,7 @@ public final class AnnounceDialog {
 
     /** 有未读公告就弹；没有则什么都不做（静默）；已有公告在显示时**不弹第二个** */
     public static void showIfPending(final Activity act) {
-        if (act == null || act.isFinishing()) return;
+        if (act == null || act.isFinishing() || act.isDestroyed()) return;
         if (!claimShowingSlot(act)) return;
 
         final AnnounceApi.Announcement a = AnnounceStore.pending(act);

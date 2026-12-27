@@ -13,5 +13,9 @@ public interface SourceInfoStorage {
 
     void put(String url, SourceInfo sourceInfo);
 
+    void remove(String url);
+
+    void clear();
+
     void release();
 }

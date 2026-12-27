@@ -20,6 +20,8 @@ jobs:
     steps:
       - name: 拉取代码
         uses: actions/checkout@v4
+        with:
+          ref: ${{ inputs.tag }}
 
       - name: 安装 JDK 21
         uses: actions/setup-java@v4
@@ -94,6 +96,12 @@ jobs:
             CERT_INFO=$("$APKSIGNER" verify --print-certs "$OUT_DIR/$APK_NAME")
             echo "$CERT_INFO"
             CERT_SHA256=$(echo "$CERT_INFO" | grep -m1 'SHA-256 digest:' | awk '{print $NF}')
+            CERT_SHA256_LOWER=$(echo "$CERT_SHA256" | tr '[:upper:]' '[:lower:]')
+            EXPECTED_CERT_SHA256="a08f4e77d439570b6713e4943711339fce8305d45541c0d1f18c0c2d62c9687f"
+            if [ "$CERT_SHA256_LOWER" != "$EXPECTED_CERT_SHA256" ]; then
+              echo "ERROR: APK signing certificate SHA-256 mismatch! actual=${CERT_SHA256_LOWER}"
+              exit 1
+            fi
             {
               echo ""
               echo "# APK Signing Certificate SHA-256"
@@ -118,8 +126,9 @@ jobs:
         if: inputs.tag != '' && steps.sign.outputs.signed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: ${{ inputs.tag }}
         run: |
-          gh release create "${{ inputs.tag }}" release-out/* \
+          gh release create "$RELEASE_TAG" release-out/* \
             --draft \
-            --title "腕上音符 ${{ inputs.tag }}" \
+            --title "腕上音符 ${RELEASE_TAG}" \
             --generate-notes

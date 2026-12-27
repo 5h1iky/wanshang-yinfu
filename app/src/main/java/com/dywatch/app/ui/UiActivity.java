@@ -38,6 +38,8 @@ public class UiActivity extends AppCompatActivity {
     private int mCreatedPreviewPreset;
     private float mCreatedFontScale;
     private boolean mFinishedBySwipe;
+    private final java.util.List<java.lang.ref.WeakReference<android.app.Dialog>> mTrackedDialogs =
+            new java.util.ArrayList<>();
 
     @Override
     protected void attachBaseContext(Context newBase) {
@@ -213,6 +215,24 @@ public class UiActivity extends AppCompatActivity {
         return getResources().getDisplayMetrics().heightPixels;
     }
 
+    /** 记录归属当前页面的弹窗，页面销毁前统一安全关闭，避免 WindowLeaked。 */
+    public final void trackDialog(android.app.Dialog dlg) {
+        if (dlg == null) return;
+        for (int i = mTrackedDialogs.size() - 1; i >= 0; i--) {
+            android.app.Dialog existing = mTrackedDialogs.get(i).get();
+            if (existing == null || !existing.isShowing()) {
+                mTrackedDialogs.remove(i);
+            }
+        }
+        mTrackedDialogs.add(new java.lang.ref.WeakReference<>(dlg));
+    }
+
+    public static void trackDialogIfSupported(android.app.Activity act, android.app.Dialog dlg) {
+        if (act instanceof UiActivity && dlg != null) {
+            ((UiActivity) act).trackDialog(dlg);
+        }
+    }
+
     /** 返回应用内浮层（轻提示 / 快捷导航条）的挂载容器。 */
     public final ViewGroup getOverlayHost() {
         return mViewportContainer;
@@ -369,5 +389,20 @@ public class UiActivity extends AppCompatActivity {
         } else {
             getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         }
+    }
+
+    @Override
+    protected void onDestroy() {
+        for (java.lang.ref.WeakReference<android.app.Dialog> ref : mTrackedDialogs) {
+            android.app.Dialog dlg = ref.get();
+            if (dlg != null && dlg.isShowing()) {
+                try {
+                    dlg.dismiss();
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+        mTrackedDialogs.clear();
+        super.onDestroy();
     }
 }

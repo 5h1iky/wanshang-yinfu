@@ -20,6 +20,8 @@ public final class ConvResolver {
             for (ImModels.Conv c : convs) {
                 if (c != null && k.equals(c.id)) return c;
             }
+            // 调用方已提供权威 conversation_id（形如 0:1:a:b）但未命中时，不得回退按昵称猜人
+            if (k.indexOf(':') >= 0) return null;
         }
 
         String n = name == null ? "" : name.trim();

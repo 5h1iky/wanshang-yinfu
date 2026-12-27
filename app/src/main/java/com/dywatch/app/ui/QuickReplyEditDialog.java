@@ -25,7 +25,7 @@ public final class QuickReplyEditDialog {
     private QuickReplyEditDialog() {}
 
     public static void show(final Activity act, final OnChanged cb) {
-        if (act == null || act.isFinishing()) return;
+        if (act == null || act.isFinishing() || act.isDestroyed()) return;
 
         final View content = act.getLayoutInflater().inflate(R.layout.dialog_quickreply, null);
         final TextView[] rows = new TextView[ROW_IDS.length];
@@ -67,7 +67,7 @@ public final class QuickReplyEditDialog {
                                 @Override public void onText(String text) {
                                     Settings.setQuickReplyText(act, slot, text);
                                     com.dywatch.app.util.AppLog.i("settings", "快捷回复 #" + slot
-                                            + " 改为「" + (text.isEmpty() ? "（留空）" : text) + "」");
+                                            + " 已更新 len=" + text.length());
                                     render.run();
                                     if (cb != null) cb.onChanged();
                                 }
@@ -95,6 +95,7 @@ public final class QuickReplyEditDialog {
         });
 
         dlg.show();
+        UiActivity.trackDialogIfSupported(act, dlg);
         Window win = dlg.getWindow();
         if (win != null) {
             int screenW = act instanceof UiActivity

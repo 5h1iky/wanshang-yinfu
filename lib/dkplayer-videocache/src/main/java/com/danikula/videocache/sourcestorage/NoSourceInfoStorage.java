@@ -19,6 +19,14 @@ public class NoSourceInfoStorage implements SourceInfoStorage {
     }
 
     @Override
+    public void remove(String url) {
+    }
+
+    @Override
+    public void clear() {
+    }
+
+    @Override
     public void release() {
     }
 }

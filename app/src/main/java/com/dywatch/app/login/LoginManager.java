@@ -128,12 +128,12 @@ public final class LoginManager {
     }
 
     /**
-     * 粘贴 Cookie 登录成功后原子替换当前会话：
-     * 清理旧账号残留的 IM 凭证与缓存、写入新会话并直接覆写 WebView CookieManager 同名键，
-     * 避免异步 removeAllCookies 造成竞态。
+     * 清理上一账号残留的运行时凭证与缓存（供网页扫码新登录与粘贴 Cookie 换号共用）。
      */
-    public static void applyPastedSession(Context ctx, String cookieHeader) {
-        if (ctx == null || cookieHeader == null || cookieHeader.isEmpty()) return;
+    private static void clearPreviousAccountRuntime(Context ctx, boolean clearWebStorage) {
+        try {
+            com.dywatch.app.net.NetClients.clearCachedTtwid();
+        } catch (Throwable ignored) {}
         try {
             com.dywatch.app.chat.api.ImCreds.clear(ctx);
         } catch (Throwable ignored) {}
@@ -143,7 +143,31 @@ public final class LoginManager {
         try {
             com.dywatch.app.chat.ChatCache.clearAll();
         } catch (Throwable ignored) {}
+        if (clearWebStorage) {
+            try {
+                android.webkit.WebStorage.getInstance().deleteAllData();
+            } catch (Throwable ignored) {}
+        }
         clearKernelSession(ctx);
+    }
+
+    /**
+     * 网页扫码登录校验通过后落盘会话，并清理旧账号残留的 IM 凭证、内存缓存与内核会话。
+     */
+    public static void applyWebLoginSession(Context ctx, String cookieHeader) {
+        if (ctx == null || cookieHeader == null || cookieHeader.isEmpty()) return;
+        clearPreviousAccountRuntime(ctx, false);
+        saveCookies(ctx, cookieHeader);
+        setVerified(ctx, true);
+    }
+
+    /**
+     * 粘贴 Cookie 登录成功后原子替换当前会话：
+     * 清理旧账号残留的 IM 凭证、WebStorage 与缓存、写入新会话并同步覆写 WebView CookieManager。
+     */
+    public static void applyPastedSession(Context ctx, String cookieHeader) {
+        if (ctx == null || cookieHeader == null || cookieHeader.isEmpty()) return;
+        clearPreviousAccountRuntime(ctx, true);
 
         SharedPreferences sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE);
         sp.edit()
@@ -152,8 +176,22 @@ public final class LoginManager {
                 .apply();
 
         try {
-            CookieManager cm = CookieManager.getInstance();
+            final CookieManager cm = CookieManager.getInstance();
             cm.setAcceptCookie(true);
+            final String headerCopy = cookieHeader;
+            cm.removeAllCookies(new android.webkit.ValueCallback<Boolean>() {
+                @Override
+                public void onReceiveValue(Boolean ignored) {
+                    writeCookiesToManager(cm, headerCopy);
+                }
+            });
+        } catch (Throwable t) {
+            AppLog.i("login", "粘贴 Cookie 同步 WebView 失败: " + t.getClass().getSimpleName());
+        }
+    }
+
+    private static void writeCookiesToManager(CookieManager cm, String cookieHeader) {
+        try {
             int written = 0;
             for (String p : cookieHeader.split(";")) {
                 int i = p.indexOf('=');
@@ -166,12 +204,15 @@ public final class LoginManager {
             cm.flush();
             AppLog.i("login", "粘贴 Cookie 会话已写入（共 " + written + " 个键）");
         } catch (Throwable t) {
-            AppLog.i("login", "粘贴 Cookie 同步 WebView 失败: " + t.getClass().getSimpleName());
+            AppLog.i("login", "粘贴 Cookie 回写 WebView 失败: " + t.getClass().getSimpleName());
         }
     }
 
     public static void clear(Context ctx) {
         ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE).edit().clear().apply();
+        try {
+            com.dywatch.app.net.NetClients.clearCachedTtwid();
+        } catch (Throwable ignored) {}
 
         try {
             CookieManager cm = CookieManager.getInstance();

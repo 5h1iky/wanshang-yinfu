@@ -27,6 +27,7 @@ public class MainActivity extends UiActivity {
     private final Handler mHoldHandler = new Handler(Looper.getMainLooper());
     private final Runnable mResetDisplayTask = new Runnable() {
         @Override public void run() {
+            if (isFinishing() || isDestroyed()) return;
             Settings.resetDisplayDefaults(MainActivity.this);
             UiToast.show(MainActivity.this, "已恢复 100% 默认显示参数");
             recreate();
@@ -200,6 +201,7 @@ public class MainActivity extends UiActivity {
                 runOnUiThread(new Runnable() {
                     @Override
                     public void run() {
+                        if (isFinishing() || isDestroyed()) return;
                         if (info != null) {
                             mPendingUpdateVersion = info.version;
                             refreshStatus(findViewById(R.id.tv_status));
@@ -227,7 +229,7 @@ public class MainActivity extends UiActivity {
         com.dywatch.app.net.AnnounceStore.refreshInBackground(this, false, new Runnable() {
             @Override
             public void run() {
-                if (!announceGateOpen) return;   // 期间声明若被放弃（Activity 已结束）也不再弹
+                if (!announceGateOpen || isFinishing() || isDestroyed()) return;
                 com.dywatch.app.ui.AnnounceDialog.showIfPending(MainActivity.this);
             }
         });
@@ -246,6 +248,12 @@ public class MainActivity extends UiActivity {
         mHoldHandler.removeCallbacks(mResetDisplayTask);
         super.onPause();
         com.dywatch.app.chat.ChatEngine.detachFrom(this);
+    }
+
+    @Override
+    protected void onDestroy() {
+        mHoldHandler.removeCallbacksAndMessages(null);
+        super.onDestroy();
     }
 
     private void refreshStatus(TextView status) {

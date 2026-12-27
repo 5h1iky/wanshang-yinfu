@@ -5,6 +5,7 @@ package com.dywatch.app.chat.api;
 // - 历史消息分页：POST /v1/message/get_message_by_index_v2_range (cmd=2041)
 // 约束：内置最小请求间隔节流；日志仅记条数与状态，不记录消息正文。
 
+import com.dywatch.app.net.NetClients;
 import com.dywatch.app.util.AppLog;
 
 import java.io.IOException;
@@ -54,11 +55,7 @@ public final class ImApi {
     private int mScreenH = 873;
 
     public ImApi() {
-        mClient = new OkHttpClient.Builder()
-                .connectTimeout(10, TimeUnit.SECONDS)
-                .readTimeout(15, TimeUnit.SECONDS)
-                .writeTimeout(10, TimeUnit.SECONDS)
-                .build();
+        mClient = NetClients.guardedHttp();
     }
 
     /** 注入登录态 cookie（来自 LoginManager.getCookies） */
@@ -207,7 +204,13 @@ public final class ImApi {
         }
         out.selfUid = num(top, 13);
 
-        List<Pb.Field> body = Pb.nested(Pb.nested(top, 6), CMD_INIT);
+        List<Pb.Field> body;
+        try {
+            body = Pb.nested(Pb.nested(top, 6), CMD_INIT);
+        } catch (RuntimeException e) {
+            out.error = "响应解析失败";
+            return out;
+        }
         if (body.isEmpty()) return out;
 
         for (Pb.Field f : body) {
@@ -220,7 +223,7 @@ public final class ImApi {
         out.next.userCursor = num(body, 5);
         out.next.cmdIndex = num(body, 6);
         out.next.readVersion = num(body, 7);
-        AppLog.i(TAG, "会话 n=" + out.convs.size() + " self=" + out.selfUid);
+        AppLog.i(TAG, "会话 n=" + out.convs.size() + " hasSelf=" + (out.selfUid != 0));
         return out;
     }
 
@@ -307,7 +310,12 @@ public final class ImApi {
         if (!"OK".equalsIgnoreCase(str(top, 4))) return out;
         long selfUid = num(top, 13);
 
-        List<Pb.Field> body = Pb.nested(Pb.nested(top, 6), CMD_RANGE);
+        List<Pb.Field> body;
+        try {
+            body = Pb.nested(Pb.nested(top, 6), CMD_RANGE);
+        } catch (RuntimeException e) {
+            return out;
+        }
         for (Pb.Field info : Pb.all(body, 1)) {
             if (info.wire != Pb.W_LEN) continue;
             List<Pb.Field> fields;

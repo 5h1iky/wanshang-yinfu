@@ -430,22 +430,38 @@ public abstract class BaseVideoController extends FrameLayout
         return false;
     }
 
+    private final Runnable mEnableOrientationTask = new Runnable() {
+        @Override
+        public void run() {
+            if (isAttachedToWindow() && mControlWrapper != null
+                    && mControlWrapper.isPlaying()
+                    && (mEnableOrientation || mControlWrapper.isFullScreen())) {
+                mOrientationHelper.enable();
+            }
+        }
+    };
+
     @Override
     public void onWindowFocusChanged(boolean hasWindowFocus) {
         super.onWindowFocusChanged(hasWindowFocus);
-        if (mControlWrapper.isPlaying()
-                && (mEnableOrientation || mControlWrapper.isFullScreen())) {
-            if (hasWindowFocus) {
-                postDelayed(new Runnable() {
-                    @Override
-                    public void run() {
-                        mOrientationHelper.enable();
-                    }
-                }, 800);
-            } else {
-                mOrientationHelper.disable();
-            }
+        removeCallbacks(mEnableOrientationTask);
+        if (!hasWindowFocus) {
+            mOrientationHelper.disable();
+            return;
         }
+        if (mControlWrapper != null && mControlWrapper.isPlaying()
+                && (mEnableOrientation || mControlWrapper.isFullScreen())) {
+            postDelayed(mEnableOrientationTask, 800);
+        }
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        removeCallbacks(mEnableOrientationTask);
+        removeCallbacks(mShowProgress);
+        removeCallbacks(mFadeOut);
+        mOrientationHelper.disable();
+        super.onDetachedFromWindow();
     }
 
     /**

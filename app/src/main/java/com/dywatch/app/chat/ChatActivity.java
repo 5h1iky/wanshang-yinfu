@@ -35,8 +35,10 @@ public class ChatActivity extends UiActivity implements ChatEngine.Listener {
     private TextView mHint;
     private View mSendButton;
     private ChatPort mEngine;
-    /** 上次渲染的消息条数：只有真的变多了才自动滚到底，否则每 5s 轮询都会把用户拽回底部 */
+    /** 上次渲染的末条消息指纹与条数：兼容 20 条固定窗口，防止新消息到达时不自动滚底 */
     private int mLastCount = -1;
+    private String mLastTailSig = "";
+    private boolean mFirstResume = true;
     /** 稳定会话 key（原生通道=conversation_id）；可能为 null（老 WebView 通道只有 name） */
     private String mConvKey;
     private String mConvName;
@@ -62,7 +64,8 @@ public class ChatActivity extends UiActivity implements ChatEngine.Listener {
     private final Runnable mPollTask = new Runnable() {
         @Override
         public void run() {
-            if (mEngine != null) mEngine.fetchMessages();
+            if (isFinishing() || isDestroyed() || mEngine == null) return;
+            mEngine.fetchMessages();
             mPoll.postDelayed(this, 5000);
         }
     };
@@ -258,7 +261,7 @@ public class ChatActivity extends UiActivity implements ChatEngine.Listener {
         java.util.List<ChatMessage> one = new java.util.ArrayList<>();
         one.add(msg);
         mAdapter.appendLocal(one);
-        scrollToBottomIfGrew(mAdapter.size());
+        scrollToBottomIfChanged(mAdapter.size(), tailSignature(msg));
     }
 
     /** 发送失败/未登录等提示：只在有事时占一行，通道正常就让位给消息 */
@@ -272,20 +275,27 @@ public class ChatActivity extends UiActivity implements ChatEngine.Listener {
         if (mHint != null) mHint.setVisibility(View.GONE);
     }
 
+    private static String tailSignature(ChatMessage m) {
+        if (m == null) return "";
+        return m.direction + "|" + m.timeMs + "|" + (m.timeText == null ? "" : m.timeText)
+                + "|" + (m.text == null ? "" : m.text) + "|" + m.imageUrls.size();
+    }
+
     /**
-     * 滚到底部：只在消息条数真的变多时滚（新消息/首次进入）。
-     * 每 5s 的轮询重绘若无条件滚，用户往上翻历史会被反复拽回底部。
+     * 滚到底部：消息数增长或满 20 条窗口内末条消息指纹发生变化时滚动，避免静态轮询反复把用户拉回底部。
      */
-    private void scrollToBottomIfGrew(int newCount) {
+    private void scrollToBottomIfChanged(int newCount, String tailSig) {
         if (mMessages == null) return;
-        boolean grew = newCount > mLastCount;
+        boolean changed = newCount > mLastCount
+                || (newCount > 0 && !tailSig.isEmpty() && !tailSig.equals(mLastTailSig));
         mLastCount = newCount;
-        if (!grew) return;
+        mLastTailSig = tailSig;
+        if (!changed) return;
         mMessages.post(new Runnable() {
             @Override
             public void run() {
                 int n = mAdapter.getItemCount();
-                if (n > 0 && !isFinishing()) mMessages.scrollToPosition(n - 1);
+                if (n > 0 && !isFinishing() && !isDestroyed()) mMessages.scrollToPosition(n - 1);
             }
         });
     }
@@ -294,10 +304,11 @@ public class ChatActivity extends UiActivity implements ChatEngine.Listener {
 
     @Override
     public void onEngineReady() {
-        // ⚠️ getInstance 会同步回调此方法（此时 mEngine 字段尚未赋值）→ 必须 post 到队尾
-        mHint.post(new Runnable() {
+        // getInstance 可能同步回调（此时 mEngine 尚未赋值），延后到主线程队尾执行并校验存活态
+        mUi.post(new Runnable() {
             @Override
             public void run() {
+                if (isFinishing() || isDestroyed()) return;
                 if (mEngine != null) {
                     boolean hasKey = mConvKey != null && !mConvKey.isEmpty();
                     boolean hasName = mConvName != null && !mConvName.isEmpty();
@@ -311,19 +322,28 @@ public class ChatActivity extends UiActivity implements ChatEngine.Listener {
     }
 
     private void startPolling() {
+        if (isFinishing() || isDestroyed() || mEngine == null) return;
         mPoll.removeCallbacks(mPollTask);
         mPoll.postDelayed(mPollTask, 1500);
     }
 
     @Override
     public void onMessages(List<ChatMessage> list) {
+        if (isFinishing() || isDestroyed()) return;
         // 桥返回新→旧，页面按旧→新显示
         java.util.List<ChatMessage> ordered = new java.util.ArrayList<>();
         for (int i = list.size() - 1; i >= 0; i--) ordered.add(list.get(i));
+        // 发送在途期间保留本地回声气泡与“发送中…”提示，避免 5s 轮询提前抹除
+        if (mSendGuard.isSending() && mLocalEcho != null) {
+            ordered.add(mLocalEcho);
+        }
         mAdapter.submitList(ordered);
-        clearHint();
-        com.dywatch.app.ui.Loading.show(this, false);   // 拿到消息了 → 停转圈
-        scrollToBottomIfGrew(ordered.size());
+        if (!mSendGuard.isSending()) {
+            clearHint();
+        }
+        com.dywatch.app.ui.Loading.show(this, false);
+        ChatMessage tail = ordered.isEmpty() ? null : ordered.get(ordered.size() - 1);
+        scrollToBottomIfChanged(ordered.size(), tailSignature(tail));
     }
 
     @Override
@@ -381,7 +401,11 @@ public class ChatActivity extends UiActivity implements ChatEngine.Listener {
         if (mEngine != null) {
             mEngine.attach(this);
             mEngine.rebind();
-            startPolling();
+            if (mFirstResume) {
+                mFirstResume = false;
+            } else {
+                startPolling();
+            }
         }
     }
 
@@ -394,13 +418,14 @@ public class ChatActivity extends UiActivity implements ChatEngine.Listener {
 
     @Override
     protected void onDestroy() {
-        super.onDestroy();
-        mPoll.removeCallbacks(mPollTask);
-        mUi.removeCallbacks(mSendTimeout);
+        mPoll.removeCallbacksAndMessages(null);
+        mUi.removeCallbacksAndMessages(null);
         mSendGuard.cancel();
         mDraft = null;
         mLocalEcho = null;
-        // 引擎是单例（WebView 复用），仅解除监听
-        if (mEngine != null) mEngine.setListenerDetached(this);
+        ChatPort engine = mEngine;
+        mEngine = null;
+        super.onDestroy();
+        if (engine != null) engine.setListenerDetached(this);
     }
 }

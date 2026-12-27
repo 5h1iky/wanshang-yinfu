@@ -138,19 +138,23 @@ public class FeedActivity extends UiActivity implements FeedAdapter.ActionListen
         Serializable source = getIntent().getSerializableExtra(EXTRA_VIDEO_SOURCE);
         if (source instanceof VideoSource) mLoader.setSource((VideoSource) source);
 
-        @SuppressWarnings("unchecked")
-        Serializable extra = getIntent().getSerializableExtra(EXTRA_VIDEO_LIST);
-        if (extra instanceof ArrayList) {
-            List<FeedVideo> preset = (List<FeedVideo>) extra;
-            if (!preset.isEmpty()) {
-                mLoader.initPreset(preset);
-                int start = Math.max(0, Math.min(
-                        getIntent().getIntExtra(EXTRA_START_INDEX, 0), preset.size() - 1));
-                mViewPager.setCurrentItem(start, false);
-                AppLog.i("feed", "预置列表播放 " + preset.size() + " 条，从 #" + start + " 开始");
-                mPlayerHost.startPlay(start, mLoader.items(), mViewPager);
-                return;
+        List<FeedVideo> preset = FeedListTransfer.take(
+                getIntent().getIntExtra(FeedListTransfer.EXTRA_TRANSFER_TOKEN, 0));
+        if (preset == null) {
+            @SuppressWarnings("unchecked")
+            Serializable extra = getIntent().getSerializableExtra(EXTRA_VIDEO_LIST);
+            if (extra instanceof ArrayList) {
+                preset = (List<FeedVideo>) extra;
             }
+        }
+        if (preset != null && !preset.isEmpty()) {
+            mLoader.initPreset(preset);
+            int start = Math.max(0, Math.min(
+                    getIntent().getIntExtra(EXTRA_START_INDEX, 0), preset.size() - 1));
+            mViewPager.setCurrentItem(start, false);
+            AppLog.i("feed", "预置列表播放 " + preset.size() + " 条，从 #" + start + " 开始");
+            mPlayerHost.startPlay(start, mLoader.items(), mViewPager);
+            return;
         }
 
         mLoader.loadCacheOrEmpty();
@@ -166,7 +170,7 @@ public class FeedActivity extends UiActivity implements FeedAdapter.ActionListen
 
     private void initViewPager() {
         mViewPager = findViewById(R.id.vvp);
-        mViewPager.setOffscreenPageLimit(3);
+        mViewPager.setOffscreenPageLimit(1);
         mAdapter = new FeedAdapter(mLoader.items(), this);
         mViewPager.setAdapter(mAdapter);
         mViewPager.setOverScrollMode(View.OVER_SCROLL_NEVER);

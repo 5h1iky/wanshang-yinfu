@@ -87,6 +87,12 @@ public class LanCookieServerTest {
         HttpResp r404 = request("GET", base + "/nope?t=" + token, null, null);
         assertEquals(404, r404.code);
 
+        // POST /submit 仅带 query 参数而不带 X-Pair-Token 请求头 -> 403（防简单跨站表单 CSRF）
+        HttpResp rQueryOnlyPost = request("POST", base + "/submit?t=" + token, null,
+                "sessionid=csrf_attempt");
+        assertEquals(403, rQueryOnlyPost.code);
+        assertTrue(mServer.isRunning());
+
         // 缺少 sessionid -> 400 且服务保持存活
         HttpResp rMissingSid = request("POST", base + "/submit", token, "ttwid=abc");
         assertEquals(400, rMissingSid.code);

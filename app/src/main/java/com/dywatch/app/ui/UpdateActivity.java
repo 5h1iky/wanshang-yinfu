@@ -124,12 +124,11 @@ public class UpdateActivity extends UiActivity {
     }
 
     private void open(String url) {
-        if (url == null || url.isEmpty()) return;
+        String target = UpdateChecker.isSafeOfficialUpdateUrl(url) ? url.trim() : RELEASES_PAGE;
         try {
-            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
+            startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(target)));
         } catch (Exception e) {
-            android.widget.Toast.makeText(this, "本机没有可打开链接的应用",
-                    android.widget.Toast.LENGTH_SHORT).show();
+            UiToast.show(this, "本机没有可打开链接的应用");
             AppLog.i("update", "打开下载链接失败: " + e.getClass().getSimpleName());
         }
     }

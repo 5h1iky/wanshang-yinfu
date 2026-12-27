@@ -1,7 +1,7 @@
 package com.dywatch.app.chat;
 
 // 旧内核私信 JS 语法补丁的本地磁盘缓存。
-// 以去除 query 的 URL 哈希为键存储在应用缓存目录，避免低性能手表每次进入聊天重复改写大体积脚本。
+// 以去除 query 的规范化 host+path SHA-256 哈希为键原子落盘，避免低性能手表重复改写脚本并防止半截文件损坏缓存。
 
 import java.io.ByteArrayOutputStream;
 import java.io.File;
@@ -9,16 +9,16 @@ import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.InputStream;
 import java.io.OutputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.util.Locale;
 
 public final class JsPatchCache {
 
     /**
-     * 补丁逻辑版本号：**改写规则一变就必须 +1**。
-     * 否则旧的（可能是错的）改写产物会一直命中缓存，排查时会误以为"补丁无效"，
-     * 而清理缓存又只能用 pm clear（会连登录态一起清掉，代价太大）。
-     * 历史：v1 的类字段规则误伤 switch 的 break;，产物被改坏；v2 修掉。
+     * 补丁逻辑版本号：改写规则或缓存键格式变更时递增，自动淘汰旧缓存产物。
      */
-    public static final int PATCH_VERSION = 3;
+    public static final int PATCH_VERSION = 4;
 
     private final File mDir;
 
@@ -27,59 +27,91 @@ public final class JsPatchCache {
         if (mDir != null && !mDir.exists()) mDir.mkdirs();
     }
 
-    /** 缓存键：补丁版本 + 文件名哈希（不含 query，避免签名参数变化导致永不命中） */
+    /** 缓存键：补丁版本 + 去 query/fragment 后的完整规范化 URL SHA-256 摘要 */
     public static String keyOf(String url) {
         if (url == null) return "v" + PATCH_VERSION + "_null";
-        String s = url;
+        String s = url.trim();
         int q = s.indexOf('?');
         if (q >= 0) s = s.substring(0, q);
         int h = s.indexOf('#');
         if (h >= 0) s = s.substring(0, h);
-        // 只取末段文件名（含版本号 hash），足够区分
-        int slash = s.lastIndexOf('/');
-        String name = slash >= 0 ? s.substring(slash + 1) : s;
-        return "v" + PATCH_VERSION + "_" + Math.abs(name.hashCode()) + "_" + name.length();
+        return "v" + PATCH_VERSION + "_" + sha256Hex16(s.toLowerCase(Locale.US));
     }
 
-    /** 读缓存；未命中/异常返回 null */
+    private static String sha256Hex16(String input) {
+        try {
+            byte[] digest = MessageDigest.getInstance("SHA-256")
+                    .digest(input.getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder(16);
+            for (int i = 0; i < 8; i++) {
+                sb.append(String.format(Locale.US, "%02x", digest[i] & 0xFF));
+            }
+            return sb.toString();
+        } catch (Exception e) {
+            return Long.toHexString(input.hashCode() & 0xFFFFFFFFL);
+        }
+    }
+
+    /** 读缓存；未命中、0 字节损坏或异常返回 null */
     public String load(String url) {
         if (mDir == null) return null;
         File f = fileFor(url);
         if (f == null || !f.exists()) return null;
+        if (f.length() <= 0) {
+            delete(f);
+            return null;
+        }
         try {
-            return readAll(f);
+            String s = readAll(f);
+            if (s.isEmpty()) {
+                delete(f);
+                return null;
+            }
+            return s;
         } catch (Throwable t) {
             return null;
         }
     }
 
-    /** 写缓存；失败静默（缓存不是正确性依赖） */
+    /** 原子写缓存：先写入同目录临时文件再 renameTo 覆盖，防止并发读到半截脚本 */
     public void save(String url, String js) {
-        if (mDir == null || js == null) return;
-        File f = fileFor(url);
-        if (f == null) return;
+        if (mDir == null || js == null || js.isEmpty()) return;
+        File target = fileFor(url);
+        if (target == null) return;
+        File tmp = new File(mDir, target.getName() + ".tmp." + Thread.currentThread().getId());
+        boolean moved = false;
         try {
-            OutputStream os = new FileOutputStream(f);
-            os.write(js.getBytes("UTF-8"));
-            os.close();
+            byte[] data = js.getBytes(StandardCharsets.UTF_8);
+            try (OutputStream os = new FileOutputStream(tmp)) {
+                os.write(data);
+                os.flush();
+            }
+            if (tmp.renameTo(target)) {
+                moved = true;
+            } else {
+                // Windows/部分文件系统中目标已存在时需先删除再重命名
+                if (target.exists() && target.delete() && tmp.renameTo(target)) {
+                    moved = true;
+                }
+            }
         } catch (Throwable ignored) {
+        } finally {
+            if (!moved) delete(tmp);
         }
     }
 
-    /** 清掉全部缓存（设置里可挂"清理缓存"；也便于补丁逻辑升级后强制重算） */
+    /** 清掉全部缓存 */
     public void clear() {
         if (mDir == null) return;
         File[] fs = mDir.listFiles();
         if (fs == null) return;
         for (File f : fs) {
-            if (f.isFile()) {
-                try { f.delete(); } catch (Throwable ignored) { }
-            }
+            if (f.isFile()) delete(f);
         }
     }
 
     /**
-     * 清理过期版本缓存并按容量上限从最旧文件开始淘汰。
+     * 清理过期版本缓存与残余临时文件，并按容量上限从最旧文件开始淘汰。
      *
      * @param maxTotalBytes 最大保留总字节数；<=0 表示仅清理非当前补丁版本文件
      * @return 已删除的文件数量
@@ -93,7 +125,7 @@ public final class JsPatchCache {
         java.util.List<File> alive = new java.util.ArrayList<>();
         for (File f : fs) {
             if (!f.isFile()) continue;
-            if (!f.getName().startsWith(keepPrefix)) {
+            if (!f.getName().startsWith(keepPrefix) || !f.getName().endsWith(".js") || f.length() <= 0) {
                 if (delete(f)) deleted++;
             } else {
                 alive.add(f);
@@ -103,7 +135,6 @@ public final class JsPatchCache {
             long total = 0;
             for (File f : alive) total += f.length();
             if (total > maxTotalBytes) {
-                // 最旧的先走（lastModified 升序）
                 java.util.Collections.sort(alive, new java.util.Comparator<File>() {
                     @Override public int compare(File a, File b) {
                         return Long.compare(a.lastModified(), b.lastModified());
@@ -136,12 +167,12 @@ public final class JsPatchCache {
     }
 
     private static String readAll(File f) throws Exception {
-        InputStream is = new FileInputStream(f);
-        ByteArrayOutputStream bos = new ByteArrayOutputStream();
-        byte[] buf = new byte[8192];
-        int n;
-        while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
-        is.close();
-        return new String(bos.toByteArray(), "UTF-8");
+        try (InputStream is = new FileInputStream(f)) {
+            ByteArrayOutputStream bos = new ByteArrayOutputStream(8192);
+            byte[] buf = new byte[8192];
+            int n;
+            while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
+            return new String(bos.toByteArray(), StandardCharsets.UTF_8);
+        }
     }
 }

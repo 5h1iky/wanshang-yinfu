@@ -6,6 +6,7 @@ import android.os.Handler;
 import android.os.Looper;
 import android.view.ViewGroup;
 
+import com.dywatch.app.chat.BridgeLog;
 import com.dywatch.app.chat.ChatEngine;
 import com.dywatch.app.chat.ChatPort;
 import com.dywatch.app.chat.model.ChatMessage;
@@ -274,7 +275,10 @@ public final class GeckoKernel {
     public static synchronized void clearChatListener(ChatEngine.Listener listener) {
         if (sChatListener == listener) {
             sChatListener = null;
-            if (sInst != null) sInst.cancelPendingSend();
+            if (sInst != null) {
+                sInst.cancelPendingSend();
+                sInst.parkView();
+            }
         }
     }
 
@@ -443,7 +447,7 @@ public final class GeckoKernel {
             msg.put("fn", fn);
             msg.put("argsJson", args);
             mContentPort.postMessage(msg);
-            AppLog.i(TAG, "聊天探测下发 " + fn + " name=" + name);
+            AppLog.i(TAG, "聊天探测下发 " + fn + " nameLen=" + (name == null ? 0 : name.length()));
         } catch (Throwable t) {
             AppLog.i(TAG, "聊天探测下发失败: " + t);
         }
@@ -531,25 +535,35 @@ public final class GeckoKernel {
         mView = null;
         mSession = null;
         mRuntime = null;
-        try {
-            if (view != null) {
-                view.setSession(null);
-                if (view.getParent() instanceof ViewGroup) {
-                    ((ViewGroup) view.getParent()).removeView(view);
+        Runnable releaseTask = new Runnable() {
+            @Override
+            public void run() {
+                try {
+                    if (view != null) {
+                        view.setSession(null);
+                        if (view.getParent() instanceof ViewGroup) {
+                            ((ViewGroup) view.getParent()).removeView(view);
+                        }
+                    }
+                } catch (Throwable t) {
+                    AppLog.i(TAG, "拆内核视图失败: " + t.getClass().getSimpleName());
+                }
+                try {
+                    if (session != null) session.close();
+                } catch (Throwable t) {
+                    AppLog.i(TAG, "关内核会话失败: " + t.getClass().getSimpleName());
+                }
+                try {
+                    if (runtime != null) runtime.shutdown();
+                } catch (Throwable t) {
+                    AppLog.i(TAG, "关内核运行时失败: " + t.getClass().getSimpleName());
                 }
             }
-        } catch (Throwable t) {
-            AppLog.i(TAG, "拆内核视图失败: " + t);
-        }
-        try {
-            if (session != null) session.close();
-        } catch (Throwable t) {
-            AppLog.i(TAG, "关内核会话失败: " + t);
-        }
-        try {
-            if (runtime != null) runtime.shutdown();
-        } catch (Throwable t) {
-            AppLog.i(TAG, "关内核运行时失败: " + t);
+        };
+        if (Looper.myLooper() == Looper.getMainLooper()) {
+            releaseTask.run();
+        } else {
+            mUi.post(releaseTask);
         }
     }
 
@@ -666,6 +680,7 @@ public final class GeckoKernel {
         try {
             if (!(ctx instanceof Activity)) return;
             Activity a = (Activity) ctx;
+            if (a.isFinishing() || a.isDestroyed()) return;
             ViewGroup root = a.findViewById(android.R.id.content);
             if (root == null || mView == null) return;
             // 同一个 Activity 且真的还在窗口上 → 不用动
@@ -715,7 +730,7 @@ public final class GeckoKernel {
                 break;
             case "cookiesDone":
                 mCookiesDone = true;
-                AppLog.i(TAG, "内核 cookie 完成 n=" + msg.optInt("n") + " ok=" + msg.optInt("ok") + " fail=" + msg.optInt("fail") + " sessionid=" + msg.optBoolean("sessionid") + " 跳过=" + msg.optBoolean("skipped") + " err=" + msg.optString("firstErr"));
+                AppLog.i(TAG, "内核 cookie 完成 n=" + msg.optInt("n") + " ok=" + msg.optInt("ok") + " fail=" + msg.optInt("fail") + " sessionid=" + msg.optBoolean("sessionid") + " 跳过=" + msg.optBoolean("skipped") + " hasErr=" + (!msg.optString("firstErr").isEmpty()));
                 loadChat();
                 break;
             case "rawSelf":
@@ -723,11 +738,22 @@ public final class GeckoKernel {
                 AppLog.i(TAG, "profile/self status=" + msg.optInt("status") + " len=" + msg.optInt("len"));
                 break;
             case "auth":
-                // 仅记录登录结果与昵称是否存在，不输出昵称与 uid
-                AppLog.i(TAG, "内核登录态 ok=" + msg.opt("ok")
+                // 仅记录登录结果与昵称是否存在，不输出昵称与 uid；ok=null 表示探测中或网络波动，不误判掉登
+                boolean authPending = !msg.has("ok") || msg.isNull("ok");
+                String authMsg = msg.optString("message");
+                AppLog.i(TAG, "内核登录态 pending=" + authPending
+                        + " ok=" + (authPending ? "null" : msg.optBoolean("ok"))
                         + " 有昵称=" + !msg.optString("user").isEmpty()
-                        + " 提示长度=" + msg.optString("message").length());
-                dispatchAuth(msg.optBoolean("ok"), msg.optString("message"));
+                        + " 提示长度=" + authMsg.length());
+                if (authPending) {
+                    notifyChatWaiting(authMsg.isEmpty() ? "正在确认登录状态…" : authMsg);
+                } else {
+                    boolean authOk = msg.optBoolean("ok");
+                    if (!authOk && LoginManager.isSessionExpiredMessage(authMsg)) {
+                        LoginManager.markSessionExpired(mApp, "kernel_auth");
+                    }
+                    dispatchAuth(authOk, authMsg);
+                }
                 break;
             case "action":
                 result(msg);
@@ -757,13 +783,13 @@ public final class GeckoKernel {
                 boolean sentOk = msg.optBoolean("ok", false);
                 String sentNote = msg.optString("note", "");
                 String sentReqId = msg.optString("reqId", "");
-                AppLog.i(TAG, "内核发送 ok=" + sentOk + " note=" + sentNote);
+                AppLog.i(TAG, "内核发送 ok=" + sentOk + " note=" + BridgeLog.safeText(sentNote));
                 deliverSendResult(sentReqId, sentOk, sentNote);
                 break;
             case "error":
                 String errMsg = msg.optString("message", "");
                 String errReqId = msg.optString("reqId", "");
-                AppLog.i(TAG, "内核桥错误 " + errMsg);
+                AppLog.i(TAG, "内核桥错误 " + BridgeLog.safeText(errMsg));
                 if (!errReqId.isEmpty()) {
                     deliverSendResult(errReqId, false, errMsg);
                 }
@@ -891,6 +917,17 @@ public final class GeckoKernel {
         });
     }
 
+    private void notifyChatWaiting(final String why) {
+        if (sChatListener == null) return;
+        final ChatEngine.Listener l = sChatListener;
+        mUi.post(new Runnable() {
+            @Override
+            public void run() {
+                if (sChatListener == l) l.onEngineWaiting(why);
+            }
+        });
+    }
+
     private static JSONObject asJson(Object raw) {
         if (raw instanceof JSONObject) return (JSONObject) raw;
         if (raw instanceof Map) return new JSONObject((Map<?, ?>) raw);
@@ -959,7 +996,7 @@ public final class GeckoKernel {
         String reqId = msg.optString("reqId", "");
         final boolean ok = msg.optBoolean("ok", false);
         final String detail = msg.optString("detail", "");
-        AppLog.i(TAG, "内核结果 req=" + reqId + " ok=" + ok + " detail=" + detail);
+        AppLog.i(TAG, "内核结果 req=" + reqId + " ok=" + ok + " detail=" + BridgeLog.safeText(detail));
         final KernelSeam.Callback cb;
         synchronized (this) {
             cb = reqId.isEmpty() ? null : mPending.remove(reqId);

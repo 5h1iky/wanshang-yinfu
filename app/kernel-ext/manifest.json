@@ -13,15 +13,15 @@
     "geckoViewAddons",
     "cookies",
     "storage",
-    "*://*.douyin.com/*",
-    "*://douyin.com/*"
+    "https://*.douyin.com/*",
+    "https://douyin.com/*"
   ],
   "background": {
     "scripts": ["background.js"]
   },
   "content_scripts": [
     {
-      "matches": ["*://*.douyin.com/*"],
+      "matches": ["https://*.douyin.com/*"],
       "js": ["shim.js", "chat_bridge.js"],
       "run_at": "document_start",
       "all_frames": false

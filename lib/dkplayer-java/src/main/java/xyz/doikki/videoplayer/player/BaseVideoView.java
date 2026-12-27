@@ -376,8 +376,7 @@ public class BaseVideoView<P extends AbstractPlayer> extends FrameLayout
             if (mMediaPlayer.isPlaying()
                     || mCurrentPlayState == STATE_BUFFERING
                     || mCurrentPlayState == STATE_BUFFERED) {
-                // ⚠️ 2026-11-07：缓冲中 isPlaying() 可能为 false，老实现因此 no-op，
-                // 缓冲结束后的音频就在后台继续播。这里对缓冲态也显式 pause。
+                // 缓冲态下 isPlaying() 可能为 false，此处显式 pause 防止切后台后缓冲结束继续出声。
                 mMediaPlayer.pause();
             } else {
                 return;
@@ -422,8 +421,9 @@ public class BaseVideoView<P extends AbstractPlayer> extends FrameLayout
      */
     public void release() {
         if (!isInIdleState()) {
-            //释放播放器
+            // 释放播放器前先摘除事件监听，防止 PREPARING 态释放触发伪错误回调
             if (mMediaPlayer != null) {
+                mMediaPlayer.setPlayerEventListener(null);
                 mMediaPlayer.release();
                 mMediaPlayer = null;
             }
@@ -450,9 +450,7 @@ public class BaseVideoView<P extends AbstractPlayer> extends FrameLayout
             mPlayerContainer.setKeepScreenOn(false);
             //保存播放进度
             saveProgress();
-            // ⚠️ 2026-11-07：不再把 mCurrentPosition 清零。
-            // 错误恢复/换 URL 重播（release → setUrl → start）需要靠它恢复原位置；
-            // setUrl()/setAssetFileDescriptor() 会在换源时显式归零，不会串到下一个视频。
+            // 保留 mCurrentPosition 供错误恢复与换址续播，换源时由 setUrl/setAssetFileDescriptor 显式归零
             mPauseRequested = false;
             //切换转态
             setPlayState(STATE_IDLE);
@@ -543,11 +541,8 @@ public class BaseVideoView<P extends AbstractPlayer> extends FrameLayout
     }
 
     /**
-     * 调整播放进度。
-     *
-     * <p>2026-11-07：老实现只在 isInPlaybackState() 时 seek，ERROR/PREPARED 直接 no-op，
-     * 于是错误后拖进度条完全没有反馈。现在所有状态都确定性地记住目标位置：
-     * 可 seek 时立即 seek，PREPARING/ERROR/IDLE 时等 start()/onPrepared() 生效。</p>
+     * 调整播放进度：无论当前处于何种播放态都先记住目标位置，
+     * 可 seek 时立即 seek，其余状态待 start()/onPrepared() 后恢复生效。
      */
     @Override
     public void seekTo(long pos) {
@@ -950,10 +945,8 @@ public class BaseVideoView<P extends AbstractPlayer> extends FrameLayout
     }
 
     /**
-     * 渲染视图（视频画面本体，不含控件层）。
-     * 本项目加这一个 getter（2026-10-01）是为了全屏双指缩放：缩放要作用在**画面**上，
-     * 作用在 mPlayerContainer 会把按钮和进度条一起放大。换条后渲染视图会重建，
-     * 调用方每次手势现取即可（别缓存）。
+     * 返回视频渲染视图本体（不含控件层），供全屏双指缩放手势直接作用于画面。
+     * 切条后渲染视图会重建，调用方每次手势现取即可，不应缓存引用。
      */
     public View getRenderView() {
         return mRenderView == null ? null : mRenderView.getView();

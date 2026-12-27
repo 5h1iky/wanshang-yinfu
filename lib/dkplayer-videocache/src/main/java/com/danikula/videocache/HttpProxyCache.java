@@ -37,7 +37,17 @@ class HttpProxyCache extends ProxyCache {
 
     public void processRequest(GetRequest request, Socket socket) throws IOException, ProxyCacheException {
         OutputStream out = new BufferedOutputStream(socket.getOutputStream());
-        String responseHeaders = newResponseHeaders(request);
+        long length = cache.isCompleted() ? cache.available() : source.length();
+        boolean lengthKnown = length >= 0;
+        if (lengthKnown && request.partial && request.rangeOffset >= length) {
+            String err = "HTTP/1.1 416 Range Not Satisfiable\r\n"
+                    + format("Content-Range: bytes */%d\r\n", length)
+                    + "Content-Length: 0\r\n\r\n";
+            out.write(err.getBytes("UTF-8"));
+            out.flush();
+            return;
+        }
+        String responseHeaders = newResponseHeaders(request, length, lengthKnown);
         out.write(responseHeaders.getBytes("UTF-8"));
 
         long offset = request.rangeOffset;
@@ -56,20 +66,19 @@ class HttpProxyCache extends ProxyCache {
         return !sourceLengthKnown || !request.partial || request.rangeOffset <= cacheAvailable + sourceLength * NO_CACHE_BARRIER;
     }
 
-    private String newResponseHeaders(GetRequest request) throws IOException, ProxyCacheException {
+    private String newResponseHeaders(GetRequest request, long length, boolean lengthKnown)
+            throws IOException, ProxyCacheException {
         String mime = source.getMime();
         boolean mimeKnown = !TextUtils.isEmpty(mime);
-        long length = cache.isCompleted() ? cache.available() : source.length();
-        boolean lengthKnown = length >= 0;
-        long contentLength = request.partial ? length - request.rangeOffset : length;
-        boolean addRange = lengthKnown && request.partial;
+        boolean sendPartial = request.partial && lengthKnown;
+        long contentLength = sendPartial ? length - request.rangeOffset : length;
         return new StringBuilder()
-                .append(request.partial ? "HTTP/1.1 206 PARTIAL CONTENT\n" : "HTTP/1.1 200 OK\n")
-                .append("Accept-Ranges: bytes\n")
-                .append(lengthKnown ? format("Content-Length: %d\n", contentLength) : "")
-                .append(addRange ? format("Content-Range: bytes %d-%d/%d\n", request.rangeOffset, length - 1, length) : "")
-                .append(mimeKnown ? format("Content-Type: %s\n", mime) : "")
-                .append("\n") // headers end
+                .append(sendPartial ? "HTTP/1.1 206 PARTIAL CONTENT\r\n" : "HTTP/1.1 200 OK\r\n")
+                .append("Accept-Ranges: bytes\r\n")
+                .append(lengthKnown ? format("Content-Length: %d\r\n", contentLength) : "")
+                .append(sendPartial ? format("Content-Range: bytes %d-%d/%d\r\n", request.rangeOffset, length - 1, length) : "")
+                .append(mimeKnown ? format("Content-Type: %s\r\n", mime) : "")
+                .append("\r\n")
                 .toString();
     }
 

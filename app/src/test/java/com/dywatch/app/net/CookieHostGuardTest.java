@@ -72,7 +72,18 @@ public class CookieHostGuardTest {
         assertFalse(CookieHostGuard.isAllowedHost("example.com"));
         assertFalse(CookieHostGuard.isAllowedHost(null));
         assertFalse(CookieHostGuard.isAllowedUrl("http://example.com/x"));
+        assertFalse(CookieHostGuard.isAllowedUrl("http://www.douyin.com/x"));
+        assertTrue(CookieHostGuard.isAllowedUrl("https://www.douyin.com/x"));
         assertFalse(CookieHostGuard.isAllowedUrl("not a url"));
+    }
+
+    @Test
+    public void 强制HTTPS模式下明文HTTP剥离Cookie() throws Exception {
+        try (MiniServer s = new MiniServer("127.0.0.1", 200, null)) {
+            String code = call(s, new CookieHostGuard(new String[]{"127.0.0.1"}, true));
+            assertEquals("200", code);
+            assertEquals("强制 HTTPS 模式下明文请求必须剥离 Cookie", "(none)", s.cookie());
+        }
     }
 
     private String call(MiniServer server, CookieHostGuard guard) throws Exception {

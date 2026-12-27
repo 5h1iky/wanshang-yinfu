@@ -46,18 +46,16 @@ public class ProxyVideoCacheManager {
     }
 
     private static HttpProxyCacheServer newProxy(Context context) {
-        return new HttpProxyCacheServer.Builder(context)
+        File privateCacheDir = new File(context.getApplicationContext().getCacheDir(), "video-cache");
+        return new HttpProxyCacheServer.Builder(context.getApplicationContext())
+                .cacheDirectory(privateCacheDir)
                 .maxCacheSize(MAX_CACHE_BYTES)
-                // 预加载走代理时，源站请求由代理自己发，播放器上的 setUrl 头到不了那里——
-                // 所以 Referer 必须在代理这一层注入，否则预加载过的条目仍会 403。
                 .headerInjector(new HeaderInjector() {
                     @Override
                     public Map<String, String> addHeaders(String url) {
                         return DouyinApi.playHeaders();
                     }
                 })
-                //缓存路径，不设置默认在sd_card/Android/data/[app_package_name]/cache中
-//                .cacheDirectory()
                 .build();
     }
 
@@ -108,6 +106,7 @@ public class ProxyVideoCacheManager {
             if (f.exists()) f.delete();
             File t = proxy.getTempCacheFile(rawUrl);
             if (t.exists()) t.delete();
+            proxy.evictSourceInfo(rawUrl);
         } catch (Throwable ignored) {
             // 删不掉不致命：最坏是这次重播仍走代理、仍失败，用户滑一下就好
         }
@@ -154,6 +153,7 @@ public class ProxyVideoCacheManager {
                 if (!f.isFile()) continue;
                 if (!f.delete()) allOk = false;
             }
+            proxy.clearAllSourceInfo();
             return allOk;
         } catch (Throwable t) {
             return false;

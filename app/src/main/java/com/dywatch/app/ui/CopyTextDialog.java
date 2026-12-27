@@ -169,6 +169,7 @@ public final class CopyTextDialog {
         });
 
         dlg.show();
+        UiActivity.trackDialogIfSupported(act, dlg);
         if (w != null) {
             int vw = act instanceof UiActivity
                     ? ((UiActivity) act).getViewportWidthPx()

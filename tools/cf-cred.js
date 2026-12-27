@@ -1,7 +1,17 @@
 // 解析 .cf-token.txt（UTF-8），返回结构化凭据。绝不打印完整密钥值。
 // 用法：node cf-cred.js  （打印结构摘要 + 写出 cf-cred.json 供后续脚本 require）
 const fs = require('fs');
-const TOKEN_FILE = process.env.CF_TOKEN_FILE || require('path').join(__dirname, '..', '.cf-token.txt');
+const os = require('os');
+const path = require('path');
+const REPO_ROOT = path.resolve(__dirname, '..');
+const DEFAULT_DIR = path.join(os.homedir(), '.config', 'dywatch');
+const TOKEN_FILE = process.env.CF_TOKEN_FILE || path.join(DEFAULT_DIR, '.cf-token.txt');
+const CRED_FILE = process.env.CF_CRED_FILE || path.join(DEFAULT_DIR, 'cf-cred.json');
+const resolvedCred = path.resolve(CRED_FILE);
+if (!process.env.CF_CRED_FILE && (resolvedCred === REPO_ROOT || resolvedCred.startsWith(REPO_ROOT + path.sep))) {
+  console.error('Refusing to write credentials inside git repository: ' + resolvedCred);
+  process.exit(1);
+}
 const txt = fs.readFileSync(TOKEN_FILE, 'utf8');
 const lines = txt.split(/\r?\n/).map(s => s.trim()).filter(Boolean);
 
@@ -34,5 +44,6 @@ console.log('s3Endpoint  :', cred.s3Endpoint || 'MISSING');
 const missing = Object.entries(cred).filter(([, v]) => !v).map(([k]) => k);
 if (missing.length) { console.error('MISSING FIELDS: ' + missing.join(', ')); process.exit(1); }
 
-fs.writeFileSync((process.env.CF_CRED_FILE || require('path').join(__dirname, '..', 'cf-cred.json')), JSON.stringify(cred, null, 2));
-console.log('-> cf-cred.json written (gitignored workspace, not the project repo)');
+fs.mkdirSync(path.dirname(resolvedCred), { recursive: true });
+fs.writeFileSync(resolvedCred, JSON.stringify(cred, null, 2), { mode: 0o600 });
+console.log('-> cf-cred.json written outside git repository: ' + resolvedCred);

@@ -1,13 +1,16 @@
 // 网页协议桥脚本：负责抖音私信页抓取/发送与视频页点赞、收藏、评论交互。
-// 所有回传事件均携带原生注入的随机文档密钥 window.__dywatch_key。
+// 所有回传事件均携带原生注入的随机文档密钥（优先闭包局部变量，GeckoView 走隔离世界）。
 (function () {
   if (window.ChatBridge && window.ChatBridge.__v5) return;
+
+  var BRIDGE_KEY = (typeof __dywatch_injected_key === 'string' && __dywatch_injected_key)
+    ? __dywatch_injected_key
+    : (window.__dywatch_key || '');
 
   function post(obj) {
     try {
       if (window.AndroidBridge && AndroidBridge.onBridgeEvent) {
-        // 每次回传动态读取文档密钥，兼容同一文档重新注入换钥的场景
-        obj.doc = window.__dywatch_key || '';
+        obj.doc = BRIDGE_KEY || window.__dywatch_key || '';
         AndroidBridge.onBridgeEvent(JSON.stringify(obj));
       }
     } catch (e) {}
@@ -109,7 +112,7 @@
               cls: String(bb.className || '').slice(0, 120),
               inner: inner ? String(inner.className || '').slice(0, 160) : '',
               left: Math.round(rr.left), w: Math.round(rr.width),
-              text: (bb.innerText || '').replace(/\s+/g, ' ').trim().slice(0, 24)
+              textLen: (bb.innerText || '').trim().length
             });
           }
         } catch (e3) { boxDetails.push('ERR:' + e3); }
@@ -213,13 +216,24 @@
       try {
         if (!name) { post({ type: 'opened', ok: true, name: '' }); return; }
         var rows = document.querySelectorAll('[class~="conversationConversationItemwrapper"]');
+        var partial = null;
         for (var i = 0; i < rows.length; i++) {
           var t = rows[i].querySelector('[class~="conversationConversationItemtitle"]');
-          if (t && t.textContent.replace(/\s+/g, ' ').trim().indexOf(name) >= 0) {
+          if (!t) continue;
+          var title = t.textContent.replace(/\s+/g, ' ').trim();
+          if (title === name) {
             fireClick(t);
             post({ type: 'opened', ok: true, name: name });
             return;
           }
+          if (!partial && title.indexOf(name) >= 0) {
+            partial = t;
+          }
+        }
+        if (partial) {
+          fireClick(partial);
+          post({ type: 'opened', ok: true, name: name });
+          return;
         }
         post({ type: 'opened', ok: false, name: name });
       } catch (e) {
@@ -392,13 +406,23 @@
 
     __doVideoAction: function (kind, awemeId, payload, reqId) {
       var self = this;
+      var idStr = String(awemeId || '').trim();
+      if (!/^\d+$/.test(idStr)) {
+        post({ type: 'action', action: kind, ok: false, reqId: reqId, detail: '作品 ID 非法' });
+        return;
+      }
       var e2e = kind === 'like' ? 'video-player-digg' : 'video-player-collect';
-      if (location.href.indexOf('/video/' + awemeId) < 0 && location.href.indexOf('modal_id=' + awemeId) < 0) {
-        try {
-          sessionStorage.setItem('__dywatch_action',
-            JSON.stringify({ kind: kind, awemeId: awemeId, payload: payload, reqId: reqId }));
-        } catch (e) {}
-        location.href = 'https://www.douyin.com/video/' + awemeId;
+      if (location.href.indexOf('/video/' + idStr) < 0 && location.href.indexOf('modal_id=' + idStr) < 0) {
+        var pendingObj = { kind: kind, awemeId: idStr, payload: payload, reqId: reqId };
+        if (window.__dyPendingStore && typeof window.__dyPendingStore.save === 'function') {
+          window.__dyPendingStore.save(pendingObj);
+        } else if (BRIDGE_KEY && BRIDGE_KEY.length >= 16) {
+          try {
+            pendingObj.auth = BRIDGE_KEY;
+            sessionStorage.setItem('__dywatch_action', JSON.stringify(pendingObj));
+          } catch (e) {}
+        }
+        location.href = 'https://www.douyin.com/video/' + idStr;
         post({ type: 'action', action: kind, phase: 'navigating', reqId: reqId });
         return;
       }
@@ -406,7 +430,7 @@
       if (kind === 'commentsMore') return this.__loadMoreComments();
       if (kind === 'sendComment') return this.__doSendComment(payload, reqId);
       if (kind === 'sendCommentReply') return this.__doSendComment(payload.text, reqId, payload);
-      var key = kind + ':' + awemeId;
+      var key = kind + ':' + idStr;
       // 同动作在途保护带 30s 过期时间，防止页面重载遗留脏锁
       var flight = this.__inFlight[key];
       if (flight) {
@@ -619,7 +643,7 @@
             var injected = self.__editorText(editor);
             if (injected.indexOf(text) < 0) {
               post({ type: 'action', action: 'sendComment', ok: false, reqId: reqId,
-                     detail: '文本未进入编辑器（state=' + injected + '）' });
+                     detail: '文本未进入编辑器（len=' + injected.length + '）' });
               return;
             }
             // 按 DOM 倒序枚举提交候选按钮（发送按钮位于末尾），并在误触插入字符时自动回删
@@ -631,7 +655,7 @@
               if (cs.cursor === 'pointer' || op >= 0.9) cands.push(nodes[i]);
             }
             post({ type: 'action', action: 'sendComment', phase: 'submitting', reqId: reqId,
-                   cands: cands.length, injected: injected });
+                   cands: cands.length, injectedLen: injected.length });
             return self.__trySubmit(editor, cands, 0, reqId);
           }).then(function (r) {
             if (r) post(r);
@@ -676,7 +700,7 @@
         return {
           type: 'action', action: 'sendComment', ok: left.length === 0, reqId: reqId,
           triedClicks: cands.length,
-          detail: left.length === 0 ? '已发送（回车）' : ('提交未生效：编辑器仍有内容「' + left.slice(0, 12) + '」，已试 ' + cands.length + ' 个候选钮')
+          detail: left.length === 0 ? '已发送（回车）' : ('提交未生效：编辑器仍有内容（len=' + left.length + '），已试 ' + cands.length + ' 个候选钮')
         };
       });
     },
@@ -768,22 +792,31 @@
 
   post({ type: 'ready' });
 
-  // 跨页待办自续机制（sessionStorage 同源存续）
+  function resumePendingAction(a) {
+    if (!a || !a.kind || !/^\d+$/.test(String(a.awemeId || ''))) return;
+    setTimeout(function () {
+      if (a.kind === 'like') ChatBridge.likeVideo(a.awemeId, a.payload, a.reqId);
+      else if (a.kind === 'collect') ChatBridge.collectVideo(a.awemeId, a.payload, a.reqId);
+      else if (a.kind === 'comments') ChatBridge.fetchComments(a.awemeId);
+      else if (a.kind === 'sendComment') ChatBridge.sendComment(a.awemeId, a.payload, a.reqId);
+      else if (a.kind === 'sendCommentReply') ChatBridge.sendCommentReply(a.awemeId,
+        a.payload.text, a.payload.commentId, a.payload.replyToReplyId,
+        a.payload.name, a.payload.textPrefix, a.reqId);
+    }, 800);
+  }
+
+  // 跨页待办自续机制：GeckoView 走隔离扩展后台内存，WebView 校验 128-bit 闭包令牌
   try {
-    var raw = sessionStorage.getItem('__dywatch_action');
-    if (raw) {
-      sessionStorage.removeItem('__dywatch_action');
-      var a = JSON.parse(raw);
-      if (a && a.kind && a.awemeId) {
-        setTimeout(function () {
-          if (a.kind === 'like') ChatBridge.likeVideo(a.awemeId, a.payload, a.reqId);
-          else if (a.kind === 'collect') ChatBridge.collectVideo(a.awemeId, a.payload, a.reqId);
-          else if (a.kind === 'comments') ChatBridge.fetchComments(a.awemeId);
-          else if (a.kind === 'sendComment') ChatBridge.sendComment(a.awemeId, a.payload, a.reqId);
-          else if (a.kind === 'sendCommentReply') ChatBridge.sendCommentReply(a.awemeId,
-            a.payload.text, a.payload.commentId, a.payload.replyToReplyId,
-            a.payload.name, a.payload.textPrefix, a.reqId);
-        }, 800);
+    if (window.__dyPendingStore && typeof window.__dyPendingStore.take === 'function') {
+      window.__dyPendingStore.take(resumePendingAction);
+    } else if (BRIDGE_KEY && BRIDGE_KEY.length >= 16) {
+      var raw = sessionStorage.getItem('__dywatch_action');
+      if (raw) {
+        sessionStorage.removeItem('__dywatch_action');
+        var a = JSON.parse(raw);
+        if (a && a.auth === BRIDGE_KEY) {
+          resumePendingAction(a);
+        }
       }
     }
   } catch (e) {}

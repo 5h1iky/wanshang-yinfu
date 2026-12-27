@@ -43,7 +43,7 @@ public class FileCache implements Cache {
     @Override
     public synchronized long available() throws ProxyCacheException {
         try {
-            return (int) dataFile.length();
+            return dataFile.length();
         } catch (IOException e) {
             throw new ProxyCacheException("Error reading length of file " + file, e);
         }

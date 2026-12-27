@@ -85,4 +85,25 @@ public class JsPatchCachePruneTest {
         assertEquals(0, c1.pruneStale(1000));
         assertEquals(0, new JsPatchCache(null).pruneStale(1000));
     }
+
+    @Test
+    public void 不同目录同名脚本生成不同缓存键且拒绝零字节缓存() throws Exception {
+        String k1 = JsPatchCache.keyOf("https://lf3-cdn-tos.bytegoofy.com/a/pcim/static/js/1.js");
+        String k2 = JsPatchCache.keyOf("https://lf3-cdn-tos.bytegoofy.com/b/pcim/static/js/1.js");
+        assertFalse("不同路径同名文件不得碰撞缓存键", k1.equals(k2));
+
+        File dir = folder.newFolder("js_patch_atomic");
+        JsPatchCache cache = new JsPatchCache(dir);
+        String url = "https://lf3-cdn-tos.bytegoofy.com/pcim/static/js/app.js";
+        cache.save(url, "var ok=1;");
+        assertEquals("var ok=1;", cache.load(url));
+
+        // 零字节残缺文件必须被忽略并删除
+        File f = new File(dir, "jsp_" + JsPatchCache.keyOf(url) + ".js");
+        try (FileOutputStream fos = new FileOutputStream(f)) {
+            // empty
+        }
+        assertEquals(null, cache.load(url));
+        assertFalse(f.exists());
+    }
 }

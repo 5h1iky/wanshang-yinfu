@@ -6,6 +6,7 @@ package com.dywatch.app.chat.api;
 // 3. 拼装 Protobuf 信封并提交 POST /v1/message/send。
 // 凭证缺失或任何前置步骤失败时立即中止，绝不发送残缺请求。
 
+import com.dywatch.app.net.NetClients;
 import com.dywatch.app.util.AppLog;
 
 import java.io.IOException;
@@ -39,11 +40,7 @@ public final class ImSend {
     /** identity token 有效期约 240s，本地提前 60s 作废，避免"差一秒过期"的边界失败 */
     private static final long TOKEN_TTL_MS = 180_000L;
 
-    private final OkHttpClient mClient = new OkHttpClient.Builder()
-            .connectTimeout(10, TimeUnit.SECONDS)
-            .readTimeout(20, TimeUnit.SECONDS)
-            .writeTimeout(10, TimeUnit.SECONDS)
-            .build();
+    private final OkHttpClient mClient = NetClients.guardedHttpWithReadTimeout(20);
 
     private String mCookie = "";
 

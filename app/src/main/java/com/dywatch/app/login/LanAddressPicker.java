@@ -113,6 +113,10 @@ public final class LanAddressPicker {
     private static boolean isExcludedInterface(String lower) {
         return lower.startsWith("rmnet")
                 || lower.startsWith("ccmni")
+                || lower.startsWith("seth")
+                || lower.startsWith("wwan")
+                || lower.startsWith("clat")
+                || lower.startsWith("svnet")
                 || lower.startsWith("pdp")
                 || lower.startsWith("tun")
                 || lower.startsWith("tap")

@@ -4,6 +4,7 @@
     供本地视频缓存代理使用；所有外部网络请求仍强制 HTTPS。
 -->
 <network-security-config>
+    <base-config cleartextTrafficPermitted="false" />
     <domain-config cleartextTrafficPermitted="true">
         <domain includeSubdomains="false">127.0.0.1</domain>
         <domain includeSubdomains="false">localhost</domain>

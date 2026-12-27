@@ -50,6 +50,7 @@ public class AnnounceApiTest {
         assertEquals("", AnnounceApi.safeLink("https://example.com/n"));
         assertEquals("", AnnounceApi.safeLink("https://github.com.evil.net/x")); // 后缀伪装
         assertEquals("", AnnounceApi.safeLink("https://evil-github.com/x"));
+        assertEquals("", AnnounceApi.safeLink("https://user@github.com/a/b"));
         assertEquals("", AnnounceApi.safeLink("javascript:alert(1)"));
         assertEquals("", AnnounceApi.safeLink("intent://x#Intent;scheme=http;end"));
         assertEquals("", AnnounceApi.safeLink("file:///etc/passwd"));

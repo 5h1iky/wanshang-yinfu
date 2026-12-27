@@ -44,7 +44,7 @@ public final class LanCookieLoginDialog {
     private LanCookieLoginDialog() {}
 
     public static void show(final Activity act, final Runnable onLoginSuccess) {
-        if (act == null || act.isFinishing()) return;
+        if (act == null || act.isFinishing() || act.isDestroyed()) return;
 
         final View content = act.getLayoutInflater().inflate(R.layout.dialog_lan_cookie_login, null);
         final ImageView ivQr = content.findViewById(R.id.iv_lan_qr);
@@ -304,6 +304,7 @@ public final class LanCookieLoginDialog {
         });
 
         dlg.show();
+        UiActivity.trackDialogIfSupported(act, dlg);
         if (w != null) {
             w.setLayout((int) (vw * 0.92f), ViewGroup.LayoutParams.WRAP_CONTENT);
         }

@@ -17,8 +17,10 @@
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:background="@color/scrim"
-        android:paddingHorizontal="@dimen/s4"
-        android:paddingVertical="@dimen/s2"
+        android:paddingStart="@dimen/s4"
+        android:paddingEnd="@dimen/s4"
+        android:paddingTop="@dimen/s2"
+        android:paddingBottom="@dimen/s2"
         android:textColor="@color/accent"
         android:textSize="@dimen/t_caption"
         android:visibility="gone" />
@@ -82,8 +84,10 @@
         android:background="@color/bg_surface"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:paddingHorizontal="@dimen/s3"
-        android:paddingVertical="@dimen/s2">
+        android:paddingStart="@dimen/s3"
+        android:paddingEnd="@dimen/s3"
+        android:paddingTop="@dimen/s2"
+        android:paddingBottom="@dimen/s2">
 
         <EditText
             android:id="@+id/et_reply"
@@ -120,7 +124,8 @@
         android:id="@+id/btn_replies_more"
         android:layout_width="match_parent"
         android:layout_height="@dimen/ctrl_min"
-        android:layout_marginHorizontal="@dimen/s3"
+        android:layout_marginStart="@dimen/s3"
+        android:layout_marginEnd="@dimen/s3"
         android:layout_marginBottom="@dimen/s2"
         android:background="@drawable/bg_settings_row"
         app:backgroundTint="@null"

@@ -52,9 +52,8 @@ public class ReplyActivity extends UiActivity {
 
     private RecyclerView mList;
     private RowAdapter mAdapter;
-    private SingleViewAdapter mFooterAdapter;
+    private FooterAdapter mFooterAdapter;
     private TextView mHint;
-    private TextView mFooter;
     private TextView mRootName;
     private TextView mRootMeta;
     private TextView mRootText;
@@ -144,17 +143,7 @@ public class ReplyActivity extends UiActivity {
         mRootAction = rootItem.findViewById(R.id.tv_root_action);
         mRepliesDivider = rootItem.findViewById(R.id.tv_replies_divider);
 
-        mFooter = new TextView(this);
-        mFooter.setLayoutParams(new RecyclerView.LayoutParams(
-                RecyclerView.LayoutParams.MATCH_PARENT,
-                RecyclerView.LayoutParams.WRAP_CONTENT));
-        mFooter.setGravity(android.view.Gravity.CENTER);
-        int footPad = com.dywatch.app.ui.Rows.dp(this, 8);
-        mFooter.setPadding(0, footPad, 0, footPad);
-        mFooter.setTextColor(androidx.core.content.ContextCompat.getColor(this, R.color.text_muted));
-        mFooter.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,
-                getResources().getDimension(R.dimen.t_caption));
-        mFooterAdapter = new SingleViewAdapter(mFooter, false);
+        mFooterAdapter = new FooterAdapter();
 
         mAdapter = new RowAdapter(new RowAdapter.OnRowClick() {
             @Override
@@ -447,7 +436,7 @@ public class ReplyActivity extends UiActivity {
             setPageTitle("回复 " + (mRoot != null && mRoot.replyCount > 0 ? mRoot.replyCount : ""));
             if (mRepliesDivider != null) mRepliesDivider.setVisibility(View.GONE);
             if (!mLoading) hint(mHasMore ? "暂无回复" : "暂无回复，发条回复吧");
-            if (mFooterAdapter != null) mFooterAdapter.setVisible(false);
+            if (mFooterAdapter != null) mFooterAdapter.update(false, "");
         } else {
             setPageTitle("回复 " + mAll.size());
             if (mRepliesDivider != null) {
@@ -456,9 +445,10 @@ public class ReplyActivity extends UiActivity {
                 mRepliesDivider.setVisibility(View.VISIBLE);
             }
             if (!mLoading) clearHint();
-            mFooter.setText(mLoading ? "正在加载更多…"
-                    : (mHasMore ? "继续下滑加载更多" : "已经到底了"));
-            if (mFooterAdapter != null) mFooterAdapter.setVisible(true);
+            if (mFooterAdapter != null) {
+                mFooterAdapter.update(true, mLoading ? "正在加载更多…"
+                        : (mHasMore ? "继续下滑加载更多" : "已经到底了"));
+            }
         }
         boolean auto = Settings.commentAutoLoad(this);
         // 失败必须留人工重试入口，不能靠滚动监听猜测是否该重新请求。
@@ -469,31 +459,82 @@ public class ReplyActivity extends UiActivity {
         if (auto && !mLoadFailed) maybeAutoLoadMore();
     }
 
-    /** 承载单个固定视图（原评论头项 / 列表尾提示），随 RecyclerView 一并滚动 */
+    /** 承载固定不切换显隐的原评论头项，随 RecyclerView 一并滚动 */
     private static final class SingleViewAdapter extends RecyclerView.Adapter<RecyclerView.ViewHolder> {
         private final View mView;
-        private boolean mVisible;
+        private final boolean mVisible;
 
         SingleViewAdapter(View view, boolean visible) {
             mView = view;
             mVisible = visible;
         }
 
-        void setVisible(boolean visible) {
-            if (mVisible == visible) return;
-            mVisible = visible;
-            if (visible) notifyItemInserted(0);
-            else notifyItemRemoved(0);
-        }
-
         @NonNull
         @Override
         public RecyclerView.ViewHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            if (mView.getParent() instanceof ViewGroup) {
+                ((ViewGroup) mView.getParent()).removeView(mView);
+            }
             return new RecyclerView.ViewHolder(mView) {};
         }
 
         @Override
         public void onBindViewHolder(@NonNull RecyclerView.ViewHolder holder, int position) {}
+
+        @Override
+        public int getItemCount() {
+            return mVisible ? 1 : 0;
+        }
+    }
+
+    /** 列表尾状态适配器：按标准 ViewHolder 模式创建视图，避免快速显隐切换触发复用挂载异常 */
+    private static final class FooterAdapter extends RecyclerView.Adapter<FooterAdapter.VH> {
+        private boolean mVisible;
+        private String mText = "";
+
+        static final class VH extends RecyclerView.ViewHolder {
+            final TextView tv;
+            VH(TextView tv) {
+                super(tv);
+                this.tv = tv;
+            }
+        }
+
+        void update(boolean visible, String text) {
+            String next = text == null ? "" : text;
+            boolean visChanged = (mVisible != visible);
+            boolean txtChanged = !next.equals(mText);
+            mVisible = visible;
+            mText = next;
+            if (visChanged) {
+                if (visible) notifyItemInserted(0);
+                else notifyItemRemoved(0);
+            } else if (visible && txtChanged) {
+                notifyItemChanged(0);
+            }
+        }
+
+        @NonNull
+        @Override
+        public VH onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            TextView tv = new TextView(parent.getContext());
+            tv.setLayoutParams(new RecyclerView.LayoutParams(
+                    RecyclerView.LayoutParams.MATCH_PARENT,
+                    RecyclerView.LayoutParams.WRAP_CONTENT));
+            tv.setGravity(android.view.Gravity.CENTER);
+            int footPad = com.dywatch.app.ui.Rows.dp(parent.getContext(), 8);
+            tv.setPadding(0, footPad, 0, footPad);
+            tv.setTextColor(androidx.core.content.ContextCompat.getColor(
+                    parent.getContext(), R.color.text_muted));
+            tv.setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX,
+                    parent.getContext().getResources().getDimension(R.dimen.t_caption));
+            return new VH(tv);
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull VH holder, int position) {
+            holder.tv.setText(mText);
+        }
 
         @Override
         public int getItemCount() {
@@ -550,8 +591,9 @@ public class ReplyActivity extends UiActivity {
         mPendingText = text;
         mPendingReplyToReplyId = replyToReplyId;
         try {
-            // 取引擎时不再传 Listener，避免顶掉其它页面的全局监听。
+            // 取引擎时不再传 Listener，避免顶掉其它页面的全局监听；同时挂载当前页视口防止后台 WebView 节流
             mEngine = ChatEngine.getInstance(getApplicationContext(), null);
+            ChatEngine.attachTo(this);
             mSendListener = new ChatEngine.ActionListener() {
                 @Override
                 public void onActionResult(String action, boolean ok, String detail) {
@@ -641,26 +683,20 @@ public class ReplyActivity extends UiActivity {
 
     private DouyinApi ensureApi() throws Exception {
         if (mApi != null) return mApi;
-        mApi = new DouyinApi(new com.dywatch.app.sign.Signer(Arrays.asList(
-                readAll(getAssets().open("sign/utils.js")),
-                readAll(getAssets().open("sign/sm3.js")),
-                readAll(getAssets().open("sign/vm_decode.js")))));
-        mApi.setSessionCookie(com.dywatch.app.login.LoginManager.getCookies(this));
+        mApi = com.dywatch.app.net.NetClients.createDouyinApi(this);
         return mApi;
     }
 
-    private static String readAll(InputStream input) throws IOException {
-        try {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buffer = new byte[8192];
-            int n;
-            while ((n = input.read(buffer)) >= 0) {
-                if (n > 0) out.write(buffer, 0, n);
-            }
-            return new String(out.toByteArray(), StandardCharsets.UTF_8);
-        } finally {
-            input.close();
-        }
+    @Override
+    protected void onResume() {
+        super.onResume();
+        if (mEngine != null) ChatEngine.attachTo(this);
+    }
+
+    @Override
+    protected void onPause() {
+        super.onPause();
+        if (mEngine != null) ChatEngine.detachFrom(this);
     }
 
     @Override
@@ -671,7 +707,7 @@ public class ReplyActivity extends UiActivity {
         mList.removeCallbacks(mRefreshLoad);
         cancelSendCallback();
         clearPendingSend();
-        // 本页从未注册全局 Listener，无需解绑；只注销本次发送的一次性回调。
+        mEngine = null;
         super.onDestroy();
     }
 }

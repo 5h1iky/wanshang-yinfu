@@ -89,7 +89,7 @@ public final class LoginMethodDialog {
     }
 
     public static void show(final Activity act, final Runnable onLoginSuccess) {
-        if (act == null || act.isFinishing()) return;
+        if (act == null || act.isFinishing() || act.isDestroyed()) return;
 
         final View content = act.getLayoutInflater().inflate(R.layout.dialog_login_methods, null);
         final LinearLayout list = content.findViewById(R.id.login_picker_list);
@@ -130,6 +130,7 @@ public final class LoginMethodDialog {
         });
 
         dlg.show();
+        UiActivity.trackDialogIfSupported(act, dlg);
         if (w != null) {
             int screenW = act instanceof UiActivity
                     ? ((UiActivity) act).getViewportWidthPx()

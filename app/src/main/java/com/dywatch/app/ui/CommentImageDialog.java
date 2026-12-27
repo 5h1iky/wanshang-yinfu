@@ -26,6 +26,7 @@ import androidx.viewpager.widget.ViewPager;
 
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.load.DataSource;
+import com.bumptech.glide.load.DecodeFormat;
 import com.bumptech.glide.load.engine.GlideException;
 import com.bumptech.glide.request.RequestListener;
 import com.bumptech.glide.request.target.Target;
@@ -203,7 +204,8 @@ public final class CommentImageDialog {
                     }
                 });
 
-                loadPageImage(act, iv, pb, tvErr, safeOrigins.get(position), safeThumbs.get(position));
+                loadPageImage(act, iv, pb, tvErr, safeOrigins.get(position),
+                        safeThumbs.get(position), isSticker);
                 container.addView(page);
                 return page;
             }
@@ -325,6 +327,7 @@ public final class CommentImageDialog {
         });
 
         dlg.show();
+        UiActivity.trackDialogIfSupported(act, dlg);
         if (w != null) {
             int vw = act instanceof UiActivity
                     ? ((UiActivity) act).getViewportWidthPx()
@@ -338,7 +341,7 @@ public final class CommentImageDialog {
 
     private static void loadPageImage(Activity act, final ImageView iv,
                                       final ProgressBar pb, final TextView tvErr,
-                                      String primary, String thumb) {
+                                      String primary, String thumb, boolean isSticker) {
         final boolean hasFallback = !TextUtils.isEmpty(thumb) && !thumb.equals(primary);
         RequestListener<Drawable> terminalListener = new RequestListener<Drawable>() {
             @Override
@@ -377,11 +380,22 @@ public final class CommentImageDialog {
                 }
                 : terminalListener;
 
+        int vw = act instanceof UiActivity
+                ? ((UiActivity) act).getViewportWidthPx()
+                : act.getResources().getDisplayMetrics().widthPixels;
+        int vh = act instanceof UiActivity
+                ? ((UiActivity) act).getViewportHeightPx()
+                : act.getResources().getDisplayMetrics().heightPixels;
+        int decodeCap = Math.max(512, Math.min(2048, Math.max(vw, vh) * 3));
+
         com.bumptech.glide.RequestBuilder<Drawable> req = Glide.with(act)
                 .load(CommentImages.glideUrl(primary))
                 .fitCenter()
-                .override(Target.SIZE_ORIGINAL)
+                .override(decodeCap, decodeCap)
                 .listener(primaryListener);
+        if (!isSticker) {
+            req = req.format(DecodeFormat.PREFER_RGB_565);
+        }
         if (hasFallback) {
             req = req
                     .thumbnail(Glide.with(act).load(CommentImages.glideUrl(thumb)).fitCenter())

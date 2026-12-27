@@ -8,19 +8,26 @@
 // 复制 author/committer 的名称、邮箱、时间戳与**时区偏移**，因此 sha 通常与本地完全一致；
 // 若不一致（API 归一化时间戳），内容仍一致，本地执行 git fetch && git reset --hard origin/<branch> 即可对齐。
 
-const { execSync } = require('child_process');
+const { execFileSync } = require('child_process');
 
 const repo = process.argv[2] || '5h1iky/wanshang-yinfu';
 const branch = process.argv[3] || 'main';
 
-function sh(cmd, opts = {}) {
-  return execSync(cmd, { encoding: opts.buffer ? 'buffer' : 'utf8', maxBuffer: 64 * 1024 * 1024, ...opts }).toString().trim();
+function runCmd(bin, args, opts = {}) {
+  return execFileSync(bin, args, {
+    encoding: opts.buffer ? 'buffer' : 'utf8',
+    maxBuffer: 64 * 1024 * 1024,
+    ...opts,
+  }).toString().trim();
 }
-function shBuf(cmd) {
-  return execSync(cmd, { maxBuffer: 64 * 1024 * 1024 });
+function git(args, opts = {}) {
+  return runCmd('git', args, opts);
+}
+function gitBuf(args) {
+  return execFileSync('git', args, { maxBuffer: 64 * 1024 * 1024 });
 }
 
-const token = sh('gh auth token');
+const token = runCmd('gh', ['auth', 'token']);
 const API = 'https://api.github.com';
 
 async function api(method, path, body) {
@@ -45,7 +52,7 @@ async function api(method, path, body) {
 
 /** 解析 git cat-file -p <sha> 的头部（tree/parent/author/committer）+ message */
 function readCommit(sha) {
-  const raw = sh(`git cat-file -p ${sha}`);
+  const raw = git(['cat-file', '-p', sha]);
   const [head, ...rest] = raw.split('\n\n');
   const lines = head.split('\n');
   const tree = lines.find(l => l.startsWith('tree ')).slice(5).trim();
@@ -83,11 +90,11 @@ function toTz(iso) {
 }
 
 function changedFiles(sha) {
-  // ⚠️ 不能用 `sha^`：Windows 的 cmd.exe 会把 ^ 当转义符吃掉（曾导致 diff 为空 → 422）。
-  // 统一用 `git log -1 --format=%P` 取父提交，再显式传给 diff-tree。
-  const parents = sh(`git log -1 --format=%P ${sha}`).split(' ').filter(Boolean);
-  const args = parents.length ? `${parents[0]} ${sha}` : `--root ${sha}`;
-  const out = sh(`git diff-tree -r --name-status ${args}`);
+  const parents = git(['log', '-1', '--format=%P', sha]).split(' ').filter(Boolean);
+  const args = parents.length
+    ? ['diff-tree', '-r', '--name-status', parents[0], sha]
+    : ['diff-tree', '-r', '--name-status', '--root', sha];
+  const out = git(args);
   return out.split('\n').filter(Boolean).map(l => {
     const [status, ...pathParts] = l.split('\t');
     return { status: status[0], path: pathParts.join('\t') };
@@ -95,12 +102,11 @@ function changedFiles(sha) {
 }
 
 function treeOf(sha) {
-  // 同理避免 `sha^{tree}`
-  return sh(`git show -s --format=%T ${sha}`);
+  return git(['show', '-s', '--format=%T', sha]);
 }
 
-function fileMode(sha, path) {
-  const out = sh(`git ls-tree ${sha} "${path}"`);
+function fileMode(sha, filePath) {
+  const out = git(['ls-tree', sha, '--', filePath]);
   return out.split(/\s+/)[0] || '100644';
 }
 
@@ -112,18 +118,17 @@ function fileMode(sha, path) {
   const syncMap = new Map();
   console.log('remote head: ' + remoteHead);
 
-  const localHead = sh('git rev-parse HEAD');
+  const localHead = git(['rev-parse', 'HEAD']);
   console.log('local  head: ' + localHead);
   if (remoteHead === localHead) { console.log('已同步，无需推送'); return; }
 
-  const pending = sh(`git rev-list --reverse ${remoteHead}..${localHead}`).split('\n').filter(Boolean);
+  const pending = git(['rev-list', '--reverse', `${remoteHead}..${localHead}`]).split('\n').filter(Boolean);
   if (!pending.length) { console.log('远端不是本地祖先（历史分叉），请人工处理'); process.exit(1); }
   console.log(`待推送提交 ${pending.length} 个:`);
-  pending.forEach(s => console.log('  ' + s.slice(0, 8) + ' ' + sh(`git log -1 --format=%s ${s}`).slice(0, 70)));
+  pending.forEach(s => console.log('  ' + s.slice(0, 8) + ' ' + git(['log', '-1', '--format=%s', s]).slice(0, 70)));
 
   for (const sha of pending) {
     const c = readCommit(sha);
-    // 父必须是"当前远端头"——本地父经归一化后 sha 会变，所以按映射判断而不是直接比 sha
     const localParent = c.parents[0];
     const expectedParent = syncMap.get(localParent) || baseRemoteHead;
     if (expectedParent !== remoteHead) {
@@ -136,7 +141,7 @@ function fileMode(sha, path) {
         entries.push({ path: f.path, mode: '100644', type: 'blob', sha: null });
         continue;
       }
-      const content = shBuf(`git show ${sha}:${f.path}`);
+      const content = gitBuf(['show', `${sha}:${f.path}`]);
       const blob = await api('POST', `/repos/${repo}/git/blobs`, {
         content: content.toString('base64'),
         encoding: 'base64',
@@ -144,27 +149,24 @@ function fileMode(sha, path) {
       entries.push({ path: f.path, mode: fileMode(sha, f.path), type: 'blob', sha: blob.sha });
     }
 
-    // base_tree = 父提交在远端的树
     const parentTree = (await api('GET', `/repos/${repo}/git/commits/${remoteHead}`)).tree.sha;
     const tree = await api('POST', `/repos/${repo}/git/trees`, { base_tree: parentTree, tree: entries });
     const localTree = treeOf(sha);
     console.log(`  tree ${tree.sha.slice(0, 8)} ${tree.sha === localTree ? '== 本地树 OK' : '!= 本地树 ' + localTree.slice(0, 8) + ' ⚠️'}`);
 
     const commit = await api('POST', `/repos/${repo}/git/commits`, {
-      message: c.message.replace(/\n$/, ''),   // GitHub 会去掉末尾换行，这里主动对齐
+      message: c.message.replace(/\n$/, ''),
       tree: tree.sha,
       parents: [remoteHead],
       author: c.author,
       committer: c.committer,
     });
 
-    // 在本地重建同一个对象（父用远端 sha），使本地/远端链路完全一致
     const header = `tree ${tree.sha}\nparent ${remoteHead}\n` +
       `author ${c.author.name} <${c.author.email}> ${toEpoch(c.author.date)} ${toTz(c.author.date)}\n` +
       `committer ${c.committer.name} <${c.committer.email}> ${toEpoch(c.committer.date)} ${toTz(c.committer.date)}\n\n`;
     const body = header + c.message.replace(/\n$/, '');
-    // 用 stdin 传内容，避免 shell 重定向（Windows 下会触发 Node/libuv 断言崩溃）
-    const rebuilt = execSync('git hash-object -t commit -w --stdin', { input: body, encoding: 'utf8' }).trim();
+    const rebuilt = git(['hash-object', '-t', 'commit', '-w', '--stdin'], { input: body });
 
     console.log(`  commit ${commit.sha.slice(0, 8)} ${commit.sha === rebuilt ? '(本地同 sha ✓)' : '(本地重建 ' + rebuilt.slice(0, 8) + ' ⚠️)'}`);
     syncMap.set(sha, commit.sha);
@@ -175,11 +177,10 @@ function fileMode(sha, path) {
   }
   console.log('推送完成：' + remoteHead);
 
-  // 本地分支改指归一化后的链（内容完全一致，只是 sha 与 GitHub 一致）
   const finalLocal = syncMap.get(localHead);
   if (finalLocal) {
-    sh(`git update-ref refs/heads/${branch} ${finalLocal}`);
-    sh(`git update-ref refs/remotes/origin/${branch} ${finalLocal}`);
+    git(['update-ref', `refs/heads/${branch}`, finalLocal]);
+    git(['update-ref', `refs/remotes/origin/${branch}`, finalLocal]);
     console.log('✅ 本地已对齐：' + branch + ' = origin/' + branch + ' = ' + finalLocal.slice(0, 12));
   } else {
     console.log('⚠️ 未找到本地头对应的远端 sha，请人工核对（内容不受影响）');

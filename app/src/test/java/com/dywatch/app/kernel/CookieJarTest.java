@@ -54,4 +54,16 @@ public class CookieJarTest {
         assertTrue(c.containsKey("httpOnly"));
         assertFalse((Boolean) c.get("httpOnly"));
     }
+
+    @Test
+    public void 敏感会话Cookie启用httpOnly() {
+        List<Map<String, Object>> list = CookieJar.fromHeader(
+                "sessionid=s1; sid_tt=s2; sid_guard=s3; odin_tt=s4; normal=n1");
+        assertEquals(5, list.size());
+        assertTrue((Boolean) list.get(0).get("httpOnly"));
+        assertTrue((Boolean) list.get(1).get("httpOnly"));
+        assertTrue((Boolean) list.get(2).get("httpOnly"));
+        assertTrue((Boolean) list.get(3).get("httpOnly"));
+        assertFalse((Boolean) list.get(4).get("httpOnly"));
+    }
 }

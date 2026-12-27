@@ -75,4 +75,16 @@ public class CookiePasteParserTest {
         assertFalse(noSid.hasSessionId);
         assertTrue(noSid.errorMessage.contains("sessionid"));
     }
+
+    @Test
+    public void rejectsOversizedInputAndStripsNonAsciiValues() {
+        StringBuilder huge = new StringBuilder("sessionid=ok; pad=");
+        for (int i = 0; i < CookiePasteParser.MAX_RAW_LENGTH + 64; i++) huge.append('a');
+        CookiePasteParser.ParseResult over = CookiePasteParser.parse(huge.toString());
+        assertFalse(over.ok);
+
+        CookiePasteParser.ParseResult nonAscii = CookiePasteParser.parse("sessionid=abc中文123; ttwid=t\u007f9");
+        assertTrue(nonAscii.ok);
+        assertEquals("sessionid=abc123; ttwid=t9", nonAscii.cookieHeader);
+    }
 }

@@ -4,6 +4,7 @@ import android.annotation.SuppressLint;
 import android.content.Context;
 import android.os.Handler;
 import android.os.Looper;
+import android.os.SystemClock;
 import android.webkit.JavascriptInterface;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
@@ -60,7 +61,7 @@ public final class CredExtractor {
                 mPolling = false;
                 return;
             }
-            long elapsed = System.currentTimeMillis() - mStartedAt;
+            long elapsed = SystemClock.elapsedRealtime() - mStartedAt;
             if (CredExtractionPolicy.decide(false, elapsed, TIMEOUT_MS)
                     == CredExtractionPolicy.Decision.TIMEOUT) {
                 mPolling = false;
@@ -88,7 +89,7 @@ public final class CredExtractor {
         mCb = cb;
         mDone = false;
         mPolling = false;
-        mStartedAt = System.currentTimeMillis();
+        mStartedAt = SystemClock.elapsedRealtime();
         mBridgeToken = BridgeToken.generate();
 
         mWeb = new WebView(mCtx);
@@ -182,7 +183,7 @@ public final class CredExtractor {
                 public void run() {
                     AppLog.i(TAG, "页面报告读取失败（继续等待重试）: " + (why == null ? "" : why));
                     if (CredExtractionPolicy.decide(false,
-                            System.currentTimeMillis() - mStartedAt, TIMEOUT_MS)
+                            SystemClock.elapsedRealtime() - mStartedAt, TIMEOUT_MS)
                             == CredExtractionPolicy.Decision.TIMEOUT) {
                         finish(false, null, why == null ? "读取凭证超时" : why);
                     }
@@ -207,7 +208,7 @@ public final class CredExtractor {
             return;
         }
 
-        long elapsed = System.currentTimeMillis() - mStartedAt;
+        long elapsed = SystemClock.elapsedRealtime() - mStartedAt;
         CredExtractionPolicy.Decision d =
                 CredExtractionPolicy.decide(c.complete(), elapsed, TIMEOUT_MS);
         if (d == CredExtractionPolicy.Decision.COMPLETE) {
@@ -239,6 +240,9 @@ public final class CredExtractor {
                 + "var tok=" + quotedToken + ";"
                 + "function odb(n){return new Promise(function(res,rej){"
                 + "  var r=indexedDB.open(n);"
+                + "  r.onupgradeneeded=function(ev){"
+                + "    if(ev&&ev.oldVersion===0){try{r.transaction.abort();}catch(x){}}"
+                + "  };"
                 + "  r.onsuccess=function(){res(r.result)};"
                 + "  r.onerror=function(){rej(r.error)};});}"
                 + "function getAll(db,st){return new Promise(function(res){"
@@ -248,7 +252,9 @@ public final class CredExtractor {
                 + "try{"
                 + "  var out={priv:'',ticket:'',tssign:'',client:'',server:''};"
                 + "  odb('secure-store').then(function(db){"
+                + "    db.onversionchange=function(){try{db.close();}catch(x){}};"
                 + "    return getAll(db,'cryptvalues').then(function(vals){"
+                + "      try{db.close();}catch(x){}"
                 + "      (vals||[]).forEach(function(s){"
                 + "        try{"
                 + "          var o=(typeof s==='string')?JSON.parse(s):s;"

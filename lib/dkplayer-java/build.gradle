@@ -17,6 +17,5 @@ android {
 }
 
 dependencies {
-    // 版本经阿里云 google 镜像实测 200（2026-09-25）
     compileOnly 'androidx.annotation:annotation:1.8.2'
 }

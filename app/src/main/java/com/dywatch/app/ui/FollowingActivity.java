@@ -12,15 +12,10 @@ import com.dywatch.app.R;
 import com.dywatch.app.feed.FeedVideo;
 import com.dywatch.app.login.LoginManager;
 import com.dywatch.app.net.DouyinApi;
-import com.dywatch.app.sign.Signer;
+import com.dywatch.app.net.NetClients;
 import com.dywatch.app.util.AppLog;
 
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 
 /** 关注列表：只读、按时间游标分页，点击进入现有作者主页。 */
@@ -129,24 +124,11 @@ public class FollowingActivity extends UiActivity {
         else clearHint();
     }
 
-    private DouyinApi ensureApi() throws Exception {
+    private synchronized DouyinApi ensureApi() throws Exception {
         if (mApi == null) {
-            mApi = new DouyinApi(new Signer(Arrays.asList(
-                    readAsset("sign/utils.js"), readAsset("sign/sm3.js"),
-                    readAsset("sign/vm_decode.js"))));
-            mApi.setSessionCookie(LoginManager.getCookies(this));
+            mApi = NetClients.createDouyinApi(this);
         }
         return mApi;
-    }
-
-    private String readAsset(String path) throws IOException {
-        try (InputStream in = getAssets().open(path)) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buffer = new byte[8192];
-            int n;
-            while ((n = in.read(buffer)) >= 0) out.write(buffer, 0, n);
-            return new String(out.toByteArray(), StandardCharsets.UTF_8);
-        }
     }
 
     private void hint(String text) {

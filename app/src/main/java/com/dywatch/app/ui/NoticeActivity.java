@@ -11,18 +11,15 @@ import androidx.recyclerview.widget.RecyclerView;
 
 import com.dywatch.app.R;
 import com.dywatch.app.feed.FeedActivity;
+import com.dywatch.app.feed.FeedListTransfer;
 import com.dywatch.app.feed.FeedVideo;
 import com.dywatch.app.login.LoginManager;
 import com.dywatch.app.net.DouyinApi;
-import com.dywatch.app.sign.Signer;
+import com.dywatch.app.net.NetClients;
 import com.dywatch.app.util.AppLog;
+import com.dywatch.app.util.InFlightGuard;
 
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 
 /** 互动通知：仅打开页面时拉取，不标记已读，不与私信混排。 */
@@ -36,6 +33,7 @@ public class NoticeActivity extends UiActivity {
     private int mGroup = 700, mGeneration;
     private boolean mLoading;
     private long mCursor;
+    private final InFlightGuard mOpenGuard = new InFlightGuard();
 
     @Override protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
@@ -176,21 +174,26 @@ public class NoticeActivity extends UiActivity {
             it.putExtra(UserActivity.EXTRA_NAME, item.nickname);
             startActivity(it);
         } else if (!item.awemeId.isEmpty()) {
+            if (!mOpenGuard.tryAcquire()) return;
             // 通知只有定位 id：用 detail 换完整视频，再进入同一个全屏视频流。
             Loading.show(this, true);
             new Thread(() -> {
                 try {
                     FeedVideo video = ensureApi().fetchDetail(item.awemeId);
                     runOnUiThread(() -> {
-                        Loading.show(this, false);
+                        mOpenGuard.release();
                         if (isFinishing() || isDestroyed()) return;
+                        Loading.show(this, false);
                         Intent it = new Intent(this, FeedActivity.class);
-                        it.putExtra(FeedActivity.EXTRA_VIDEO_LIST, new ArrayList<>(java.util.Collections.singletonList(video)));
+                        it.putExtra(FeedListTransfer.EXTRA_TRANSFER_TOKEN,
+                                FeedListTransfer.put(java.util.Collections.singletonList(video)));
                         it.putExtra(FeedActivity.EXTRA_START_INDEX, 0);
                         startActivity(it);
                     });
                 } catch (Exception e) {
                     runOnUiThread(() -> {
+                        mOpenGuard.release();
+                        if (isFinishing() || isDestroyed()) return;
                         Loading.show(this, false);
                         hint(DouyinApi.friendlyMessage(e));
                     });
@@ -206,20 +209,9 @@ public class NoticeActivity extends UiActivity {
 
     private synchronized DouyinApi ensureApi() throws Exception {
         if (mApi == null) {
-            mApi = new DouyinApi(new Signer(Arrays.asList(readAsset("sign/utils.js"),
-                    readAsset("sign/sm3.js"), readAsset("sign/vm_decode.js"))));
-            mApi.setSessionCookie(LoginManager.getCookies(this));
+            mApi = NetClients.createDouyinApi(this);
         }
         return mApi;
-    }
-    private String readAsset(String path) throws IOException {
-        try (InputStream in = getAssets().open(path)) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buffer = new byte[8192];
-            int n;
-            while ((n = in.read(buffer)) >= 0) out.write(buffer, 0, n);
-            return new String(out.toByteArray(), StandardCharsets.UTF_8);
-        }
     }
     private void hint(String text) {
         mHint.setText(text);

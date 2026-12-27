@@ -99,10 +99,8 @@ public class CommentActivity extends UiActivity implements ChatEngine.Listener {
             return;
         }
 
-        mEngine = ChatEngine.getInstance(this, this);
-        // 直连是主路（只读接口风控宽松、结构稳定）；引擎 DOM 抓取只在直连失败时兜底
+        // 仅直连拉取评论（纯 HTTP），发评或直连失败兜底时再按需懒加载 ChatEngine，避免只读浏览多占 WebView 内存
         fetchCommentsFromApi(0, false);
-        // 每次发送评论使用独立请求号登记回调，避免与信息流其他互动互相覆盖
 
         mSendBtn = findViewById(R.id.btn_send_comment);
         mSendBtn.setOnClickListener(new View.OnClickListener() {
@@ -182,23 +180,48 @@ public class CommentActivity extends UiActivity implements ChatEngine.Listener {
         mInput.setText("");
         mHint.setVisibility(View.VISIBLE);
         mHint.setText("发送中…");
-        // 结果只回调给本次发送（引擎按请求号投递）：不会因为别处点了个赞就再也收不到结果
-        mSendReqId = mEngine.sendComment(mAwemeId, text, new ChatEngine.ActionListener() {
+        ChatEngine engine = ensureEngine();
+        if (engine == null) {
+            mSending = false;
+            updateSendButtonState();
+            restoreDraft();
+            hint("发送通道初始化失败，请重试");
+            return;
+        }
+        final String[] expectedReq = new String[1];
+        mSendTimeoutTask = new Runnable() {
             @Override
-            public void onActionResult(String action, boolean ok, String detail) {
-                mSendReqId = null;
+            public void run() {
+                if (!alive() || !mSending) return;
+                if (expectedReq[0] == null || !expectedReq[0].equals(mSendReqId)) return;
                 mSending = false;
                 updateSendButtonState();
-                if (isFinishing() || isDestroyed()) return;
+                mHint.setText("发送无回应，可重试");
+                if (mEngine != null && mSendReqId != null) mEngine.cancelAction(mSendReqId);
+                mSendReqId = null;
+                restoreDraft();
+            }
+        };
+        mSendReqId = engine.sendComment(mAwemeId, text, new ChatEngine.ActionListener() {
+            @Override
+            public void onActionResult(String action, boolean ok, String detail) {
+                if (expectedReq[0] != null && !expectedReq[0].equals(mSendReqId)) return;
+                if (mSendTimeoutTask != null) {
+                    mList.removeCallbacks(mSendTimeoutTask);
+                    mSendTimeoutTask = null;
+                }
+                mSendReqId = null;
+                mSending = false;
+                if (!alive()) return;
+                updateSendButtonState();
                 mHint.setVisibility(View.VISIBLE);
                 mHint.setText(ok ? "已发送，刷新中…" : ("发送失败: " + detail));
                 if (ok) {
-                    mDraft = null;   // 成功才真正丢草稿
+                    mDraft = null;
                     mList.postDelayed(new Runnable() {
                         @Override
                         public void run() {
-                            if (isFinishing() || isDestroyed()) return;
-                            // 发完刷新：按当前数据源走（直连就直连，回退了就走引擎）
+                            if (!alive()) return;
                             if (mApiMode) {
                                 mApiCursor = 0;
                                 mApiLoading = false;
@@ -213,19 +236,10 @@ public class CommentActivity extends UiActivity implements ChatEngine.Listener {
                 }
             }
         });
-        mList.postDelayed(new Runnable() {
-            @Override
-            public void run() {
-                if (mSending && !isFinishing() && !isDestroyed()) {
-                    mSending = false;   // 桥没回音也不能把发送按钮永久锁死
-                    updateSendButtonState();
-                    mHint.setText("发送无回应，可重试");
-                    if (mEngine != null && mSendReqId != null) mEngine.cancelAction(mSendReqId);
-                    mSendReqId = null;
-                    restoreDraft();
-                }
-            }
-        }, 20000);
+        expectedReq[0] = mSendReqId;
+        if (mSending && mSendTimeoutTask != null) {
+            mList.postDelayed(mSendTimeoutTask, 20000);
+        }
     }
 
     /** 发送失败或超时时将草稿回填至空输入框（不覆盖用户已重新输入的内容） */
@@ -370,34 +384,37 @@ public class CommentActivity extends UiActivity implements ChatEngine.Listener {
                         @Override
                         public void run() {
                             mApiLoading = false;
+                            if (!alive()) return;
                             mApiCursor = next > 0 ? next : mApiCursor + list.size();
                             com.dywatch.app.util.AppLog.i("chat", "评论直连 " + list.size()
                                     + " 条（cursor=" + cursor + " 下一页=" + mApiCursor
                                     + " 还有=" + more + " 累计=" + (mAll.size() + list.size()) + "）");
+                            boolean hasMore = more && !list.isEmpty();
                             if (append) {
-                                onCommentsMore(list, !more);
+                                onCommentsMore(list, !hasMore);
                             } else {
                                 onComments(list);
-                                mAtEnd = !more;
+                                mAtEnd = !hasMore;
                                 render();
                             }
-                            mApiMode = true;   // 直连成功过，后续翻页也走直连
+                            mApiMode = true;
                         }
                     });
                 } catch (final Exception e) {
-                    com.dywatch.app.util.AppLog.i("chat", "评论直连失败: " + e);
+                    com.dywatch.app.util.AppLog.i("chat", "评论直连失败: " + e.getClass().getSimpleName());
                     runOnUiThread(new Runnable() {
                         @Override
                         public void run() {
                             mApiLoading = false;
+                            if (!alive()) return;
                             mApiMode = false;
-                            // 兜底：走引擎 DOM 抓取
+                            ChatEngine engine = ensureEngine();
                             if (append) {
-                                if (mEngine != null) mEngine.loadMoreComments(mAwemeId);
-                            } else if (mEngine != null) {
-                                mEngine.fetchComments(mAwemeId);
+                                if (engine != null) engine.loadMoreComments(mAwemeId);
+                            } else if (engine != null) {
+                                engine.fetchComments(mAwemeId);
                             } else {
-                                hint("评论加载失败: " + e.getMessage());
+                                hint("评论加载失败: " + com.dywatch.app.net.DouyinApi.friendlyMessage(e));
                                 com.dywatch.app.ui.Loading.show(CommentActivity.this, false);
                             }
                         }
@@ -411,16 +428,27 @@ public class CommentActivity extends UiActivity implements ChatEngine.Listener {
     private boolean mApiMode = true;
     private boolean mApiLoading;
     private long mApiCursor;
+    private boolean mDestroyed;
+    private Runnable mSendTimeoutTask;
+    private final java.util.Set<String> mKnownCids = new java.util.HashSet<>();
     private com.dywatch.app.net.DouyinApi mApi;
+
+    private boolean alive() {
+        return !mDestroyed && !isFinishing() && !isDestroyed();
+    }
+
+    private ChatEngine ensureEngine() {
+        if (!alive()) return null;
+        if (mEngine == null) {
+            mEngine = ChatEngine.getInstance(this, this);
+            ChatEngine.attachTo(this);
+        }
+        return mEngine;
+    }
 
     private com.dywatch.app.net.DouyinApi ensureApi() throws Exception {
         if (mApi != null) return mApi;
-        mApi = new com.dywatch.app.net.DouyinApi(new com.dywatch.app.sign.Signer(
-                java.util.Arrays.asList(
-                        readAll(getAssets().open("sign/utils.js")),
-                        readAll(getAssets().open("sign/sm3.js")),
-                        readAll(getAssets().open("sign/vm_decode.js")))));
-        mApi.setSessionCookie(com.dywatch.app.login.LoginManager.getCookies(this));
+        mApi = com.dywatch.app.net.NetClients.createDouyinApi(this);
         return mApi;
     }
 
@@ -475,30 +503,39 @@ public class CommentActivity extends UiActivity implements ChatEngine.Listener {
 
     @Override
     public void onComments(List<Comment> list) {
-        // 首批/刷新：整批替换
+        if (!alive()) return;
+        // 首批/刷新：整批替换并按 cid 去重
         mAll.clear();
-        mAll.addAll(list);
+        mKnownCids.clear();
         mAtEnd = false;
         mLoadingMore = false;
         mAdapter.clear();
         java.util.List<RowAdapter.Item> items = new java.util.ArrayList<>();
-        for (Comment c : mAll) items.add(toItem(c));
+        for (Comment c : list) {
+            if (c.cid != null && !c.cid.isEmpty() && !mKnownCids.add(c.cid)) continue;
+            mAll.add(c);
+            items.add(toItem(c));
+        }
         mAdapter.append(items);
         render();
     }
 
     @Override
     public void onCommentsMore(List<Comment> list, boolean atEnd) {
+        if (!alive()) return;
         mLoadingMore = false;
+        int added = 0;
         if (!list.isEmpty()) {
-            mAll.addAll(list);
-            // 追加而非全量替换：位置天然不丢，也不用把整屏视图重建一遍
             java.util.List<RowAdapter.Item> items = new java.util.ArrayList<>();
-            for (Comment c : list) items.add(toItem(c));
-            mAdapter.append(items);
+            for (Comment c : list) {
+                if (c.cid != null && !c.cid.isEmpty() && !mKnownCids.add(c.cid)) continue;
+                mAll.add(c);
+                items.add(toItem(c));
+                added++;
+            }
+            if (!items.isEmpty()) mAdapter.append(items);
         }
-        // 只认引擎报来的"滚动位置真到底"；这次没抓到新内容不等于没有更多了
-        mAtEnd = atEnd;
+        mAtEnd = atEnd || (mApiMode && added == 0);
         render();
     }
 
@@ -521,7 +558,9 @@ public class CommentActivity extends UiActivity implements ChatEngine.Listener {
 
     @Override
     public void onEngineError(String err) {
-        hint("通道异常: " + err);   // 同上：必须走 hint() 才会真的显示出来
+        if (!alive()) return;
+        if (mApiMode && !mAll.isEmpty()) return;
+        hint("通道异常: " + err);
         com.dywatch.app.ui.Loading.show(this, false);
         AppLog.i("chat", "评论页异常: " + err);
     }
@@ -529,6 +568,7 @@ public class CommentActivity extends UiActivity implements ChatEngine.Listener {
     /** 引擎初始化等待期仅展示中性加载提示，不显示异常字样 */
     @Override
     public void onEngineWaiting(String why) {
+        if (!alive()) return;
         if (mAdapter == null || mAdapter.getItemCount() == 0) {
             hint(LegacyKernel.progressHint(false, 1));
             com.dywatch.app.ui.Loading.show(this, true);
@@ -538,22 +578,29 @@ public class CommentActivity extends UiActivity implements ChatEngine.Listener {
     @Override
     protected void onResume() {
         super.onResume();
-        ChatEngine.attachTo(this);
+        if (mEngine != null) ChatEngine.attachTo(this);
     }
 
     @Override
     protected void onPause() {
         super.onPause();
-        ChatEngine.detachFrom(this);
+        if (mEngine != null) ChatEngine.detachFrom(this);
     }
 
     @Override
     protected void onDestroy() {
+        mDestroyed = true;
+        if (mList != null && mSendTimeoutTask != null) {
+            mList.removeCallbacks(mSendTimeoutTask);
+            mSendTimeoutTask = null;
+        }
+        ChatEngine engine = mEngine;
+        mEngine = null;
         super.onDestroy();
-        if (mEngine != null) {
-            if (mSendReqId != null) mEngine.cancelAction(mSendReqId);
+        if (engine != null) {
+            if (mSendReqId != null) engine.cancelAction(mSendReqId);
             mSendReqId = null;
-            mEngine.setListenerDetached(this);
+            engine.setListenerDetached(this);
         }
     }
 }

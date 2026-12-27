@@ -11,6 +11,7 @@
 var port = null;
 var queue = [];
 var outbox = [];
+var pendingAction = null;
 
 function toNative(obj) {
   if (port) {
@@ -80,15 +81,23 @@ function connect() {
 }
 
 function applyCookies(list) {
-  // 已有 .douyin.com 域会话时跳过覆盖，保留内核自身刷新的风控与会话 Cookie
+  // 仅当 Gecko 已有 .douyin.com 域的同值 sessionid 时跳过覆盖，换号或值变更时强制刷新
   var run = function () {
     applyCookiesNow(list);
   };
+  var incomingSid = '';
+  for (var idx = 0; idx < (list || []).length; idx++) {
+    if (list[idx] && list[idx].name === 'sessionid') {
+      incomingSid = String(list[idx].value || '');
+      break;
+    }
+  }
   try {
     browser.cookies.get({ url: 'https://www.douyin.com/', name: 'sessionid' })
       .then(function (found) {
         var domainOk = !!(found && found.domain && found.domain.charAt(0) === '.');
-        if (domainOk) {
+        var sameSession = domainOk && (!incomingSid || found.value === incomingSid);
+        if (sameSession) {
           toNative({
             type: 'cookiesDone', n: 0, ok: 0, fail: 0, firstErr: '',
             sessionid: true, skipped: true
@@ -244,13 +253,11 @@ function chatFetch() {
 }
 
 function isTrustedContentSender(sender) {
-  if (!sender) {
+  if (!sender || sender.frameId !== 0) {
     return false;
   }
-  if (typeof sender.frameId === 'number' && sender.frameId !== 0) {
-    return false;
-  }
-  if (sender.url && !/^https:\/\/([a-z0-9-]+\.)*douyin\.com(\/|$)/i.test(sender.url)) {
+  if (typeof sender.url !== 'string'
+      || !/^https:\/\/([a-z0-9-]+\.)*douyin\.com(\/|$)/i.test(sender.url)) {
     return false;
   }
   return true;
@@ -306,6 +313,13 @@ browser.runtime.onMessage.addListener(function (msg, sender) {
         } catch (e) { /* ignore */ }
       }
       return Promise.resolve({ ok: true });
+    case 'savePendingAction':
+      pendingAction = msg.action || null;
+      return Promise.resolve({ ok: true });
+    case 'takePendingAction':
+      var act = pendingAction;
+      pendingAction = null;
+      return Promise.resolve(act);
     case 'poll':
       return Promise.resolve(queue.length ? queue.shift() : null);
     default:

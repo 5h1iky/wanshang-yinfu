@@ -102,4 +102,34 @@ public class UpdateCheckerTest {
         assertFalse(UpdateChecker.isNewer("0.0.9", "0.1.0"));
         assertTrue(UpdateChecker.isNewer("0.10.0", "0.9.0")); // 数值比较不是字符串比较
     }
+
+    @Test
+    public void isNewer_supportsFixSuffixOrdering() {
+        assertTrue(UpdateChecker.isNewer("0.9.5fix1", "0.9.5"));
+        assertTrue(UpdateChecker.isNewer("0.9.5fix2", "0.9.5fix1"));
+        assertTrue(UpdateChecker.isNewer("0.9.6", "0.9.5fix1"));
+        assertTrue(UpdateChecker.isNewer("0.9.5-fix1", "0.9.5"));
+        assertFalse(UpdateChecker.isNewer("0.9.5fix1", "0.9.5fix1"));
+        assertFalse(UpdateChecker.isNewer("0.9.5", "0.9.5fix1"));
+        assertFalse(UpdateChecker.isNewer("0.9.5fix1", "0.9.6"));
+    }
+
+    @Test
+    public void parseRelease_rejectsUnsafeUrlsAndOfficialHostCheck() {
+        String json = "{\"tag_name\":\"v0.9.5fix1\","
+                + "\"html_url\":\"http://github.com/5h1iky/wanshang-yinfu\","
+                + "\"assets\":[{\"name\":\"a.apk\",\"browser_download_url\":\"https://user@github.com/a.apk\"}]}";
+        UpdateChecker.UpdateInfo info = UpdateChecker.parseRelease(json);
+        assertNotNull(info);
+        assertEquals("", info.htmlUrl);
+        assertEquals("", info.apkUrl);
+
+        assertTrue(UpdateChecker.isSafeOfficialUpdateUrl(
+                "https://github.com/5h1iky/wanshang-yinfu/releases/download/v0.9.5fix1/app.apk"));
+        assertTrue(UpdateChecker.isSafeOfficialUpdateUrl(
+                "https://objects.githubusercontent.com/github-production-release-asset/123"));
+        assertFalse(UpdateChecker.isSafeOfficialUpdateUrl("https://evil.com/app.apk"));
+        assertFalse(UpdateChecker.isSafeOfficialUpdateUrl("http://github.com/a.apk"));
+        assertFalse(UpdateChecker.isSafeOfficialUpdateUrl("https://user@github.com/a.apk"));
+    }
 }

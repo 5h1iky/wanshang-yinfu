@@ -7,6 +7,10 @@ __pycache__/
 *.log
 *.bin
 *.xml
+*.txt
+*.json
+*cookie*
+*session*
 cf-cred.json
 out/
 tmp/

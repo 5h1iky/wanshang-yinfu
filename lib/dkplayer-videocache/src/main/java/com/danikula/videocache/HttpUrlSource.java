@@ -12,7 +12,9 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.InterruptedIOException;
 import java.net.HttpURLConnection;
+import java.net.InetAddress;
 import java.net.URL;
+import java.util.Locale;
 import java.util.Map;
 
 import static com.danikula.videocache.Preconditions.checkNotNull;
@@ -31,10 +33,7 @@ import static java.net.HttpURLConnection.HTTP_SEE_OTHER;
 public class HttpUrlSource implements Source {
 
     private static final int MAX_REDIRECTS = 5;
-    /**
-     * 播放路径的有限超时（2026-11-07）：原来 open(offset) 传 -1，连接/读取都是无限等待。
-     * 源站卡住时 ProxyCache 的 SourceReader 线程会永久阻塞，播放器表现为「一直缓冲」。
-     */
+    /** 播放路径有限超时，防止源站挂起导致缓存读取线程永久阻塞 */
     private static final int PLAYBACK_CONNECT_TIMEOUT_MS = 10_000;
     private static final int PLAYBACK_READ_TIMEOUT_MS = 15_000;
     private final SourceInfoStorage sourceInfoStorage;
@@ -79,9 +78,7 @@ public class HttpUrlSource implements Source {
             connection = openConnection(offset, PLAYBACK_CONNECT_TIMEOUT_MS, PLAYBACK_READ_TIMEOUT_MS);
             int responseCode = connection.getResponseCode();
             String contentRange = connection.getHeaderField("Content-Range");
-            // ⚠️ 2026-11-07：服务器忽略 Range 时可能对 bytes=N- 回 200 + 整个文件。
-            // 这种响应绝不能写进偏移 N 的缓存（会把开头数据拼到后半段，缓存永久污染），
-            // 必须在这里拒绝，让 ProxyCache 抛错、上层回退直连。
+            // 源站忽略 Range 对非零偏移回 200 整包时必须拒绝，避免偏移缓存污染，交由上层回退直连
             if (!RangeResponseValidator.isAcceptable(responseCode, contentRange, offset)) {
                 connection.disconnect();
                 connection = null;
@@ -173,6 +170,45 @@ public class HttpUrlSource implements Source {
         }
     }
 
+    /** 校验上游源地址为合法 HTTPS 外部地址（拒绝明文、userinfo 伪装与本地/私网主机） */
+    static boolean isAllowedSourceUrl(String rawUrl) {
+        if (rawUrl == null || rawUrl.isEmpty()) return false;
+        try {
+            URL u = new URL(rawUrl);
+            if (!"https".equalsIgnoreCase(u.getProtocol())) return false;
+            if (u.getUserInfo() != null) return false;
+            String host = u.getHost();
+            if (host == null || host.isEmpty()) return false;
+            String lower = host.toLowerCase(Locale.US);
+            if ("localhost".equals(lower) || lower.endsWith(".local")) return false;
+            if (lower.startsWith("127.") || lower.startsWith("10.")
+                    || lower.startsWith("192.168.") || lower.startsWith("169.254.")
+                    || lower.equals("0.0.0.0") || lower.equals("::1") || lower.equals("[::1]")) {
+                return false;
+            }
+            return true;
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static void verifyResolvedAddressSafe(String host) throws ProxyCacheException {
+        try {
+            InetAddress[] addrs = InetAddress.getAllByName(host);
+            for (InetAddress a : addrs) {
+                if (a.isLoopbackAddress() || a.isSiteLocalAddress()
+                        || a.isLinkLocalAddress() || a.isAnyLocalAddress()
+                        || a.isMulticastAddress()) {
+                    throw new ProxyCacheException("Blocked private or loopback upstream address");
+                }
+            }
+        } catch (ProxyCacheException e) {
+            throw e;
+        } catch (Exception ignored) {
+            // 交由后续 connect 阶段处理 DNS 错误
+        }
+    }
+
     private HttpURLConnection openConnection(long offset, int connectTimeoutMs, int readTimeoutMs)
             throws IOException, ProxyCacheException {
         HttpURLConnection connection;
@@ -180,8 +216,14 @@ public class HttpUrlSource implements Source {
         int redirectCount = 0;
         String url = this.sourceInfo.url;
         do {
-            Logger.debug("Open connection " + (offset > 0 ? " with offset " + offset : "") + " to " + url);
-            connection = (HttpURLConnection) new URL(url).openConnection();
+            if (!isAllowedSourceUrl(url)) {
+                throw new ProxyCacheException("Blocked disallowed upstream URL");
+            }
+            URL parsed = new URL(url);
+            verifyResolvedAddressSafe(parsed.getHost());
+            Logger.debug("Open connection " + (offset > 0 ? " with offset " + offset : ""));
+            connection = (HttpURLConnection) parsed.openConnection();
+            connection.setInstanceFollowRedirects(false);
             injectCustomHeaders(connection, url);
             if (offset > 0) {
                 connection.setRequestProperty("Range", "bytes=" + offset + "-");
@@ -193,11 +235,16 @@ public class HttpUrlSource implements Source {
                 connection.setReadTimeout(readTimeoutMs);
             }
             int code = connection.getResponseCode();
-            redirected = code == HTTP_MOVED_PERM || code == HTTP_MOVED_TEMP || code == HTTP_SEE_OTHER;
+            redirected = code == HTTP_MOVED_PERM || code == HTTP_MOVED_TEMP
+                    || code == HTTP_SEE_OTHER || code == 307 || code == 308;
             if (redirected) {
-                url = connection.getHeaderField("Location");
-                redirectCount++;
+                String loc = connection.getHeaderField("Location");
                 connection.disconnect();
+                if (loc == null || loc.isEmpty()) {
+                    throw new ProxyCacheException("Empty redirect location");
+                }
+                url = new URL(parsed, loc).toString();
+                redirectCount++;
             }
             if (redirectCount > MAX_REDIRECTS) {
                 throw new ProxyCacheException("Too many redirects: " + redirectCount);

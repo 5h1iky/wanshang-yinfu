@@ -253,6 +253,7 @@ final class FeedPlayerHost {
         holder.mTikTokView.resetTransientState();
         holder.mTikTokView.setSpeedLabel(mBaseSpeed);
         if (mFullscreenView != null) {
+            mFullscreenView.resetZoom();
             mFullscreenView.setTitle(video.title);
             mFullscreenView.setSpeedLabel(mBaseSpeed);
         }

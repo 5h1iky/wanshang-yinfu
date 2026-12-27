@@ -32,13 +32,24 @@ public final class ImModels {
             });
         }
 
-        /** 列表页展示用：最后一条消息的摘要 */
+        /** 列表页展示用：最后一条可见消息的摘要（跳过已读回执等空控制消息） */
         public String lastText() {
-            return recent.isEmpty() ? "" : recent.get(recent.size() - 1).text;
+            for (int i = recent.size() - 1; i >= 0; i--) {
+                Msg m = recent.get(i);
+                if (m.isVisible()) {
+                    if (!m.text.isEmpty()) return m.text;
+                    if (!m.imageUrls.isEmpty()) return m.isSticker ? "[表情]" : "[图片]";
+                }
+            }
+            return "";
         }
 
-        /** 列表页展示用：最后一条消息的时间戳 */
+        /** 列表页展示用：最后一条可见消息的时间戳 */
         public long lastTimeMs() {
+            for (int i = recent.size() - 1; i >= 0; i--) {
+                Msg m = recent.get(i);
+                if (m.isVisible() && m.timeMs > 0) return m.timeMs;
+            }
             return recent.isEmpty() ? 0L : recent.get(recent.size() - 1).timeMs;
         }
 
@@ -80,6 +91,12 @@ public final class ImModels {
         public boolean encryptedMedia;
         public String shareAwemeId = "";
         public String shareAuthor = "";
+
+        /** 是否为可展示的聊天气泡（排除已读回执与无正文无媒体的系统控制消息） */
+        public boolean isVisible() {
+            if (type == ImMediaParser.TYPE_READ_RECEIPT) return false;
+            return !text.isEmpty() || !imageUrls.isEmpty() || !shareAwemeId.isEmpty();
+        }
     }
 
     /**

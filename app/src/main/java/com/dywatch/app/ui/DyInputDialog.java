@@ -32,7 +32,7 @@ public final class DyInputDialog {
      */
     public static void show(final Activity act, String title, String initial, final int maxLen,
                             String hint, final OnText cb) {
-        if (act == null || act.isFinishing()) return;
+        if (act == null || act.isFinishing() || act.isDestroyed()) return;
 
         final View content = act.getLayoutInflater().inflate(R.layout.dialog_input, null);
         final TextView tvTitle = content.findViewById(R.id.input_title);
@@ -94,7 +94,23 @@ public final class DyInputDialog {
             }
         });
 
+        final Runnable showImeTask = new Runnable() {
+            @Override public void run() {
+                if (!dlg.isShowing() || act.isFinishing() || act.isDestroyed()) return;
+                android.view.inputmethod.InputMethodManager imm =
+                        (android.view.inputmethod.InputMethodManager) act.getSystemService(
+                                android.content.Context.INPUT_METHOD_SERVICE);
+                if (imm != null) imm.showSoftInput(et, 0);
+            }
+        };
+        dlg.setOnDismissListener(new android.content.DialogInterface.OnDismissListener() {
+            @Override public void onDismiss(android.content.DialogInterface d) {
+                et.removeCallbacks(showImeTask);
+            }
+        });
+
         dlg.show();
+        UiActivity.trackDialogIfSupported(act, dlg);
         Window win = dlg.getWindow();
         if (win != null) {
             int screenW = act instanceof UiActivity
@@ -103,16 +119,6 @@ public final class DyInputDialog {
             win.setLayout((int) (screenW * 0.92f), ViewGroup.LayoutParams.WRAP_CONTENT);
         }
         et.requestFocus();
-        // 打开就弹键盘（要改文案的用户不用再点一下输入框）。
-        // show() 刚返回时窗口尚未获得焦点，需延后触发 showSoftInput。
-        // 用户按返回收掉键盘后不会被强制弹回（没带 ALWAYS_VISIBLE），此时弹窗上的「保存」可点。
-        et.postDelayed(new Runnable() {
-            @Override public void run() {
-                android.view.inputmethod.InputMethodManager imm =
-                        (android.view.inputmethod.InputMethodManager) act.getSystemService(
-                                android.content.Context.INPUT_METHOD_SERVICE);
-                if (imm != null) imm.showSoftInput(et, 0);
-            }
-        }, 300);
+        et.postDelayed(showImeTask, 300);
     }
 }

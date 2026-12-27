@@ -217,4 +217,35 @@ public class EcTest {
                 hex(Ec.sha256(new byte[0])));
         assertNotNull(Ec.sha256(new byte[] { 1 }));
     }
+
+    @Test
+    public void rejectsOffCurvePointInvalidScalarAndDerOverflow() {
+        Ec.Pt offCurve = new Ec.Pt(BigInteger.ONE, BigInteger.ONE);
+        assertTrue(!Ec.isOnCurve(offCurve));
+        boolean threwPt = false;
+        try {
+            Ec.ecdh(BigInteger.TEN, offCurve);
+        } catch (IllegalArgumentException e) {
+            threwPt = true;
+        }
+        assertTrue("不在曲线上的点必须拒绝", threwPt);
+
+        boolean threwScalar = false;
+        try {
+            Ec.ecdh(BigInteger.ZERO, Ec.g());
+        } catch (IllegalArgumentException e) {
+            threwScalar = true;
+        }
+        assertTrue("零标量必须拒绝", threwScalar);
+
+        boolean threwDer = false;
+        try {
+            // SEQUENCE with 4-byte length = 0x7fffffff
+            new Ec.Der(new byte[] { 0x30, (byte) 0x84, 0x7F, (byte) 0xFF, (byte) 0xFF, (byte) 0xFF })
+                    .readTagged(0x30);
+        } catch (IllegalArgumentException e) {
+            threwDer = true;
+        }
+        assertTrue("超长 DER 长度必须拒绝", threwDer);
+    }
 }

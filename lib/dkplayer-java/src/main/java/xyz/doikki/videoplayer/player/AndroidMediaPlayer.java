@@ -46,8 +46,7 @@ public class AndroidMediaPlayer extends AbstractPlayer implements MediaPlayer.On
         try {
             mMediaPlayer.setDataSource(mAppContext, Uri.parse(path), headers);
         } catch (Exception e) {
-            // 补日志（真机教训：异常被静默吞掉=只显封面无从排查）
-            android.util.Log.e("dkplayer", "setDataSource 失败: " + e);
+            android.util.Log.e("dkplayer", "setDataSource 失败: " + e.getClass().getSimpleName());
             mPlayerEventListener.onError();
         }
     }
@@ -126,27 +125,29 @@ public class AndroidMediaPlayer extends AbstractPlayer implements MediaPlayer.On
         }
     }
 
+    private static final java.util.concurrent.ExecutorService RELEASE_EXECUTOR =
+            java.util.concurrent.Executors.newSingleThreadExecutor();
+
     @Override
     public void release() {
-        mMediaPlayer.setOnErrorListener(null);
-        mMediaPlayer.setOnCompletionListener(null);
-        mMediaPlayer.setOnInfoListener(null);
-        mMediaPlayer.setOnBufferingUpdateListener(null);
-        mMediaPlayer.setOnPreparedListener(null);
-        mMediaPlayer.setOnVideoSizeChangedListener(null);
-        stop();
         final MediaPlayer mediaPlayer = mMediaPlayer;
         mMediaPlayer = null;
-        new Thread() {
+        if (mediaPlayer == null) return;
+        mediaPlayer.setOnErrorListener(null);
+        mediaPlayer.setOnCompletionListener(null);
+        mediaPlayer.setOnInfoListener(null);
+        mediaPlayer.setOnBufferingUpdateListener(null);
+        mediaPlayer.setOnPreparedListener(null);
+        mediaPlayer.setOnVideoSizeChangedListener(null);
+        RELEASE_EXECUTOR.execute(new Runnable() {
             @Override
             public void run() {
                 try {
                     mediaPlayer.release();
-                } catch (Exception e) {
-                    e.printStackTrace();
+                } catch (Exception ignored) {
                 }
             }
-        }.start();
+        });
     }
 
     @Override

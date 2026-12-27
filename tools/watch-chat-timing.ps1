@@ -14,8 +14,9 @@ $t0=Get-Date
 for($i=0;$i -lt 16;$i++){
   Start-Sleep 15
   $el=[int]((Get-Date)-$t0).TotalSeconds
-  & $adb -s $s shell uiautomator dump /sdcard/ui.xml | Out-Null
-  & $adb -s $s pull /sdcard/ui.xml "$env:TEMP\wt.xml" | Out-Null
+  & $adb -s $s shell uiautomator dump /data/local/tmp/ui.xml | Out-Null
+  & $adb -s $s pull /data/local/tmp/ui.xml "$env:TEMP\wt.xml" | Out-Null
+  & $adb -s $s shell rm -f /data/local/tmp/ui.xml /sdcard/ui.xml 2>$null | Out-Null
   try {
     [xml]$x=Get-Content "$env:TEMP\wt.xml" -Encoding UTF8
     $texts=($x.SelectNodes('//node') | ForEach-Object { $_.GetAttribute('text') } | Where-Object { $_ -and $_ -match '正在|卡在|会话|加载|失败|重试' }) -join ' | '

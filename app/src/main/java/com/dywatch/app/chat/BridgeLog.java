@@ -13,7 +13,7 @@ import java.util.regex.Pattern;
  * 日志采用白名单口径：仅记录事件类型、计数、布尔值与脱敏后的状态判词，
  * 严禁输出私信正文、评论正文、联系人昵称或账号 uid。
  */
-final class BridgeLog {
+public final class BridgeLog {
 
     private static final Pattern QUOTED = Pattern.compile("「[^」]*」");
     private static final Pattern STATE = Pattern.compile("state=[^）)]*");
@@ -92,7 +92,7 @@ final class BridgeLog {
     }
 
     /** 脱敏状态判词中可能混入的用户输入片段 */
-    static String safeText(String s) {
+    public static String safeText(String s) {
         if (s == null) return "";
         String out = QUOTED.matcher(s).replaceAll("「…」");
         out = STATE.matcher(out).replaceAll("state=…");

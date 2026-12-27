@@ -32,8 +32,12 @@ class DatabaseSourceInfoStorage extends SQLiteOpenHelper implements SourceInfoSt
                     COLUMN_LENGTH + " INTEGER" +
                     ");";
 
+    private static final String INDEX_SQL =
+            "CREATE INDEX IF NOT EXISTS idx_source_info_url ON " + TABLE + "(" + COLUMN_URL + ");";
+    private static final int MAX_ROWS = 500;
+
     DatabaseSourceInfoStorage(Context context) {
-        super(context, "AndroidVideoCache.db", null, 1);
+        super(context, "AndroidVideoCache.db", null, 2);
         checkNotNull(context);
     }
 
@@ -41,11 +45,14 @@ class DatabaseSourceInfoStorage extends SQLiteOpenHelper implements SourceInfoSt
     public void onCreate(SQLiteDatabase db) {
         checkNotNull(db);
         db.execSQL(CREATE_SQL);
+        db.execSQL(INDEX_SQL);
     }
 
     @Override
     public void onUpgrade(SQLiteDatabase db, int oldVersion, int newVersion) {
-        throw new IllegalStateException("Should not be called. There is no any migration");
+        if (oldVersion < 2) {
+            db.execSQL(INDEX_SQL);
+        }
     }
 
     @Override
@@ -71,8 +78,28 @@ class DatabaseSourceInfoStorage extends SQLiteOpenHelper implements SourceInfoSt
         if (exist) {
             getWritableDatabase().update(TABLE, contentValues, COLUMN_URL + "=?", new String[]{url});
         } else {
-            getWritableDatabase().insert(TABLE, null, contentValues);
+            SQLiteDatabase db = getWritableDatabase();
+            db.insert(TABLE, null, contentValues);
+            // 防止长期观看带签名 URL 导致元数据表无限膨胀
+            db.execSQL("DELETE FROM " + TABLE + " WHERE " + COLUMN_ID + " NOT IN ("
+                    + "SELECT " + COLUMN_ID + " FROM " + TABLE
+                    + " ORDER BY " + COLUMN_ID + " DESC LIMIT " + MAX_ROWS + ")");
         }
+    }
+
+    @Override
+    public void remove(String url) {
+        if (url == null) return;
+        try {
+            getWritableDatabase().delete(TABLE, COLUMN_URL + "=?", new String[]{url});
+        } catch (Throwable ignored) {}
+    }
+
+    @Override
+    public void clear() {
+        try {
+            getWritableDatabase().delete(TABLE, null, null);
+        } catch (Throwable ignored) {}
     }
 
     @Override

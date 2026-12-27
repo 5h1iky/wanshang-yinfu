@@ -3,7 +3,10 @@
 //   node tools/cf-kv.js put <nsId> <key> <jsonFile|-> 
 //   node tools/cf-kv.js del <nsId> <key>
 const fs = require('fs');
-const cred = JSON.parse(fs.readFileSync((process.env.CF_CRED_FILE || require('path').join(__dirname, '..', 'cf-cred.json')), 'utf8'));
+const os = require('os');
+const path = require('path');
+const CRED_FILE = process.env.CF_CRED_FILE || path.join(os.homedir(), '.config', 'dywatch', 'cf-cred.json');
+const cred = JSON.parse(fs.readFileSync(CRED_FILE, 'utf8'));
 const base = `https://api.cloudflare.com/client/v4/accounts/${cred.accountId}/storage/kv/namespaces`;
 const [op, nsId, key, arg] = process.argv.slice(2);
 if (!op || !nsId) { console.error('usage: cf-kv.js get|put|del <nsId> [key] [file|-]'); process.exit(1); }

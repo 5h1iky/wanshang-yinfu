@@ -38,17 +38,16 @@ public final class CrashShield implements Thread.UncaughtExceptionHandler {
     @Override
     public void uncaughtException(Thread t, Throwable e) {
         try {
-            // 写入崩溃堆栈前先同步刷出待落盘的诊断日志
+            AppLog.i("crash", "未捕获异常: " + (e == null ? "null" : e.getClass().getName()));
             AppLog.flush();
             StringWriter sw = new StringWriter();
-            e.printStackTrace(new PrintWriter(sw));
+            if (e != null) e.printStackTrace(new PrintWriter(sw));
             String stamp = new SimpleDateFormat("yyyy-MM-dd HH:mm:ss", Locale.US).format(new Date());
             String head = "==== 崩溃 " + stamp + " [" + t.getName() + "] ====\n";
             try (FileOutputStream fos = mCtx.openFileOutput(CRASH_FILE, Context.MODE_APPEND)) {
                 fos.write((head + sw + "\n").getBytes("UTF-8"));
             } catch (Exception ignored) {
             }
-            AppLog.i("crash", "未捕获异常: " + e);
             try {
                 java.io.File f = new java.io.File(mCtx.getFilesDir(), CRASH_FILE);
                 if (f.length() > MAX_CRASH_BYTES) AppLog.trim(f, KEEP_CRASH_BYTES);

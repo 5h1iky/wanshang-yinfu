@@ -151,14 +151,18 @@ public class ConvListActivity extends UiActivity implements ChatEngine.Listener 
         }
     }
 
-    /** 本机网页内核（用于判定私信是否可能因内核过旧而不可用） */    private LegacyKernel.Kernel kernel() {
+    private LegacyKernel.Kernel kernel() {
         try {
-            if (android.os.Build.VERSION.SDK_INT < 26) return null;
-            android.content.pm.PackageInfo pi = android.webkit.WebView.getCurrentWebViewPackage();
-            if (pi == null) return null;
-            return LegacyKernel.from(pi.versionName, pi.packageName);
+            String ver = JsPatchInterceptor.detectWebViewVersion(this);
+            String pkg = "";
+            if (android.os.Build.VERSION.SDK_INT >= 26) {
+                android.content.pm.PackageInfo pi = android.webkit.WebView.getCurrentWebViewPackage();
+                if (pi != null && pi.packageName != null) pkg = pi.packageName;
+            }
+            if (ver == null || ver.isEmpty()) return null;
+            return LegacyKernel.from(ver, pkg);
         } catch (Throwable t) {
-            return null;   // 取不到就当未知，不因此崩溃
+            return null;
         }
     }
 
@@ -170,17 +174,20 @@ public class ConvListActivity extends UiActivity implements ChatEngine.Listener 
         com.dywatch.app.ui.Loading.show(this, on);
     }
 
+    private boolean mFirstResume = true;
+    private final android.os.Handler mUi = new android.os.Handler(android.os.Looper.getMainLooper());
+
     @Override
     protected void onResume() {
         super.onResume();
         if (mEngine != null) {
             mEngine.attach(this);
-            // ⚠️ 从聊天页返回时，内核线的静态监听者还挂着 ChatActivity；
-            //    必须重新绑定回本页，否则新会话列表只会分发给已经销毁的聊天页。
-            //    WebView 线的 rebind() 是空实现，行为保持不变。
             mEngine.rebind();
-            // 从会话页返回时刷新列表
-            mEngine.fetchConversations();
+            if (mFirstResume) {
+                mFirstResume = false;
+            } else {
+                mEngine.fetchConversations();
+            }
         }
     }
 
@@ -260,10 +267,12 @@ public class ConvListActivity extends UiActivity implements ChatEngine.Listener 
             // 达到重试次数后仍保留桥脚本自身轮询，等待页面延迟渲染完成。
             mEmptyRetries++;
             if (mEmptyRetries <= MAX_EMPTY_RETRIES) {
-                mConvs.postDelayed(new Runnable() {
+                mUi.postDelayed(new Runnable() {
                     @Override
                     public void run() {
-                        if (mEngine != null && !isFinishing()) mEngine.fetchConversations();
+                        if (mEngine != null && !mTerminalShown && !isFinishing() && !isDestroyed()) {
+                            mEngine.fetchConversations();
+                        }
                     }
                 }, 2500);
             }
@@ -291,11 +300,11 @@ public class ConvListActivity extends UiActivity implements ChatEngine.Listener 
     @Override
     public void onEngineReady() {
         mPageReady = true;
-        // ⚠️ getInstance 同步回调时 mEngine 尚未赋值 → post 到队尾
-        mHint.post(new Runnable() {
+        mUi.post(new Runnable() {
             @Override
             public void run() {
-                loadingHint("通道就绪，拉取会话…");   // 加载态：保持加载指示器旋转
+                if (isFinishing() || isDestroyed()) return;
+                loadingHint("通道就绪，拉取会话…");
                 if (mEngine != null) mEngine.fetchConversations();
             }
         });
@@ -331,11 +340,12 @@ public class ConvListActivity extends UiActivity implements ChatEngine.Listener 
 
     @Override
     public void onAuth(boolean ok, String message) {
-        mAuthed = ok;   // 供"卡在哪一步"的分级提示使用
+        mAuthed = ok;
         if (!ok) {
-            // 登录态失败是**用户要动手**的事（去扫码登录），立刻给终态，不套首屏预算
+            // 登录态已明确失效：立刻进入终态，停止自动重拉防止死循环请求风暴
+            mTerminalShown = true;
+            mUi.removeCallbacksAndMessages(null);
             terminalHint("⚠ " + message);
-            if (mEngine != null) mEngine.fetchConversations();
         }
     }
 
@@ -343,27 +353,35 @@ public class ConvListActivity extends UiActivity implements ChatEngine.Listener 
     @Override
     public void onEngineError(String err) {
         AppLog.i("chat", "会话列表异常: " + err);
+        if (mTerminalShown) return;
         long waited = System.currentTimeMillis() - mOpenedAt;
         if (LegacyKernel.stillLoading(waited)) {
             loadingHint(LegacyKernel.progressHint(mPageReady, mEmptyRetries + 1, waited));
         } else {
+            mTerminalShown = true;
             terminalHint("通道异常: " + err);
+            return;
         }
-        // 页面可能未就绪，稍后自动重试
-        mConvs.postDelayed(new Runnable() {
-            @Override
-            public void run() {
-                if (mEngine != null && !isFinishing()) mEngine.fetchConversations();
-            }
-        }, 3000);
+        mEmptyRetries++;
+        if (mEmptyRetries <= MAX_EMPTY_RETRIES) {
+            mUi.postDelayed(new Runnable() {
+                @Override
+                public void run() {
+                    if (mEngine != null && !mTerminalShown && !isFinishing() && !isDestroyed()) {
+                        mEngine.fetchConversations();
+                    }
+                }
+            }, 3000);
+        }
     }
 
     @Override
     protected void onDestroy() {
-        // 停掉进度心跳，别让定时器抱着已销毁的页面（会泄漏整页）
         if (mHint != null) mHint.removeCallbacks(mTick);
+        mUi.removeCallbacksAndMessages(null);
+        ChatPort engine = mEngine;
+        mEngine = null;
         super.onDestroy();
-        // 引擎是单例，不随页面销毁；仅解除监听
-        if (mEngine != null) mEngine.setListenerDetached(this);
+        if (engine != null) engine.setListenerDetached(this);
     }
 }

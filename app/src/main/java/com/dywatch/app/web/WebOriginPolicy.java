@@ -35,6 +35,34 @@ public final class WebOriginPolicy {
             "douyin.com",
     };
 
+    /** 边界 4：受信任第一方静态 JS 资源域名后缀（用于旧内核语法补丁拦截） */
+    private static final String[] STATIC_JS_HOSTS = {
+            "douyin.com",
+            "douyinstatic.com",
+            "bytescm.com",
+            "bytegoofy.com",
+            "ibytedtos.com",
+            "bytedance.com",
+            "snssdk.com",
+    };
+
+    /** 边界 5：受信任第一方图片与贴纸 CDN 域名后缀（用于相册保存与私信媒体过滤） */
+    private static final String[] IMAGE_CDN_HOSTS = {
+            "douyinpic.com",
+            "byteimg.com",
+            "ibytedtos.com",
+            "douyinstatic.com",
+            "bytescm.com",
+            "bytegoofy.com",
+            "pstatp.com",
+            "toutiaoimg.com",
+            "bytedance.com",
+            "douyin.com",
+            "snssdk.com",
+            "amemv.com",
+            "ixigua.com",
+    };
+
     private WebOriginPolicy() {}
 
     /** 判断主机名是否属于出站 Cookie 白名单（整段后缀匹配，不区分大小写） */
@@ -93,12 +121,24 @@ public final class WebOriginPolicy {
         return url != null && "about:blank".equalsIgnoreCase(url.trim());
     }
 
-    /** 供 Cookie 守卫校验 URL 对应的主机是否属于 {@link #COOKIE_HOSTS} */
+    /** 供 Cookie 守卫校验 URL 对应的主机是否属于受信任 HTTPS 域（{@link #COOKIE_HOSTS}） */
     public static boolean isTrustedCookieUrl(String url) {
-        ParsedOrigin origin = parseOrigin(url);
-        if (origin == null || origin.hasUserInfo) return false;
-        if (!"https".equals(origin.scheme) && !"http".equals(origin.scheme)) return false;
-        return isTrustedCookieHost(origin.host);
+        return isAllowedHttpsUrl(url, COOKIE_HOSTS);
+    }
+
+    /** 校验静态脚本 URL 是否为无 userinfo 的受信任 HTTPS 字节/抖音静态资源域 */
+    public static boolean isTrustedStaticJsUrl(String url) {
+        return isAllowedHttpsUrl(url, STATIC_JS_HOSTS);
+    }
+
+    /** 校验图片/贴纸 URL 是否为无 userinfo 的受信任 HTTPS 字节/抖音图床域 */
+    public static boolean isTrustedImageUrl(String url) {
+        return isAllowedHttpsUrl(url, IMAGE_CDN_HOSTS);
+    }
+
+    /** 判断主机名是否属于受信任第一方图片 CDN 域 */
+    public static boolean isTrustedImageHost(String host) {
+        return matchesHost(host, IMAGE_CDN_HOSTS);
     }
 
     /** 提取小写主机名用于脱敏日志（绝不返回路径或查询参数） */

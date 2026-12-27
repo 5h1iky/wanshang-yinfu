@@ -26,9 +26,10 @@ public class PreloadManager {
      */
     private final ExecutorService mExecutorService = Executors.newSingleThreadExecutor();
 
-    /**
-     * 保存正在预加载的{@link PreloadTask}
-     */
+    /** 预加载任务表容量上限，防止异常刷新长期累积 */
+    private static final int MAX_PRELOAD_TASKS = 16;
+
+    /** 保存正在预加载的 {@link PreloadTask}（所有读写统一在 mPreloadTasks 锁下同步） */
     private final LinkedHashMap<String, PreloadTask> mPreloadTasks = new LinkedHashMap<>();
 
     /**
@@ -74,18 +75,27 @@ public class PreloadManager {
      * @param rawUrl 原始视频地址
      */
     public void addPreloadTask(String rawUrl, int position) {
-        // 代理没构造出来 / 已被判定不可用：没有缓存通道，预加载只会白耗流量
         if (mHttpProxyCacheServer == null || !ProxyVideoCacheManager.isProxyUsable()) return;
-        if (isPreloaded(rawUrl)) return;
+        if (rawUrl == null || rawUrl.isEmpty() || isPreloaded(rawUrl)) return;
         PreloadTask task = new PreloadTask();
         task.mRawUrl = rawUrl;
         task.mPosition = position;
         task.mCacheServer = mHttpProxyCacheServer;
         L.i("addPreloadTask: " + position);
-        mPreloadTasks.put(rawUrl, task);
-
-        if (mIsStartPreload) {
-            //开始预加载
+        boolean startNow;
+        synchronized (mPreloadTasks) {
+            PreloadTask old = mPreloadTasks.put(rawUrl, task);
+            if (old != null) old.cancel();
+            while (mPreloadTasks.size() > MAX_PRELOAD_TASKS) {
+                Iterator<Map.Entry<String, PreloadTask>> it = mPreloadTasks.entrySet().iterator();
+                if (!it.hasNext()) break;
+                Map.Entry<String, PreloadTask> oldest = it.next();
+                oldest.getValue().cancel();
+                it.remove();
+            }
+            startNow = mIsStartPreload && !mHostPaused;
+        }
+        if (startNow) {
             task.executeOn(mExecutorService);
         }
     }
@@ -139,45 +149,33 @@ public class PreloadManager {
      */
     public void pausePreload(int position, boolean isReverseScroll) {
         L.d("pausePreload：" + position + " isReverseScroll: " + isReverseScroll);
-        mIsStartPreload = false;
-        for (Map.Entry<String, PreloadTask> next : mPreloadTasks.entrySet()) {
-            PreloadTask task = next.getValue();
-            if (isReverseScroll) {
-                if (task.mPosition >= position) {
-                    task.cancel();
-                }
-            } else {
-                if (task.mPosition <= position) {
-                    task.cancel();
+        synchronized (mPreloadTasks) {
+            mIsStartPreload = false;
+            for (Map.Entry<String, PreloadTask> next : mPreloadTasks.entrySet()) {
+                PreloadTask task = next.getValue();
+                if (isReverseScroll) {
+                    if (task.mPosition >= position) task.cancel();
+                } else {
+                    if (task.mPosition <= position) task.cancel();
                 }
             }
         }
     }
 
-    /**
-     * 恢复预加载
-     * 根据是否反向滑动开始在position之下或之上的PreloadTask
-     *
-     * @param position        当前滑到的位置
-     * @param isReverseScroll 列表是否反向滑动
-     */
     public void resumePreload(int position, boolean isReverseScroll) {
         L.d("resumePreload：" + position + " isReverseScroll: " + isReverseScroll);
-        // 宿主处于后台时忽略滑动恢复，避免后台消耗流量与电量
         if (mHostPaused) return;
         if (mHttpProxyCacheServer == null || !ProxyVideoCacheManager.isProxyUsable()) return;
-        mIsStartPreload = true;
-        for (Map.Entry<String, PreloadTask> next : mPreloadTasks.entrySet()) {
-            PreloadTask task = next.getValue();
-            if (isReverseScroll) {
-                if (task.mPosition < position) {
-                    if (!isPreloaded(task.mRawUrl)) {
+        synchronized (mPreloadTasks) {
+            mIsStartPreload = true;
+            for (Map.Entry<String, PreloadTask> next : mPreloadTasks.entrySet()) {
+                PreloadTask task = next.getValue();
+                if (isReverseScroll) {
+                    if (task.mPosition < position && !isPreloaded(task.mRawUrl)) {
                         task.executeOn(mExecutorService);
                     }
-                }
-            } else {
-                if (task.mPosition > position) {
-                    if (!isPreloaded(task.mRawUrl)) {
+                } else {
+                    if (task.mPosition > position && !isPreloaded(task.mRawUrl)) {
                         task.executeOn(mExecutorService);
                     }
                 }
@@ -185,80 +183,55 @@ public class PreloadManager {
         }
     }
 
-    /**
-     * 通过原始地址取消预加载
-     *
-     * @param rawUrl 原始地址
-     */
     public void removePreloadTask(String rawUrl) {
-        PreloadTask task = mPreloadTasks.get(rawUrl);
-        if (task != null) {
-            task.cancel();
-            mPreloadTasks.remove(rawUrl);
+        synchronized (mPreloadTasks) {
+            PreloadTask task = mPreloadTasks.remove(rawUrl);
+            if (task != null) task.cancel();
         }
     }
 
-    /**
-     * 取消所有的预加载
-     */
     public void removeAllPreloadTask() {
-        Iterator<Map.Entry<String, PreloadTask>> iterator = mPreloadTasks.entrySet().iterator();
-        while (iterator.hasNext()) {
-            Map.Entry<String, PreloadTask> next = iterator.next();
-            PreloadTask task = next.getValue();
-            task.cancel();
-            iterator.remove();
+        synchronized (mPreloadTasks) {
+            Iterator<Map.Entry<String, PreloadTask>> iterator = mPreloadTasks.entrySet().iterator();
+            while (iterator.hasNext()) {
+                Map.Entry<String, PreloadTask> next = iterator.next();
+                next.getValue().cancel();
+                iterator.remove();
+            }
         }
     }
 
-    /**
-     * 整队暂停（宿主 onPause）：取消在跑的任务，并拦住后续提交。
-     * 任务本身留在表里，回到前台由 {@link #resumeAll()} 续上（executeOn 自带去重）。
-     */
     public void pauseAll() {
-        mHostPaused = true;
-        mIsStartPreload = false;
-        for (Map.Entry<String, PreloadTask> next : mPreloadTasks.entrySet()) {
-            next.getValue().cancel();
+        synchronized (mPreloadTasks) {
+            mHostPaused = true;
+            mIsStartPreload = false;
+            for (Map.Entry<String, PreloadTask> next : mPreloadTasks.entrySet()) {
+                next.getValue().cancel();
+            }
         }
     }
 
-    /**
-     * 整队恢复（宿主 onResume）：只补那些"确实还没预加载好"的。
-     * 为什么不是简单地把标志位打开：那样只有下一次滑动才会重启预加载，
-     * 用户从后台回来不滑动的话，"下一条"就一直是没预热的。
-     */
     public void resumeAll() {
-        mHostPaused = false;
-        mIsStartPreload = true;
-        if (mHttpProxyCacheServer == null || !ProxyVideoCacheManager.isProxyUsable()) return;
-        for (Map.Entry<String, PreloadTask> next : mPreloadTasks.entrySet()) {
-            PreloadTask task = next.getValue();
-            if (!isPreloaded(task.mRawUrl)) task.executeOn(mExecutorService);
+        synchronized (mPreloadTasks) {
+            mHostPaused = false;
+            mIsStartPreload = true;
+            if (mHttpProxyCacheServer == null || !ProxyVideoCacheManager.isProxyUsable()) return;
+            for (Map.Entry<String, PreloadTask> next : mPreloadTasks.entrySet()) {
+                PreloadTask task = next.getValue();
+                if (!isPreloaded(task.mRawUrl)) task.executeOn(mExecutorService);
+            }
         }
     }
 
-    /**
-     * 取这条视频实际该用的播放地址 —— **降级链路的入口**。
-     *
-     * 依次判断：
-     *   ① 代理不可用 / 没构造出来 → 直连；
-     *   ② 缓存还没攒到可播门槛（256KB）→ 直连，并取消同一条的预加载
-     *      （本条都直连了，后台再走代理下一份只是双份流量）；
-     *   ③ 都 OK → 返回代理地址（命中缓存，起播最快；完整缓存会直接给 file://）;
-     *   ④ 连"取代理地址"这一步都抛异常 → 判定代理不可用，本次直连。
-     *
-     * 这一层保证的是"**播放永远不会因为缓存层的问题而失败**"—— 最差也有直连兜底。
-     */
     public String getPlayUrl(String rawUrl) {
         if (mHttpProxyCacheServer == null || !ProxyVideoCacheManager.isProxyUsable()) {
             return rawUrl;
         }
         if (!isReadyForPlayback(rawUrl)) {
-            // 只取消这一条：走代理播放时故意不取消（预加载和播放读同一份缓存，
-            // 取消会把已经在下、马上能供播放器用的连接提前掐断）。
-            PreloadTask task = mPreloadTasks.get(rawUrl);
-            if (task != null) task.cancel();
+            synchronized (mPreloadTasks) {
+                PreloadTask task = mPreloadTasks.get(rawUrl);
+                if (task != null) task.cancel();
+            }
             AppLog.i("cache", "缓存未达可播门槛（<256KB），本条直连");
             return rawUrl;
         }
@@ -266,7 +239,7 @@ public class PreloadManager {
             return mHttpProxyCacheServer.getProxyUrl(rawUrl);
         } catch (Throwable e) {
             ProxyVideoCacheManager.markProxyBroken("取代理地址失败: "
-                    + e.getClass().getSimpleName() + " " + e.getMessage());
+                    + e.getClass().getSimpleName());
             return rawUrl;
         }
     }

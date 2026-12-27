@@ -78,6 +78,10 @@ final class HttpProxyCacheServerClients {
         return clientsCount.get();
     }
 
+    public synchronized boolean isIdle() {
+        return clientsCount.get() <= 0 && listeners.isEmpty() && proxyCache == null;
+    }
+
     private HttpProxyCache newHttpProxyCache() throws ProxyCacheException {
         HttpUrlSource source = new HttpUrlSource(url, config.sourceInfoStorage, config.headerInjector);
         FileCache cache = new FileCache(config.generateCacheFile(url), config.diskUsage);

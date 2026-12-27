@@ -19,6 +19,9 @@ import java.net.InetAddress;
 import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.SocketException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
+import java.security.SecureRandom;
 import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.ConcurrentHashMap;
@@ -51,12 +54,14 @@ import static com.danikula.videocache.Preconditions.checkNotNull;
 public class HttpProxyCacheServer {
 
     private static final String PROXY_HOST = "127.0.0.1";
+    private static final int CLIENT_SOCKET_TIMEOUT_MS = 5_000;
 
     private final Object clientsLock = new Object();
     private final ExecutorService socketProcessor = Executors.newFixedThreadPool(8);
     private final Map<String, HttpProxyCacheServerClients> clientsMap = new ConcurrentHashMap<>();
     private final ServerSocket serverSocket;
     private final int port;
+    private final String accessToken;
     private final Thread waitConnectionThread;
     private final Config config;
 
@@ -66,6 +71,7 @@ public class HttpProxyCacheServer {
 
     private HttpProxyCacheServer(Config config) {
         this.config = checkNotNull(config);
+        this.accessToken = generateAccessToken();
         try {
             InetAddress inetAddress = InetAddress.getByName(PROXY_HOST);
             this.serverSocket = new ServerSocket(0, 8, inetAddress);
@@ -175,7 +181,33 @@ public class HttpProxyCacheServer {
     }
 
     private String appendToProxyUrl(String url) {
-        return String.format(Locale.US, "http://%s:%d/%s", PROXY_HOST, port, ProxyCacheUtils.encode(url));
+        return String.format(Locale.US, "http://%s:%d/%s/%s",
+                PROXY_HOST, port, accessToken, ProxyCacheUtils.encode(url));
+    }
+
+    private static String generateAccessToken() {
+        byte[] bytes = new byte[16];
+        new SecureRandom().nextBytes(bytes);
+        StringBuilder sb = new StringBuilder(32);
+        for (byte b : bytes) {
+            sb.append(String.format(Locale.US, "%02x", b & 0xFF));
+        }
+        return sb.toString();
+    }
+
+    private boolean verifyAccessToken(String candidate) {
+        if (candidate == null || candidate.isEmpty()) return false;
+        return MessageDigest.isEqual(
+                accessToken.getBytes(StandardCharsets.UTF_8),
+                candidate.getBytes(StandardCharsets.UTF_8));
+    }
+
+    public void evictSourceInfo(String url) {
+        if (url != null) config.sourceInfoStorage.remove(url);
+    }
+
+    public void clearAllSourceInfo() {
+        config.sourceInfoStorage.clear();
     }
 
     public File getCacheFile(String url) {
@@ -224,30 +256,44 @@ public class HttpProxyCacheServer {
     }
 
     private void processSocket(Socket socket) {
+        String resolvedUrl = null;
+        HttpProxyCacheServerClients clients = null;
         try {
+            socket.setSoTimeout(CLIENT_SOCKET_TIMEOUT_MS);
             GetRequest request = GetRequest.read(socket.getInputStream());
-            Logger.debug("Request to cache proxy:" + request);
-            String url = ProxyCacheUtils.decode(request.uri);
-            HttpProxyCacheServerClients clients = getClients(url);
+            int slash = request.uri.indexOf('/');
+            if (slash <= 0 || !verifyAccessToken(request.uri.substring(0, slash))) {
+                Logger.warn("Rejected unauthorized local proxy request");
+                return;
+            }
+            String encodedUrl = request.uri.substring(slash + 1);
+            resolvedUrl = ProxyCacheUtils.decode(encodedUrl);
+            if (!HttpUrlSource.isAllowedSourceUrl(resolvedUrl)) {
+                Logger.warn("Rejected disallowed proxy source URL");
+                return;
+            }
+            clients = getClients(resolvedUrl);
             clients.processRequest(request, socket);
         } catch (SocketException e) {
-            // There is no way to determine that client closed connection http://stackoverflow.com/a/10241044/999458
-            // So just to prevent log flooding don't log stacktrace
             Logger.debug("Closing socket… Socket is closed by client.");
         } catch (ProxyCacheException | IOException e) {
             onError(new ProxyCacheException("Error processing request", e));
         } catch (Throwable t) {
-            // ⚠️ 本地修改（2026-10-02，代码审计 M1）：
-            // 这一段能抛出的受检异常只有 SocketException / ProxyCacheException / IOException，
-            // 但 GetRequest 的非法请求（IAE）、Range 解析（NFE）、ProxyCacheUtils.decode 的
-            // 非法百分号转义（IAE）全是**非受检**的 —— 原来它们会一路穿出 processSocket。
-            // 之所以没把 App 搞崩，只是因为任务是用 submit() 提交的、异常被 FutureTask 吞了；
-            // 也就是说：既没有响应，也没有任何日志（库的 Logger 默认全关）。
-            // 这里显式兜住并记一笔，让"这个视频放不出来"至少有个线索。
-            Logger.error("处理请求时发生未预期异常: " + t);
+            Logger.error("Unexpected error while processing proxy request: " + t.getClass().getSimpleName());
         } finally {
+            if (resolvedUrl != null && clients != null) {
+                evictIfIdle(resolvedUrl, clients);
+            }
             releaseSocket(socket);
             Logger.debug("Opened connections: " + getClientsCount());
+        }
+    }
+
+    private void evictIfIdle(String url, HttpProxyCacheServerClients clients) {
+        synchronized (clientsLock) {
+            if (clientsMap.get(url) == clients && clients.isIdle()) {
+                clientsMap.remove(url);
+            }
         }
     }
 
@@ -313,10 +359,7 @@ public class HttpProxyCacheServer {
     }
 
     private void onError(Throwable e) {
-        // ⚠️ 本地修改（2026-10-02，代码审计 M1）：原实现**把参数丢掉了**，只打一句
-        // "HttpProxyCacheServer error" —— 真机实测一个非法请求进来时，日志里就只有这七个字，
-        // 完全看不出是"请求非法"还是"源站连不上"还是"磁盘满了"。异常必须原样打出来。
-        Logger.error("HttpProxyCacheServer error: " + e);
+        Logger.error("HttpProxyCacheServer error: " + e.getClass().getSimpleName());
     }
 
     private final class WaitRequestsRunnable implements Runnable {

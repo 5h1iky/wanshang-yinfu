@@ -7,7 +7,9 @@ import com.google.gson.JsonParser;
 
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.Locale;
 import java.util.concurrent.TimeUnit;
@@ -15,6 +17,7 @@ import java.util.concurrent.TimeUnit;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
+import okhttp3.ResponseBody;
 
 /**
  * 公告拉取与解析客户端。
@@ -80,7 +83,8 @@ public final class AnnounceApi {
         }
     }
 
-    private final OkHttpClient client = new OkHttpClient.Builder()
+    private static final int MAX_BODY_BYTES = 64 * 1024;
+    private static final OkHttpClient CLIENT = new OkHttpClient.Builder()
             .connectTimeout(5, TimeUnit.SECONDS)
             .readTimeout(7, TimeUnit.SECONDS)
             .build();
@@ -173,14 +177,14 @@ public final class AnnounceApi {
         return new Announcement(id, level, title, text, safeLink(opt(o, "link")), showUntil);
     }
 
-    /** 公告跳转外链白名单：仅放行 https 协议下的 github.com 域名 */
+    /** 公告跳转外链白名单：仅放行不含 userinfo 的 https github.com 域名 */
     static String safeLink(String link) {
         if (link == null || link.isEmpty()) return "";
         try {
             URI u = new URI(link.trim());
             String scheme = u.getScheme();
             String host = u.getHost();
-            if (scheme == null || host == null) return "";
+            if (scheme == null || host == null || u.getRawUserInfo() != null) return "";
             if (!"https".equalsIgnoreCase(scheme)) return "";
             host = host.toLowerCase(Locale.US);
             if (host.equals("github.com") || host.endsWith(".github.com")) return link.trim();
@@ -206,7 +210,7 @@ public final class AnnounceApi {
                         .header("User-Agent", "wanshang-yinfu")
                         .header("Accept", ep.accept)
                         .build();
-                try (Response resp = client.newCall(req).execute()) {
+                try (Response resp = CLIENT.newCall(req).execute()) {
                     if (resp.code() == 204) {
                         AppLog.i("announce", "无公告（204）via " + ep.name);
                         return null;
@@ -219,7 +223,11 @@ public final class AnnounceApi {
                         AppLog.i("announce", "端点 " + ep.name + " 返回 " + resp.code() + "，尝试下一个");
                         continue;
                     }
-                    String body = resp.body().string();
+                    String body = readLimited(resp.body(), MAX_BODY_BYTES);
+                    if (body == null) {
+                        AppLog.i("announce", "端点 " + ep.name + " 响应超限，尝试下一个");
+                        continue;
+                    }
                     Announcement a = (ep.kind == KIND_GH_CONTENTS)
                             ? parseGithubContents(body, now)
                             : parse(body, now);
@@ -234,6 +242,21 @@ public final class AnnounceApi {
         }
         AppLog.i("announce", "全部公告端点不可达，静默跳过");
         return null;
+    }
+
+    private static String readLimited(ResponseBody body, int maxBytes) throws IOException {
+        try (InputStream in = body.byteStream()) {
+            ByteArrayOutputStream out = new ByteArrayOutputStream();
+            byte[] buf = new byte[4096];
+            int total = 0;
+            int n;
+            while ((n = in.read(buf)) >= 0) {
+                total += n;
+                if (total > maxBytes) return null;
+                out.write(buf, 0, n);
+            }
+            return new String(out.toByteArray(), StandardCharsets.UTF_8);
+        }
     }
 
     private static String opt(JsonObject o, String key) {

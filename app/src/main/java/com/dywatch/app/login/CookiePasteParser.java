@@ -24,6 +24,8 @@ import java.util.Set;
  */
 public final class CookiePasteParser {
 
+    static final int MAX_RAW_LENGTH = 64 * 1024;
+
     private static final Set<String> SET_COOKIE_ATTRS = new HashSet<>(Arrays.asList(
             "path", "domain", "expires", "max-age", "samesite", "secure", "httponly", "priority"
     ));
@@ -58,6 +60,9 @@ public final class CookiePasteParser {
     public static ParseResult parse(String raw) {
         if (raw == null || raw.trim().isEmpty()) {
             return ParseResult.fail("请先粘贴 Cookie 内容", 0, false);
+        }
+        if (raw.length() > MAX_RAW_LENGTH) {
+            return ParseResult.fail("粘贴内容过长（上限 64 KB），请仅复制 Cookie 字段", 0, false);
         }
         String text = raw.trim();
         // 剥离最外层误复制的成对引号
@@ -183,7 +188,8 @@ public final class CookiePasteParser {
         StringBuilder sb = new StringBuilder(val.length());
         for (int i = 0; i < val.length(); i++) {
             char c = val.charAt(i);
-            if (c < 0x20 || c == 0x7F || c == ';') continue;
+            // OkHttp 要求请求头值仅含可见 ASCII（0x20..0x7E），过滤控制字符、分号及非 ASCII 字符
+            if (c < 0x20 || c >= 0x7F || c == ';') continue;
             sb.append(c);
         }
         return sb.toString().trim();

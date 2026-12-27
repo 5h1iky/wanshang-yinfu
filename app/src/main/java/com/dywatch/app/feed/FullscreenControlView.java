@@ -93,6 +93,13 @@ public class FullscreenControlView extends FrameLayout implements IControlCompon
         }
     };
 
+    @Override
+    protected void onDetachedFromWindow() {
+        mUi.removeCallbacksAndMessages(null);
+        if (mSeekFeedback != null) mSeekFeedback.animate().cancel();
+        super.onDetachedFromWindow();
+    }
+
     public FullscreenControlView(@NonNull Context context) {
         this(context, null);
     }

@@ -42,7 +42,7 @@ public final class KernelSeam {
             Object r = m.invoke(null, ctx, kind, awemeId, want, cb);
             return r instanceof String ? (String) r : null;
         } catch (Throwable t) {
-            AppLog.i("kernel", "内核调用失败（将回落 WebView）: " + t);
+            AppLog.i("kernel", "内核调用失败（将回落 WebView）: " + t.getClass().getSimpleName());
             return null;
         }
     }
@@ -58,7 +58,7 @@ public final class KernelSeam {
             c.getMethod("setDebugVisible", android.content.Context.class, boolean.class)
                     .invoke(null, ctx, visible);
         } catch (Throwable t) {
-            AppLog.i("kernel", "切换内核页面失败: " + t);
+            AppLog.i("kernel", "切换内核页面失败: " + t.getClass().getSimpleName());
         }
     }
 
@@ -76,7 +76,7 @@ public final class KernelSeam {
                     .getConstructor(android.app.Activity.class, com.dywatch.app.chat.ChatEngine.Listener.class)
                     .newInstance(activity, listener);
         } catch (Throwable t) {
-            AppLog.i("kernel", "内核聊天通道不可用（回落 WebView）: " + t);
+            AppLog.i("kernel", "内核聊天通道不可用（回落 WebView）: " + t.getClass().getSimpleName());
             return null;
         }
     }

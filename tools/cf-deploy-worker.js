@@ -2,9 +2,11 @@
 // 用法：node tools/cf-deploy-worker.js <script-file> <worker-name> [kvNamespaceId]
 // 依赖：工作区 cf-cred.json（由 tools/cf-cred.js 生成，不在仓库里）
 const fs = require('fs');
+const os = require('os');
 const path = require('path');
 
-const cred = JSON.parse(fs.readFileSync((process.env.CF_CRED_FILE || require('path').join(__dirname, '..', 'cf-cred.json')), 'utf8'));
+const CRED_FILE = process.env.CF_CRED_FILE || path.join(os.homedir(), '.config', 'dywatch', 'cf-cred.json');
+const cred = JSON.parse(fs.readFileSync(CRED_FILE, 'utf8'));
 const scriptFile = process.argv[2];
 const workerName = process.argv[3] || 'dy-announce';
 const kvId = process.argv[4] || null;

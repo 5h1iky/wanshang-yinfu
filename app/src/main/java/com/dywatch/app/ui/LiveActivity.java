@@ -14,19 +14,14 @@ import android.widget.ProgressBar;
 import android.widget.TextView;
 
 import com.bumptech.glide.Glide;
+import com.bumptech.glide.load.DecodeFormat;
 import com.dywatch.app.R;
 import com.dywatch.app.feed.FullscreenGestureHelper;
-import com.dywatch.app.login.LoginManager;
 import com.dywatch.app.net.DouyinApi;
-import com.dywatch.app.sign.Signer;
+import com.dywatch.app.net.NetClients;
 import com.dywatch.app.util.AppLog;
 
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 
@@ -45,12 +40,14 @@ public class LiveActivity extends UiActivity {
     private DouyinApi.LiveRoom mRoom;
     private DouyinApi mApi;
     private VideoView mPlayer;
+    private ImageView mCover;
     private TextView mHint, mQuality, mResetPill;
     private View mTitleBar, mControls;
     private ProgressBar mLoading;
     private final List<DouyinApi.LiveStream> mStreams = new ArrayList<>();
     private int mStreamIndex, mGeneration;
     private boolean mLoadingRoom, mControlsVisible = true, mStarted, mFullscreen;
+    private boolean mResumed, mStoppedByLifecycle;
     private FullscreenGestureHelper mGesture;
     private float mCrownAccum;
     private long mLastCrownMs;
@@ -65,6 +62,11 @@ public class LiveActivity extends UiActivity {
     @Override
     protected int pageTransitionStyle() {
         return TRANSITION_MEDIA;
+    }
+
+    @Override
+    protected boolean enableSwipeBack() {
+        return false;
     }
 
     @Override
@@ -94,14 +96,27 @@ public class LiveActivity extends UiActivity {
         title.setText(mRoom.title.isEmpty() ? "直播中" : mRoom.title);
         ((TextView) findViewById(R.id.tv_live_owner)).setText(
                 mRoom.ownerName.isEmpty() ? "主播" : mRoom.ownerName);
-        ImageView cover = findViewById(R.id.iv_live_cover);
-        Glide.with(this).load(mRoom.coverUrl).centerCrop().into(cover);
+        mCover = findViewById(R.id.iv_live_cover);
+        Glide.with(this)
+                .load(mRoom.coverUrl)
+                .centerCrop()
+                .format(DecodeFormat.PREFER_RGB_565)
+                .into(mCover);
         mPlayer.setLooping(false);
         mPlayer.addOnStateChangeListener(new VideoView.OnStateChangeListener() {
             @Override public void onPlayerStateChanged(int state) {}
             @Override public void onPlayStateChanged(int state) {
+                if (!mResumed && (state == VideoView.STATE_PLAYING
+                        || state == VideoView.STATE_BUFFERING)) {
+                    if (mPlayer != null) mPlayer.pause();
+                    return;
+                }
                 if (state == VideoView.STATE_PLAYING) {
                     mLoading.setVisibility(View.GONE);
+                    if (mCover != null && mCover.getVisibility() != View.GONE) {
+                        mCover.setVisibility(View.GONE);
+                        Glide.with(LiveActivity.this).clear(mCover);
+                    }
                     hint("直播中 · 单击显隐控制");
                     showControls();
                 } else if (state == VideoView.STATE_BUFFERING || state == VideoView.STATE_PREPARING) {
@@ -192,6 +207,11 @@ public class LiveActivity extends UiActivity {
 
     private void playCurrent() {
         if (mStreamIndex < 0 || mStreamIndex >= mStreams.size()) return;
+        if (!mResumed || isFinishing() || isDestroyed()) {
+            mStarted = true;
+            mStoppedByLifecycle = true;
+            return;
+        }
         DouyinApi.LiveStream stream = mStreams.get(mStreamIndex);
         mQuality.setText((stream.hls ? "HLS " : "FLV ") + qualityName(stream.name));
         mPlayer.release();
@@ -199,6 +219,7 @@ public class LiveActivity extends UiActivity {
         mLoading.setVisibility(View.VISIBLE);
         mPlayer.start();
         mStarted = true;
+        mStoppedByLifecycle = false;
         hint("正在连接直播…");
         AppLog.i("live", "开始播放 protocol=" + (stream.hls ? "HLS" : "FLV")
                 + " quality=" + stream.name);
@@ -362,23 +383,11 @@ public class LiveActivity extends UiActivity {
         super.onBackPressed();
     }
 
-    private DouyinApi ensureApi() throws Exception {
+    private synchronized DouyinApi ensureApi() throws Exception {
         if (mApi == null) {
-            mApi = new DouyinApi(new Signer(Arrays.asList(readAsset("sign/utils.js"),
-                    readAsset("sign/sm3.js"), readAsset("sign/vm_decode.js"))));
-            mApi.setSessionCookie(LoginManager.getCookies(this));
+            mApi = NetClients.createDouyinApi(this);
         }
         return mApi;
-    }
-
-    private String readAsset(String path) throws IOException {
-        try (InputStream in = getAssets().open(path)) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buffer = new byte[8192];
-            int n;
-            while ((n = in.read(buffer)) >= 0) out.write(buffer, 0, n);
-            return new String(out.toByteArray(), StandardCharsets.UTF_8);
-        }
     }
 
     private void hint(String text) {
@@ -389,11 +398,38 @@ public class LiveActivity extends UiActivity {
     }
 
     @Override protected boolean keepScreenOnWhileVisible() { return true; }
-    @Override protected void onPause() { super.onPause(); if (mPlayer != null) mPlayer.pause(); }
-    @Override protected void onResume() { super.onResume(); if (mStarted && mPlayer != null) mPlayer.resume(); }
+
+    @Override
+    protected void onPause() {
+        mResumed = false;
+        super.onPause();
+        if (mPlayer != null) mPlayer.pause();
+    }
+
+    @Override
+    protected void onStop() {
+        super.onStop();
+        if (mPlayer != null && mStarted) {
+            mPlayer.release();
+            mStoppedByLifecycle = true;
+        }
+    }
+
+    @Override
+    protected void onResume() {
+        super.onResume();
+        mResumed = true;
+        if (mStoppedByLifecycle && mStarted && !mStreams.isEmpty()) {
+            mStoppedByLifecycle = false;
+            playCurrent();
+        } else if (mStarted && mPlayer != null) {
+            mPlayer.resume();
+        }
+    }
 
     @Override
     protected void onDestroy() {
+        mResumed = false;
         mGeneration++;
         mUi.removeCallbacksAndMessages(null);
         if (mPlayer != null) mPlayer.release();

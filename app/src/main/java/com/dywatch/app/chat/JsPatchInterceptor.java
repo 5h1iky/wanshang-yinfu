@@ -4,14 +4,17 @@ import android.content.Context;
 import android.os.Build;
 import android.webkit.WebResourceRequest;
 import android.webkit.WebResourceResponse;
+import android.webkit.WebSettings;
 import android.webkit.WebView;
 
 import com.dywatch.app.net.DouyinApi;
 import com.dywatch.app.util.AppLog;
+import com.dywatch.app.web.WebOriginPolicy;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.IOException;
 import java.io.InputStream;
 import java.net.HttpURLConnection;
 import java.net.URL;
@@ -19,12 +22,15 @@ import java.net.URL;
 /**
  * 旧版系统 WebView（Chromium &lt; 92）私信微前端 JS 语法兼容拦截器。
  *
- * 仅在检测到系统 WebView 内核过旧时启用，对 `/pcim/static/js/*.js` 执行词法改写并落盘缓存。
+ * 仅在检测到系统 WebView 内核过旧时启用，对受信任第一方 HTTPS 域的
+ * `/pcim/static/js/*.js` 执行词法改写并原子落盘缓存。
  */
-final class JsPatchInterceptor {
+public final class JsPatchInterceptor {
 
     private static final String TAG = "engine";
     private static final long PATCH_CACHE_MAX_BYTES = 24L * 1024 * 1024;
+    private static final int MAX_JS_BYTES = 10 * 1024 * 1024;
+    private static final int MAX_REDIRECTS = 3;
 
     private final boolean mEnabled;
     private final JsPatchCache mCache;
@@ -34,11 +40,7 @@ final class JsPatchInterceptor {
         boolean enabled = false;
         JsPatchCache cache = null;
         try {
-            String version = null;
-            if (Build.VERSION.SDK_INT >= 26) {
-                android.content.pm.PackageInfo pi = WebView.getCurrentWebViewPackage();
-                if (pi != null) version = pi.versionName;
-            }
+            String version = detectWebViewVersion(ctx);
             LegacyKernel.Kernel k = LegacyKernel.from(version, "");
             if (k.known() && !k.supportsIm()) {
                 enabled = true;
@@ -53,6 +55,38 @@ final class JsPatchInterceptor {
         }
         mEnabled = enabled;
         mCache = cache;
+    }
+
+    /** 兼容 API 21–25：getCurrentWebViewPackage 不可用时从默认 UA 提取 Chrome 主版本号 */
+    public static String detectWebViewVersion(Context ctx) {
+        if (Build.VERSION.SDK_INT >= 26) {
+            try {
+                android.content.pm.PackageInfo pi = WebView.getCurrentWebViewPackage();
+                if (pi != null && pi.versionName != null && !pi.versionName.isEmpty()) {
+                    return pi.versionName;
+                }
+            } catch (Throwable ignored) {}
+        }
+        try {
+            String ua = WebSettings.getDefaultUserAgent(ctx);
+            return extractChromeVersionFromUa(ua);
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    static String extractChromeVersionFromUa(String ua) {
+        if (ua == null || ua.isEmpty()) return null;
+        int idx = ua.indexOf("Chrome/");
+        if (idx < 0) return null;
+        int start = idx + "Chrome/".length();
+        int end = start;
+        while (end < ua.length()) {
+            char c = ua.charAt(end);
+            if ((c >= '0' && c <= '9') || c == '.') end++;
+            else break;
+        }
+        return end > start ? ua.substring(start, end) : null;
     }
 
     /** 补丁是否已实际改写或命中缓存 */
@@ -79,7 +113,13 @@ final class JsPatchInterceptor {
     }
 
     static boolean isPatchTarget(String url) {
-        return url != null && url.contains("/pcim/static/js/") && url.endsWith(".js");
+        if (url == null || !WebOriginPolicy.isTrustedStaticJsUrl(url)) return false;
+        String clean = url;
+        int q = clean.indexOf('?');
+        if (q >= 0) clean = clean.substring(0, q);
+        int h = clean.indexOf('#');
+        if (h >= 0) clean = clean.substring(0, h);
+        return clean.contains("/pcim/static/js/") && clean.endsWith(".js");
     }
 
     private String readPatched(String url) throws Exception {
@@ -105,24 +145,45 @@ final class JsPatchInterceptor {
     }
 
     private static String download(String url) throws Exception {
-        HttpURLConnection conn = null;
-        try {
-            conn = (HttpURLConnection) new URL(url).openConnection();
-            conn.setRequestMethod("GET");
-            conn.setRequestProperty("User-Agent", DouyinApi.UA);
-            conn.setConnectTimeout(10_000);
-            conn.setReadTimeout(20_000);
-            if (conn.getResponseCode() != 200) return null;
-            InputStream is = conn.getInputStream();
-            ByteArrayOutputStream bos = new ByteArrayOutputStream();
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
-            is.close();
-            return new String(bos.toByteArray(), "UTF-8");
-        } finally {
-            if (conn != null) conn.disconnect();
+        String current = url;
+        for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
+            if (!WebOriginPolicy.isTrustedStaticJsUrl(current)) return null;
+            HttpURLConnection conn = null;
+            try {
+                conn = (HttpURLConnection) new URL(current).openConnection();
+                conn.setInstanceFollowRedirects(false);
+                conn.setRequestMethod("GET");
+                conn.setRequestProperty("User-Agent", DouyinApi.UA);
+                conn.setConnectTimeout(10_000);
+                conn.setReadTimeout(20_000);
+                int code = conn.getResponseCode();
+                if (code == HttpURLConnection.HTTP_MOVED_PERM
+                        || code == HttpURLConnection.HTTP_MOVED_TEMP
+                        || code == HttpURLConnection.HTTP_SEE_OTHER
+                        || code == 307 || code == 308) {
+                    String loc = conn.getHeaderField("Location");
+                    if (loc == null || loc.isEmpty()) return null;
+                    current = new URL(new URL(current), loc).toString();
+                    continue;
+                }
+                if (code != 200) return null;
+                try (InputStream is = conn.getInputStream()) {
+                    ByteArrayOutputStream bos = new ByteArrayOutputStream(16 * 1024);
+                    byte[] buf = new byte[8192];
+                    int total = 0;
+                    int n;
+                    while ((n = is.read(buf)) > 0) {
+                        total += n;
+                        if (total > MAX_JS_BYTES) throw new IOException("JS 响应超限");
+                        bos.write(buf, 0, n);
+                    }
+                    return new String(bos.toByteArray(), "UTF-8");
+                }
+            } finally {
+                if (conn != null) conn.disconnect();
+            }
         }
+        return null;
     }
 
     private static String tail(String url) {

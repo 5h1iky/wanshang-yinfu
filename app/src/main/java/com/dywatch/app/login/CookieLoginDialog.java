@@ -19,17 +19,12 @@ import androidx.core.content.ContextCompat;
 
 import com.dywatch.app.R;
 import com.dywatch.app.net.DouyinApi;
-import com.dywatch.app.sign.Signer;
+import com.dywatch.app.net.NetClients;
 import com.dywatch.app.ui.PressScale;
 import com.dywatch.app.ui.UiActivity;
 import com.dywatch.app.ui.UiToast;
 import com.dywatch.app.util.AppLog;
 
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
-import java.util.Arrays;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -48,7 +43,7 @@ public final class CookieLoginDialog {
     private CookieLoginDialog() {}
 
     public static void show(final Activity act, final Runnable onLoginSuccess) {
-        if (act == null || act.isFinishing()) return;
+        if (act == null || act.isFinishing() || act.isDestroyed()) return;
 
         final View content = act.getLayoutInflater().inflate(R.layout.dialog_cookie_login, null);
         final EditText et = content.findViewById(R.id.et_cookie_input);
@@ -85,6 +80,10 @@ public final class CookieLoginDialog {
                 String clip = readClipboard(act);
                 if (clip.isEmpty()) {
                     showStatus(act, tvStatus, "剪贴板里没有可用文本", true);
+                    return;
+                }
+                if (clip.length() > CookiePasteParser.MAX_RAW_LENGTH) {
+                    showStatus(act, tvStatus, "剪贴板内容过长（上限 64 KB），请仅复制 Cookie 字段", true);
                     return;
                 }
                 et.setText(clip);
@@ -157,6 +156,7 @@ public final class CookieLoginDialog {
         });
 
         dlg.show();
+        UiActivity.trackDialogIfSupported(act, dlg);
         if (w != null) {
             int screenW = act instanceof UiActivity
                     ? ((UiActivity) act).getViewportWidthPx()
@@ -187,11 +187,7 @@ public final class CookieLoginDialog {
     /** 在后台线程调用 profile/self 在线验真 Cookie；返回 null 表示通过，否则返回友好错误文案 */
     static String verifyCookieOnline(Context ctx, String cookieHeader) {
         try {
-            DouyinApi api = new DouyinApi(new Signer(Arrays.asList(
-                    readAsset(ctx, "sign/utils.js"),
-                    readAsset(ctx, "sign/sm3.js"),
-                    readAsset(ctx, "sign/vm_decode.js"))));
-            api.setSessionCookie(cookieHeader);
+            DouyinApi api = NetClients.createDouyinApiWithCookie(ctx, cookieHeader);
             api.ensureTtwid();
             DouyinApi.SelfIdentity id = api.fetchSelfIdentity();
             if (id == null || id.uid.isEmpty()) {
@@ -201,16 +197,6 @@ public final class CookieLoginDialog {
         } catch (Exception e) {
             AppLog.i(TAG, "Cookie 在线验证失败: " + e.getClass().getSimpleName());
             return DouyinApi.friendlyMessage(e);
-        }
-    }
-
-    private static String readAsset(Context ctx, String path) throws IOException {
-        try (InputStream in = ctx.getAssets().open(path)) {
-            ByteArrayOutputStream out = new ByteArrayOutputStream();
-            byte[] buf = new byte[8192];
-            int n;
-            while ((n = in.read(buf)) >= 0) out.write(buf, 0, n);
-            return new String(out.toByteArray(), StandardCharsets.UTF_8);
         }
     }
 }

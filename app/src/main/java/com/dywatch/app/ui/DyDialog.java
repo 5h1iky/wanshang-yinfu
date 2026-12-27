@@ -43,7 +43,7 @@ public final class DyDialog {
 
     /** 显示；返回 Dialog 以便调用方在需要时手动关闭（可能返回 null：Activity 已结束/无内容） */
     public static Dialog show(final Activity act, final Opt o) {
-        if (act == null || act.isFinishing() || o == null) return null;
+        if (act == null || act.isFinishing() || act.isDestroyed() || o == null) return null;
 
         final View content = act.getLayoutInflater().inflate(R.layout.dialog_dy, null);
         final TextView title = content.findViewById(R.id.dlg_title);
@@ -96,6 +96,7 @@ public final class DyDialog {
         });
 
         dlg.show();
+        UiActivity.trackDialogIfSupported(act, dlg);
 
         // 宽度：视口宽 92%，水平居中（手表圆屏与手机手表预览框均精准贴合）
         if (w != null) {

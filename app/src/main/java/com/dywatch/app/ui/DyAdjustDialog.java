@@ -53,7 +53,7 @@ public final class DyAdjustDialog {
     public static void show(Activity act, String title, int value, int step, int min, int max,
                             int defaultValue, String suffix, OnValueChange onChange,
                             Runnable onDismiss) {
-        if (act == null || act.isFinishing()) return;
+        if (act == null || act.isFinishing() || act.isDestroyed()) return;
         new Panel(act, title, value, step, min, max, defaultValue, suffix, onChange, onDismiss).show();
     }
 
@@ -127,6 +127,7 @@ public final class DyAdjustDialog {
 
             render();
             dlg.show();
+            UiActivity.trackDialogIfSupported(act, dlg);
             Window w = dlg.getWindow();
             if (w != null) {
                 int screenW = act instanceof UiActivity

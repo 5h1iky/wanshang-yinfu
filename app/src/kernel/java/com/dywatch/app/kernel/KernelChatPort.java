@@ -73,6 +73,5 @@ public final class KernelChatPort implements ChatPort {
     @Override
     public void setListenerDetached(ChatEngine.Listener listener) {
         GeckoKernel.clearChatListener(listener);
-        GeckoKernel.parkToHost();
     }
 }

@@ -19,6 +19,11 @@ import com.dywatch.app.util.CrashShield;
 public class SettingsActivity extends UiActivity {
 
     private LinearLayout mRoot;
+    private TextView mBrowserCacheRow;
+    private TextView mVideoCacheRow;
+    private String mBrowserCacheText = "计算中…";
+    private String mVideoCacheText = "计算中…";
+    private volatile boolean mCacheBusy;
 
     private static final String[] SHAPE_NAMES = {"自动", "圆屏", "方屏"};
     private static final String[] QUALITY_NAMES = {"省流量", "平衡", "清晰"};
@@ -37,6 +42,7 @@ public class SettingsActivity extends UiActivity {
             }
         });
         buildRows();
+        refreshCacheSizesAsync();
         // 进入设置页时静默刷新一次公告缓存
         com.dywatch.app.net.AnnounceStore.refreshInBackground(this, true, null);
     }
@@ -212,34 +218,65 @@ public class SettingsActivity extends UiActivity {
                         .negative("取消", null));
             }
         });
-        // 老内核上私信 JS 会被就地改写并缓存；规则升级或怀疑改坏了时，清一下就会重新改写。
-        // 内核够新的设备这里清了也没副作用（本来就没缓存）。
         actionRow("重建私信补丁缓存", "内核过旧时会改写抖音私信脚本；改坏了点这里重来", new Runnable() {
             @Override public void run() {
-                new com.dywatch.app.chat.JsPatchCache(
-                        new java.io.File(getCacheDir(), "js_patch")).clear();
-                toast("已清除，下次进聊天会重新改写");
+                new Thread(new Runnable() {
+                    @Override public void run() {
+                        new com.dywatch.app.chat.JsPatchCache(
+                                new java.io.File(getCacheDir(), "js_patch")).clear();
+                        runOnUiThread(new Runnable() {
+                            @Override public void run() {
+                                if (!isFinishing() && !isDestroyed()) {
+                                    toast("已清除，下次进聊天会重新改写");
+                                }
+                            }
+                        });
+                    }
+                }, "settings-clear-jspatch").start();
             }
         });
-        // 旧 kernel / 系统 WebView 的网页缓存：升级到 webview 变体后 Gecko 不再使用，
-        // 但 qgahcyt6 目录可能留几百 MB；给一个显式回收入口。
-        actionRow("清理网页/内核缓存", com.dywatch.app.util.CacheManager
-                .formatSize(com.dywatch.app.util.CacheManager.browserCacheSize(this))
-                + "（旧内核/网页缓存，不影响登录）", new Runnable() {
+        mBrowserCacheRow = row("清理网页/内核缓存",
+                mBrowserCacheText + "（旧内核/网页缓存，不影响登录）", new Runnable() {
             @Override public void run() {
-                long freed = com.dywatch.app.util.CacheManager.clearBrowserCache(SettingsActivity.this);
-                toast("已清理 " + com.dywatch.app.util.CacheManager.formatSize(freed));
-                buildRows();
+                if (mCacheBusy) return;
+                mCacheBusy = true;
+                toast("正在清理网页缓存…");
+                new Thread(new Runnable() {
+                    @Override public void run() {
+                        final long freed = com.dywatch.app.util.CacheManager
+                                .clearBrowserCache(SettingsActivity.this);
+                        mCacheBusy = false;
+                        runOnUiThread(new Runnable() {
+                            @Override public void run() {
+                                if (isFinishing() || isDestroyed()) return;
+                                toast("已清理 " + com.dywatch.app.util.CacheManager.formatSize(freed));
+                                refreshCacheSizesAsync();
+                            }
+                        });
+                    }
+                }, "settings-clear-browser").start();
             }
         });
-        // 手动清理本地视频缓存目录
-        actionRow("清空视频缓存", com.dywatch.app.cache.ProxyVideoCacheManager
-                .formatSize(com.dywatch.app.cache.ProxyVideoCacheManager.cacheSize(this))
-                + "（正在播放的那条会重下）", new Runnable() {
+        mVideoCacheRow = row("清空视频缓存",
+                mVideoCacheText + "（正在播放的那条会重下）", new Runnable() {
             @Override public void run() {
-                boolean ok = com.dywatch.app.cache.ProxyVideoCacheManager.clearAllCache(SettingsActivity.this);
-                toast(ok ? "已清空视频缓存" : "部分文件没删掉，稍后再试");
-                buildRows();   // 这一行的容量数字跟着刷新
+                if (mCacheBusy) return;
+                mCacheBusy = true;
+                toast("正在清空视频缓存…");
+                new Thread(new Runnable() {
+                    @Override public void run() {
+                        final boolean ok = com.dywatch.app.cache.ProxyVideoCacheManager
+                                .clearAllCache(SettingsActivity.this);
+                        mCacheBusy = false;
+                        runOnUiThread(new Runnable() {
+                            @Override public void run() {
+                                if (isFinishing() || isDestroyed()) return;
+                                toast(ok ? "已清空视频缓存" : "部分文件没删掉，稍后再试");
+                                refreshCacheSizesAsync();
+                            }
+                        });
+                    }
+                }, "settings-clear-video").start();
             }
         });
         section("诊断与关于");
@@ -277,31 +314,41 @@ public class SettingsActivity extends UiActivity {
         });
         actionRow("诊断日志", "WebView 版本 / 上次崩溃 / 最近运行记录", new Runnable() {
             @Override public void run() {
-                String body = "【WebView】" + webViewInfo()
-                        + "\n【登录】" + (LoginManager.hasSession(SettingsActivity.this) ? "有会话" : "无")
-                        + "\n【屏幕】" + (Settings.isRound(SettingsActivity.this) ? "圆屏" : "方屏")
-                        + "  缩放 " + Math.round(Settings.scale(SettingsActivity.this) * 100) + "%"
-                        + "  字号 " + Math.round(Settings.fontScale(SettingsActivity.this) * 100) + "%"
-                        + "  边距 " + Settings.paddingHPercent(SettingsActivity.this)
-                        + "/" + Settings.paddingVPercent(SettingsActivity.this) + "%"
-                        + "\n【看过记录】" + com.dywatch.app.feed.SeenStore.size(SettingsActivity.this) + " 条"
-                        + "\n【网页缓存】" + com.dywatch.app.util.CacheManager
-                                .formatSize(com.dywatch.app.util.CacheManager
-                                        .browserCacheSize(SettingsActivity.this))
-                        + "\n【视频缓存】" + com.dywatch.app.cache.ProxyVideoCacheManager
-                                .formatSize(com.dywatch.app.cache.ProxyVideoCacheManager
-                                        .cacheSize(SettingsActivity.this))
-                        + "\n【上次崩溃】\n" + CrashShield.lastCrash(SettingsActivity.this)
-                        + "\n【最近日志】\n" + AppLog.tail(25);
-                DyDialog.show(SettingsActivity.this, new DyDialog.Opt()
-                        .title("诊断日志")
-                        .body(body)
-                        .positive("关闭", null)
-                        .negative("免责声明", new Runnable() {
+                toast("正在整理诊断信息…");
+                new Thread(new Runnable() {
+                    @Override public void run() {
+                        final String body = "【WebView】" + webViewInfo()
+                                + "\n【登录】" + (LoginManager.hasSession(SettingsActivity.this) ? "有会话" : "无")
+                                + "\n【屏幕】" + (Settings.isRound(SettingsActivity.this) ? "圆屏" : "方屏")
+                                + "  缩放 " + Math.round(Settings.scale(SettingsActivity.this) * 100) + "%"
+                                + "  字号 " + Math.round(Settings.fontScale(SettingsActivity.this) * 100) + "%"
+                                + "  边距 " + Settings.paddingHPercent(SettingsActivity.this)
+                                + "/" + Settings.paddingVPercent(SettingsActivity.this) + "%"
+                                + "\n【看过记录】" + com.dywatch.app.feed.SeenStore.size(SettingsActivity.this) + " 条"
+                                + "\n【网页缓存】" + com.dywatch.app.util.CacheManager
+                                        .formatSize(com.dywatch.app.util.CacheManager
+                                                .browserCacheSize(SettingsActivity.this))
+                                + "\n【视频缓存】" + com.dywatch.app.cache.ProxyVideoCacheManager
+                                        .formatSize(com.dywatch.app.cache.ProxyVideoCacheManager
+                                                .cacheSize(SettingsActivity.this))
+                                + "\n【上次崩溃】\n" + CrashShield.lastCrash(SettingsActivity.this)
+                                + "\n【最近日志】\n" + AppLog.tail(25);
+                        runOnUiThread(new Runnable() {
                             @Override public void run() {
-                                com.dywatch.app.util.Disclaimer.show(SettingsActivity.this);
+                                if (isFinishing() || isDestroyed()) return;
+                                DyDialog.show(SettingsActivity.this, new DyDialog.Opt()
+                                        .title("诊断日志")
+                                        .body(body)
+                                        .positive("关闭", null)
+                                        .negative("免责声明", new Runnable() {
+                                            @Override public void run() {
+                                                com.dywatch.app.util.Disclaimer.show(SettingsActivity.this);
+                                            }
+                                        }));
                             }
-                        }));
+                        });
+                    }
+                }, "settings-diag").start();
             }
         });
         actionRow("关于腕上音符", "版本 / GitHub / 作者主页 / 免责声明", new Runnable() {
@@ -462,16 +509,41 @@ public class SettingsActivity extends UiActivity {
         }
     }
 
-    /** WebView 运行时版本：拉流/渲染类问题第一手要看的（原先只在主屏诊断里有） */
+    private void refreshCacheSizesAsync() {
+        new Thread(new Runnable() {
+            @Override public void run() {
+                final String browserText = com.dywatch.app.util.CacheManager.formatSize(
+                        com.dywatch.app.util.CacheManager.browserCacheSize(SettingsActivity.this));
+                final String videoText = com.dywatch.app.cache.ProxyVideoCacheManager.formatSize(
+                        com.dywatch.app.cache.ProxyVideoCacheManager.cacheSize(SettingsActivity.this));
+                runOnUiThread(new Runnable() {
+                    @Override public void run() {
+                        if (isFinishing() || isDestroyed()) return;
+                        mBrowserCacheText = browserText;
+                        mVideoCacheText = videoText;
+                        if (mBrowserCacheRow != null) {
+                            mBrowserCacheRow.setText("清理网页/内核缓存\n"
+                                    + mBrowserCacheText + "（旧内核/网页缓存，不影响登录）");
+                        }
+                        if (mVideoCacheRow != null) {
+                            mVideoCacheRow.setText("清空视频缓存\n"
+                                    + mVideoCacheText + "（正在播放的那条会重下）");
+                        }
+                    }
+                });
+            }
+        }, "settings-cache-size").start();
+    }
+
+    /** WebView 运行时版本：兼容 Android 5.x–7.x AOSP/OEM/Chrome 多种内核包 */
     private String webViewInfo() {
         try {
-            android.content.pm.PackageInfo pi;
             if (android.os.Build.VERSION.SDK_INT >= 26) {
-                pi = android.webkit.WebView.getCurrentWebViewPackage();
-            } else {
-                pi = getPackageManager().getPackageInfo("com.google.android.webview", 0);
+                android.content.pm.PackageInfo pi = android.webkit.WebView.getCurrentWebViewPackage();
+                if (pi != null) return pi.packageName + " v" + pi.versionName;
             }
-            return pi != null ? pi.packageName + " v" + pi.versionName : "未检测到";
+            String ver = com.dywatch.app.chat.JsPatchInterceptor.detectWebViewVersion(this);
+            return ver != null && !ver.isEmpty() ? "Chrome/" + ver : "未检测到";
         } catch (Throwable t) {
             return "检测失败(" + t.getClass().getSimpleName() + ")";
         }

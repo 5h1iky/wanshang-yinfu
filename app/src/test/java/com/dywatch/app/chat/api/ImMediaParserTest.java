@@ -61,4 +61,14 @@ public class ImMediaParserTest {
         assertEquals("仅限文字", tip.text);
         assertEquals("tips", tip.schemaKeys);
     }
+
+    @Test
+    public void preservesPlainTextWithBracesAndDropsUntrustedImageUrls() {
+        ImMediaParser.Parsed plain = ImMediaParser.parse(ImMediaParser.TYPE_TEXT, "hello {world}");
+        assertEquals("hello {world}", plain.text);
+
+        String evilImg = "{\"thumb_url\":{\"url_list\":[\"https://evil.example/tracker.png\"]}}";
+        ImMediaParser.Parsed dropped = ImMediaParser.parse(ImMediaParser.TYPE_IMAGE, evilImg);
+        assertTrue("非受信任域图片链接必须被丢弃", dropped.imageUrls.isEmpty());
+    }
 }

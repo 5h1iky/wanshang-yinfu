@@ -227,4 +227,13 @@ public class JsSyntaxPatchTest {
         JsSyntaxPatch.Result r2 = JsSyntaxPatch.patch(r1.js);
         assertEquals("第二次不该再改（幂等）", 0, r2.privateId + r2.logical + r2.classField);
     }
+
+    @Test
+    public void classField_ignoresBracesAndSemicolonsInsideStrings() {
+        String src = "class C{ s = \"}; fakeField;\"; realField; }";
+        JsSyntaxPatch.Result r = JsSyntaxPatch.patch(src);
+        assertEquals(1, r.classField);
+        assertTrue(r.js.contains("\"}\"") || r.js.contains("\"}; fakeField;\""));
+        assertTrue(r.js.contains("realField = undefined"));
+    }
 }

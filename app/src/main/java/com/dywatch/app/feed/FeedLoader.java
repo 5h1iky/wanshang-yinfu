@@ -1,19 +1,15 @@
 package com.dywatch.app.feed;
 
 import android.content.Context;
+import android.os.SystemClock;
 
 import com.dywatch.app.login.LoginManager;
 import com.dywatch.app.net.DouyinApi;
-import com.dywatch.app.sign.Signer;
+import com.dywatch.app.net.NetClients;
 import com.dywatch.app.ui.Settings;
 import com.dywatch.app.util.AppLog;
 
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
-import java.util.Arrays;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -44,9 +40,12 @@ final class FeedLoader {
 
     private static final String TAG = "feed";
     private static final int MAX_EMPTY_PAGES = 5;
+    private static final int MAX_CACHE_SIZE = 30;
+    private static final long CACHE_TTL_MS = 30 * 60 * 1000L;
 
-    /** 应用级最近播放列表缓存，重新进入播放页时可直接衔接 */
+    /** 应用级最近播放列表缓存（上限 30 条，30 分钟过期），重新进入播放页时可直接衔接 */
     private static final List<FeedVideo> sCache = new ArrayList<>();
+    private static long sCacheAt;
 
     private final Context mApp;
     private final Host mHost;
@@ -84,12 +83,17 @@ final class FeedLoader {
     }
 
     void loadCacheOrEmpty() {
-        if (!sCache.isEmpty()) {
+        long now = SystemClock.elapsedRealtime();
+        if (!sCache.isEmpty() && sCacheAt > 0 && (now - sCacheAt) <= CACHE_TTL_MS) {
             mVideoList.clear();
             mVideoList.addAll(sCache);
             mHost.onListChanged(false);
             AppLog.i(TAG, "载入缓存 " + mVideoList.size() + " 条");
             return;
+        }
+        if (!sCache.isEmpty()) {
+            sCache.clear();
+            sCacheAt = 0L;
         }
         applyNewItems(new ArrayList<FeedVideo>(), false);
         mHost.showHint("正在连接网络，首次加载需要几秒…");
@@ -313,7 +317,9 @@ final class FeedLoader {
         mVideoList.addAll(accepted);
         if (!mVideoList.isEmpty()) {
             sCache.clear();
-            sCache.addAll(mVideoList);
+            int start = Math.max(0, mVideoList.size() - MAX_CACHE_SIZE);
+            sCache.addAll(mVideoList.subList(start, mVideoList.size()));
+            sCacheAt = SystemClock.elapsedRealtime();
         }
         mHost.onListChanged(false);
         return accepted.size();
@@ -351,25 +357,11 @@ final class FeedLoader {
 
     private synchronized DouyinApi ensureApi() throws Exception {
         if (mApi != null) return mApi;
-        List<String> js = Arrays.asList(
-                readAll(mApp.getAssets().open("sign/utils.js")),
-                readAll(mApp.getAssets().open("sign/sm3.js")),
-                readAll(mApp.getAssets().open("sign/vm_decode.js")));
-        mApi = new DouyinApi(new Signer(js));
+        mApi = NetClients.createDouyinApi(mApp);
         DouyinApi.sQuality = Settings.qualityMode(mApp);
-        mApi.setSessionCookie(LoginManager.getCookies(mApp));
         mApi.setRefreshIndex(
                 mApp.getSharedPreferences("feed_state", Context.MODE_PRIVATE)
                         .getInt("refresh_index", 0));
         return mApi;
-    }
-
-    private static String readAll(InputStream is) throws IOException {
-        ByteArrayOutputStream bos = new ByteArrayOutputStream();
-        byte[] buf = new byte[8192];
-        int n;
-        while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
-        is.close();
-        return new String(bos.toByteArray(), StandardCharsets.UTF_8);
     }
 }

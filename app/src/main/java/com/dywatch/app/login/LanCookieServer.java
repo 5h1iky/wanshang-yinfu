@@ -16,11 +16,16 @@ import java.net.Socket;
 import java.net.SocketException;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.util.Collections;
 import java.util.HashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Set;
+import java.util.concurrent.ArrayBlockingQueue;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.ThreadPoolExecutor;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 
@@ -29,8 +34,8 @@ import java.util.concurrent.atomic.AtomicInteger;
  *
  * 安全约束：
  * - 仅绑定指定局域网网卡的临时端口，单次验证成功后立即关闭；
- * - 所有端点强制校验 128-bit 随机令牌（常量时间比对），错误超限自动终止；
- * - 请求体上限 64 KB、读写超时 10 秒，响应携带 no-store / nosniff / CSP；
+ * - GET 校验 128-bit 随机令牌，POST /submit 强制校验 X-Pair-Token 请求头（拒绝查询参数回退）；
+ * - 请求体上限 64 KB、单请求总时限 15 秒与有界连接池，停服时主动关闭全部活跃连接；
  * - 日志仅记录状态与字段计数，绝不输出令牌、完整 URL 或 Cookie 原文。
  */
 public final class LanCookieServer {
@@ -38,7 +43,8 @@ public final class LanCookieServer {
     private static final String TAG = "login";
     static final int MAX_HEADER_BYTES = 8 * 1024;
     static final int MAX_BODY_BYTES = 64 * 1024;
-    private static final int SOCKET_TIMEOUT_MS = 10_000;
+    private static final int SOCKET_TIMEOUT_MS = 5_000;
+    private static final long REQUEST_DEADLINE_MS = 15_000L;
     private static final int MAX_BAD_TOKEN_ATTEMPTS = 30;
 
     public static final class VerifyOutcome {
@@ -82,6 +88,7 @@ public final class LanCookieServer {
     private final AtomicBoolean mVerifying = new AtomicBoolean(false);
     private final AtomicBoolean mCompleted = new AtomicBoolean(false);
     private final AtomicInteger mBadAttempts = new AtomicInteger(0);
+    private final Set<Socket> mActiveSockets = Collections.newSetFromMap(new ConcurrentHashMap<Socket, Boolean>());
 
     private volatile ServerSocket mServerSocket;
     private volatile int mPort;
@@ -119,7 +126,9 @@ public final class LanCookieServer {
             try { ss.close(); } catch (IOException ignored) {}
             throw e;
         }
-        mPool = Executors.newFixedThreadPool(3);
+        mPool = new ThreadPoolExecutor(
+                3, 3, 0L, TimeUnit.MILLISECONDS,
+                new ArrayBlockingQueue<Runnable>(8));
         mAcceptThread = new Thread(new Runnable() {
             @Override
             public void run() {
@@ -159,6 +168,10 @@ public final class LanCookieServer {
         if (pool != null) {
             pool.shutdownNow();
         }
+        for (Socket s : mActiveSockets) {
+            closeQuietly(s);
+        }
+        mActiveSockets.clear();
         if (wasRunning) {
             AppLog.i(TAG, "局域网配对服务已关闭");
         }
@@ -186,6 +199,7 @@ public final class LanCookieServer {
                 break;
             }
             try {
+                mActiveSockets.add(socket);
                 pool.execute(new Runnable() {
                     @Override
                     public void run() {
@@ -193,6 +207,7 @@ public final class LanCookieServer {
                     }
                 });
             } catch (RuntimeException e) {
+                mActiveSockets.remove(socket);
                 closeQuietly(socket);
             }
         }
@@ -200,11 +215,12 @@ public final class LanCookieServer {
 
     private void handleClient(Socket socket) {
         try {
+            long deadlineNs = System.nanoTime() + REQUEST_DEADLINE_MS * 1_000_000L;
             socket.setSoTimeout(SOCKET_TIMEOUT_MS);
             BufferedInputStream in = new BufferedInputStream(socket.getInputStream());
             OutputStream out = socket.getOutputStream();
 
-            HttpRequest req = readRequestHeaders(in);
+            HttpRequest req = readRequestHeaders(in, deadlineNs);
             if (req == null) {
                 sendJson(out, 400, errorJson("请求格式无效"));
                 return;
@@ -231,7 +247,7 @@ public final class LanCookieServer {
             }
 
             if ("POST".equals(req.method) && "/submit".equals(req.path)) {
-                handleSubmit(in, out, req);
+                handleSubmit(in, out, req, deadlineNs);
                 return;
             }
 
@@ -243,11 +259,13 @@ public final class LanCookieServer {
         } catch (IOException ignored) {
             // 客户端超时或提前断开连接，静默忽略
         } finally {
+            mActiveSockets.remove(socket);
             closeQuietly(socket);
         }
     }
 
-    private void handleSubmit(InputStream in, OutputStream out, HttpRequest req) throws IOException {
+    private void handleSubmit(InputStream in, OutputStream out, HttpRequest req, long deadlineNs)
+            throws IOException {
         if (mCompleted.get()) {
             sendJson(out, 409, errorJson("本次配对已完成，请返回手表查看"));
             return;
@@ -266,7 +284,7 @@ public final class LanCookieServer {
         if (contentLength > MAX_BODY_BYTES) {
             throw new PayloadTooLargeException();
         }
-        byte[] bodyBytes = readExact(in, contentLength);
+        byte[] bodyBytes = readExact(in, contentLength, deadlineNs);
         if (bodyBytes == null) {
             sendJson(out, 400, errorJson("读取内容不完整，请重试"));
             return;
@@ -320,6 +338,10 @@ public final class LanCookieServer {
 
     private boolean checkToken(HttpRequest req) {
         String headerToken = req.headers.get("x-pair-token");
+        if ("POST".equals(req.method)) {
+            // 写操作端点强制校验自定义请求头，阻止跨站简单表单提交与 URL 令牌透传
+            return headerToken != null && BridgeToken.matches(mToken, headerToken.trim());
+        }
         if (headerToken != null && !headerToken.trim().isEmpty()) {
             return BridgeToken.matches(mToken, headerToken.trim());
         }
@@ -327,10 +349,11 @@ public final class LanCookieServer {
         return BridgeToken.matches(mToken, queryToken);
     }
 
-    private static HttpRequest readRequestHeaders(InputStream in) throws IOException {
+    private static HttpRequest readRequestHeaders(InputStream in, long deadlineNs) throws IOException {
         ByteArrayOutputStream headerBuf = new ByteArrayOutputStream(512);
         int state = 0;
         while (headerBuf.size() < MAX_HEADER_BYTES) {
+            if (System.nanoTime() > deadlineNs) throw new IOException("请求超时");
             int b = in.read();
             if (b == -1) return null;
             headerBuf.write(b);
@@ -368,10 +391,11 @@ public final class LanCookieServer {
         return new HttpRequest(method, path, query, headers);
     }
 
-    private static byte[] readExact(InputStream in, int length) throws IOException {
+    private static byte[] readExact(InputStream in, int length, long deadlineNs) throws IOException {
         byte[] buf = new byte[length];
         int offset = 0;
         while (offset < length) {
+            if (System.nanoTime() > deadlineNs) throw new IOException("请求体读取超时");
             int n = in.read(buf, offset, length - offset);
             if (n < 0) return null;
             offset += n;

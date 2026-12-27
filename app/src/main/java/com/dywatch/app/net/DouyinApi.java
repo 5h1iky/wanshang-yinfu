@@ -137,8 +137,8 @@ public final class DouyinApi {
     public volatile long lastFollowingCursor;
     public volatile boolean lastPostsHasMore;
     public volatile long lastPostsCursor = -1;
-    public boolean lastCommentHasMore;
-    public long lastCommentCursor;
+    public volatile boolean lastCommentHasMore;
+    public volatile long lastCommentCursor;
 
     public DouyinApi(Signer signer) {
         mTransport = new DouyinTransport(signer);
@@ -175,7 +175,16 @@ public final class DouyinApi {
                 Collections.<String, String>emptyMap());
         List<FeedVideo> list = parseFeed(body);
         if (list.isEmpty()) {
-            throw new IOException("feed 为空，status=" + body.substring(0, Math.min(120, body.length())));
+            int statusCode = -1;
+            try {
+                JsonElement el = JsonParser.parseString(body);
+                if (el != null && el.isJsonObject()) {
+                    statusCode = DouyinJson.optInt(el.getAsJsonObject(), "status_code");
+                }
+            } catch (Exception ignored) {
+            }
+            throw new IOException("feed 为空（status=" + statusCode
+                    + " len=" + (body == null ? 0 : body.length()) + "）");
         }
         return list;
     }
@@ -207,7 +216,7 @@ public final class DouyinApi {
         mTransport.ensureTtwid();
         String query = buildFavoriteQuery(secUid, cursor);
         String referer = "https://www.douyin.com/user/"
-                + (secUid == null ? "" : secUid) + "?showTab=like";
+                + safePathSegment(secUid) + "?showTab=like";
         String body = fetchWithWebSignFallback(
                 "https://www.douyin.com/aweme/v1/web/aweme/favorite/", query, referer, "喜欢列表");
         JsonObject root = JsonParser.parseString(body).getAsJsonObject();
@@ -226,7 +235,7 @@ public final class DouyinApi {
     public List<FeedVideo> fetchUserPosts(String secUid, long cursor) throws IOException {
         mTransport.ensureTtwid();
         String query = buildUserPostsQuery(secUid, cursor);
-        String referer = "https://www.douyin.com/user/" + (secUid == null ? "" : secUid);
+        String referer = "https://www.douyin.com/user/" + safePathSegment(secUid);
         String body = fetchWithWebSignFallback(
                 "https://www.douyin.com/aweme/v1/web/aweme/post/", query, referer, "作品列表");
         List<FeedVideo> list = parseFeed(body);
@@ -299,7 +308,7 @@ public final class DouyinApi {
         String body = mTransport.getRaw(
                 "https://www.douyin.com/aweme/v1/web/user/profile/other/?"
                         + mTransport.joinAndSign(p),
-                "https://www.douyin.com/user/" + (secUid == null ? "" : secUid),
+                "https://www.douyin.com/user/" + safePathSegment(secUid),
                 Collections.<String, String>emptyMap());
         JsonElement el = JsonParser.parseString(body);
         if (!el.isJsonObject()) throw new IOException("profile/other 非 JSON");
@@ -325,7 +334,7 @@ public final class DouyinApi {
         p.put("webcast_sdk_version", DouyinTransport.VER_COMMON_CODE);
         p.put("webcast_version_code", DouyinTransport.VER_COMMON_CODE);
         JsonObject root = mTransport.getJson("/aweme/v1/web/user/following/list/",
-                mTransport.joinAndSign(p), "https://www.douyin.com/user/" + self.secUid, "关注列表");
+                mTransport.joinAndSign(p), "https://www.douyin.com/user/" + safePathSegment(self.secUid), "关注列表");
         lastFollowingHasMore = DouyinJson.optInt(root, "has_more") == 1;
         long next = DouyinJson.optLong(root, "min_time");
         lastFollowingCursor = lastFollowingHasMore && next > 0 ? next : -1;
@@ -490,7 +499,7 @@ public final class DouyinApi {
         p.put("os_version", "10");
         p.put("web_rid", webRid == null ? "" : webRid);
         JsonObject root = mTransport.getJson("/webcast/room/web/enter/", mTransport.joinAndSign(p),
-                "https://live.douyin.com/" + webRid, "直播间");
+                "https://live.douyin.com/" + safePathSegment(webRid), "直播间");
         JsonObject data = DouyinJson.objOf(root, "data");
         if (data == null) throw new IOException("直播间暂时无法进入，请稍后重试");
         JsonArray rooms = DouyinJson.arrOf(data, "data");
@@ -505,10 +514,11 @@ public final class DouyinApi {
         return out;
     }
 
-    /** 拉取一级评论列表 */
-    public List<Comment> fetchComments(String awemeId, long cursor, int count) throws IOException {
+    /** 拉取一级评论分页（返回不可变分页快照） */
+    public ReplyPage fetchCommentsPage(String awemeId, long cursor, int count) throws IOException {
         mTransport.ensureTtwid();
-        String base = "aweme_id=" + awemeId + "&cursor=" + cursor + "&count=" + count;
+        String encodedId = DouyinTransport.urlEncode(awemeId == null ? "" : awemeId);
+        String base = "aweme_id=" + encodedId + "&cursor=" + cursor + "&count=" + count;
         String url = "https://www-hj.douyin.com/aweme/v1/web/comment/list/?" + base
                 + "&a_bogus=" + DouyinTransport.urlEncode(mTransport.signer().makeABogus(base));
         Map<String, String> headers = new LinkedHashMap<>();
@@ -519,8 +529,10 @@ public final class DouyinApi {
         JsonObject o = el.getAsJsonObject();
         int code = DouyinJson.optInt(o, "status_code");
         if (code != 0) throw new IOException("评论列表 status=" + code);
-        lastCommentHasMore = DouyinJson.optInt(o, "has_more") == 1;
-        lastCommentCursor = DouyinJson.optLong(o, "cursor");
+        boolean hasMore = DouyinJson.optInt(o, "has_more") == 1;
+        long nextCursor = DouyinJson.optLong(o, "cursor");
+        lastCommentHasMore = hasMore;
+        lastCommentCursor = nextCursor;
         List<Comment> out = new ArrayList<>();
         JsonArray arr = DouyinJson.arrOf(o, "comments");
         if (arr != null) {
@@ -531,11 +543,16 @@ public final class DouyinApi {
                 }
             }
         }
-        return out;
+        return new ReplyPage(out, hasMore, nextCursor);
     }
 
-    /** 拉取指定一级评论的回复列表（纯 HTTP 接口，不依赖 WebView） */
-    public List<Comment> fetchCommentReplies(String awemeId, String commentId, long cursor, int count)
+    /** 拉取一级评论列表 */
+    public List<Comment> fetchComments(String awemeId, long cursor, int count) throws IOException {
+        return fetchCommentsPage(awemeId, cursor, count).comments;
+    }
+
+    /** 拉取指定一级评论的回复分页（纯 HTTP 接口，返回不可变分页快照） */
+    public ReplyPage fetchCommentRepliesPage(String awemeId, String commentId, long cursor, int count)
             throws IOException {
         mTransport.ensureTtwid();
         String verifyFp = mTransport.cookieValue("s_v_web_id");
@@ -548,13 +565,19 @@ public final class DouyinApi {
         headers.put("Accept", "application/json, text/plain, */*");
         String body = mTransport.getRaw(
                 "https://www.douyin.com/aweme/v1/web/comment/list/reply/?" + fullQuery,
-                "https://www.douyin.com/video/" + (awemeId == null ? "" : awemeId),
+                "https://www.douyin.com/video/" + safePathSegment(awemeId),
                 headers);
         AppLog.i("api", "评论回复直连响应 len=" + (body == null ? 0 : body.length()));
         ReplyPage page = parseCommentReplyPage(body);
         lastCommentHasMore = page.hasMore;
         lastCommentCursor = page.cursor;
-        return page.comments;
+        return page;
+    }
+
+    /** 拉取指定一级评论的回复列表（纯 HTTP 接口，不依赖 WebView） */
+    public List<Comment> fetchCommentReplies(String awemeId, String commentId, long cursor, int count)
+            throws IOException {
+        return fetchCommentRepliesPage(awemeId, commentId, cursor, count).comments;
     }
 
     /**
@@ -646,7 +669,7 @@ public final class DouyinApi {
             throw new IOException("未登录（缺少 sessionid）");
         }
         mTransport.ensureTtwid();
-        String referer = "https://www.douyin.com/discover?modal_id=" + awemeId;
+        String referer = "https://www.douyin.com/discover?modal_id=" + safePathSegment(awemeId);
         String csrf = ensureCsrfToken(referer);
         String verifyFp = mTransport.cookieValue("s_v_web_id");
         if (verifyFp.isEmpty()) verifyFp = generateVerifyFp();
@@ -783,6 +806,12 @@ public final class DouyinApi {
         } catch (IOException ignored) {
         }
         return mCsrfToken;
+    }
+
+    private static String safePathSegment(String raw) {
+        if (raw == null || raw.isEmpty()) return "";
+        String cleaned = raw.replace("\r", "").replace("\n", "").trim();
+        return DouyinTransport.urlEncode(cleaned);
     }
 
     static String md5Hex(String input) {

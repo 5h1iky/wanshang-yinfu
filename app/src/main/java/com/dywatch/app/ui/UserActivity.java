@@ -7,18 +7,16 @@ import android.view.View;
 import android.widget.TextView;
 
 import com.dywatch.app.R;
+import com.dywatch.app.feed.FeedListTransfer;
 import com.dywatch.app.feed.FeedVideo;
-import com.dywatch.app.login.LoginManager;
 import com.dywatch.app.net.DouyinApi;
-import com.dywatch.app.sign.Signer;
+import com.dywatch.app.net.NetClients;
 import com.dywatch.app.util.AppLog;
 
-import java.io.ByteArrayOutputStream;
-import java.io.IOException;
-import java.io.InputStream;
 import java.util.ArrayList;
-import java.util.Arrays;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 
 public class UserActivity extends UiActivity {
 
@@ -36,6 +34,7 @@ public class UserActivity extends UiActivity {
     private long mPostsCursor;
     /** 当前作品列表（点条目进播放页要用） */
     private final List<FeedVideo> mVideos = new ArrayList<>();
+    private final Set<String> mSeenAwemeIds = new HashSet<>();
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -90,7 +89,7 @@ public class UserActivity extends UiActivity {
                     try {
                         info = api.fetchUserInfo(mSecUid);
                     } catch (Exception e) {
-                        AppLog.i("user", "作者信息失败（不影响作品列表）: " + e);
+                        AppLog.i("user", "作者信息失败（不影响作品列表）: " + e.getClass().getSimpleName());
                     }
                     final DouyinApi.UserInfo finfo = info;
                     final boolean more = api.lastPostsHasMore;
@@ -98,7 +97,7 @@ public class UserActivity extends UiActivity {
                     runOnUiThread(new Runnable() {
                         @Override
                         public void run() {
-                            if (isFinishing()) return;
+                            if (isFinishing() || isDestroyed()) return;
                             if (finfo != null) {
                                 mName.setText(finfo.nickname.isEmpty() ? "作者" : finfo.nickname);
                                 StringBuilder sb = new StringBuilder();
@@ -109,17 +108,16 @@ public class UserActivity extends UiActivity {
                                 setPageTitle(finfo.nickname.isEmpty() ? "主页" : finfo.nickname);
                             }
                             show(posts);
-                            // 首页就有更多 → 先把游标记下，滚到底由自动续拉接手
                             mPostsCursor = next;
                             mPostsHasMore = more && next >= 0;
                         }
                     });
                 } catch (final Exception e) {
-                    AppLog.i("user", "作品列表失败: " + e);
+                    AppLog.i("user", "作品列表失败: " + e.getClass().getSimpleName());
                     runOnUiThread(new Runnable() {
                         @Override
                         public void run() {
-                            if (isFinishing()) return;
+                            if (isFinishing() || isDestroyed()) return;
                             hint(DouyinApi.friendlyMessage(e));
                             com.dywatch.app.ui.Loading.show(UserActivity.this, false);
                         }
@@ -149,30 +147,34 @@ public class UserActivity extends UiActivity {
                         @Override
                         public void run() {
                             mLoadingPosts = false;
+                            if (isFinishing() || isDestroyed()) return;
                             mPostsCursor = next;
                             mPostsHasMore = more && next >= 0;
-                            // 追加渲染（不清空，保住已看位置）
                             List<MediaRowAdapter.Item> addedRows = new ArrayList<>();
                             for (FeedVideo v : posts) {
-                                if (mVideos.contains(v)) continue;
+                                if (v == null) continue;
+                                if (v.awemeId != null && !v.awemeId.isEmpty()
+                                        && !mSeenAwemeIds.add(v.awemeId)) {
+                                    continue;
+                                }
                                 int index = mVideos.size();
                                 mVideos.add(v);
                                 addedRows.add(VideoRows.of(v, index));
                             }
                             mAdapter.append(addedRows);
-                            // 成功也落日志：分不清"到底了"还是"续拉没触发"时这就是唯一线索
-                            AppLog.i("user", "作品续拉 +" + posts.size() + " 条，累计 "
+                            AppLog.i("user", "作品续拉 +" + addedRows.size() + " 条，累计 "
                                     + mVideos.size() + "，还有更多=" + mPostsHasMore);
                             if (mPostsHasMore) clearHint();
                             else hint("已经到底了");
                         }
                     });
                 } catch (final Exception e) {
-                    AppLog.i("user", "作品续拉失败: " + e);
+                    AppLog.i("user", "作品续拉失败: " + e.getClass().getSimpleName());
                     runOnUiThread(new Runnable() {
                         @Override
                         public void run() {
                             mLoadingPosts = false;
+                            if (isFinishing() || isDestroyed()) return;
                             hint(DouyinApi.friendlyMessage(e));
                         }
                     });
@@ -200,14 +202,20 @@ public class UserActivity extends UiActivity {
 
     private void show(List<FeedVideo> list) {
         mVideos.clear();
-        mVideos.addAll(list);
+        mSeenAwemeIds.clear();
         List<MediaRowAdapter.Item> items = new ArrayList<>();
-        for (int i = 0; i < list.size(); i++) {
-            items.add(VideoRows.of(list.get(i), i));
+        for (FeedVideo v : list) {
+            if (v == null) continue;
+            if (v.awemeId != null && !v.awemeId.isEmpty() && !mSeenAwemeIds.add(v.awemeId)) {
+                continue;
+            }
+            int idx = mVideos.size();
+            mVideos.add(v);
+            items.add(VideoRows.of(v, idx));
         }
         mAdapter.submitList(items);
         com.dywatch.app.ui.Loading.show(this, false);
-        if (list.isEmpty()) {
+        if (mVideos.isEmpty()) {
             hint("这个作者还没有作品");
         } else {
             clearHint();
@@ -219,31 +227,18 @@ public class UserActivity extends UiActivity {
         if (index < 0 || index >= mVideos.size()) return;
         android.content.Intent it = new android.content.Intent(this,
                 com.dywatch.app.feed.FeedActivity.class);
-        it.putExtra(com.dywatch.app.feed.FeedActivity.EXTRA_VIDEO_LIST,
-                new ArrayList<>(mVideos));
+        it.putExtra(FeedListTransfer.EXTRA_TRANSFER_TOKEN,
+                FeedListTransfer.put(mVideos));
         it.putExtra(com.dywatch.app.feed.FeedActivity.EXTRA_START_INDEX, index);
         it.putExtra(com.dywatch.app.feed.FeedActivity.EXTRA_VIDEO_SOURCE,
                 com.dywatch.app.feed.VideoSource.user(mSecUid, mPostsCursor, mPostsHasMore));
         startActivity(it);
     }
 
-    private DouyinApi ensureApi() throws Exception {
+    private synchronized DouyinApi ensureApi() throws Exception {
         if (mApi != null) return mApi;
-        mApi = new DouyinApi(new Signer(Arrays.asList(
-                readAll(getAssets().open("sign/utils.js")),
-                readAll(getAssets().open("sign/sm3.js")),
-                readAll(getAssets().open("sign/vm_decode.js")))));
-        mApi.setSessionCookie(LoginManager.getCookies(this));
+        mApi = NetClients.createDouyinApi(this);
         return mApi;
-    }
-
-    private static String readAll(InputStream is) throws IOException {
-        ByteArrayOutputStream bos = new ByteArrayOutputStream();
-        byte[] buf = new byte[8192];
-        int n;
-        while ((n = is.read(buf)) > 0) bos.write(buf, 0, n);
-        is.close();
-        return new String(bos.toByteArray(), java.nio.charset.StandardCharsets.UTF_8);
     }
 
     private void hint(String text) {
