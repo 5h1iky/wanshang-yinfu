@@ -44,11 +44,13 @@
 
 ## 安装与校验
 
-1. 前往 [**GitHub Releases**](https://github.com/5h1iky/wanshang-yinfu/releases) 下载 `wanshang-yinfu-vX.Y.Z-webview-release.apk`（约 7 MB，兼容 Android 5.0+ 全架构）。
-2. 将 APK 传输至手表或手机侧载安装，同签名覆盖安装可自动保留登录态。
-3. 首次启动阅读免责声明并扫码登录即可使用。
+1. 前往 [**GitHub Releases**](https://github.com/5h1iky/wanshang-yinfu/releases) 按设备选择下载：
+   - **`wanshang-yinfu-vX.Y.Z-webview-release.apk`（正式推荐）**：约 7 MB，纯 Java 零 `.so`，使用系统 WebView，兼容 Android 5.0+ 全架构（32/64 位通吃）。
+   - **`wanshang-yinfu-vX.Y.Z-kernel-release.apk`（内核版 · 实验性）**：约 59 MB，内置 GeckoView 100（`armeabi-v7a`），仅面向系统 WebView 过旧导致网页通道异常的设备尝鲜；自 `v0.9.5fix1` 起对外同步提供实验性发布包。
+2. 将 APK 传输至手表或手机侧载安装；两个变体同包名、同签名，可直接互相覆盖升级并自动保留登录态。
+3. 首次启动阅读免责声明并选择登录方式（网页扫码 / 局域网扫码传 Cookie / 粘贴 Cookie）即可使用。
 
-> **APK 完整性与签名校验**：官方发布包均使用固定证书签名（可直接用 `apksigner` 核验下方 SHA-256 指纹）；自 v0.9.5 起 Release 同步附带 `SHA256SUMS.txt`（校验命令详见 [SECURITY.md](SECURITY.md)）：
+> **APK 完整性与签名校验**：官方发布包（含正式 `webview` 版与实验性 `kernel` 版）均使用固定证书签名（可直接用 `apksigner` 核验下方 SHA-256 指纹）；Release 同步附带 `SHA256SUMS.txt`（校验命令详见 [SECURITY.md](SECURITY.md)）：
 >
 > ```text
 > A0:8F:4E:77:D4:39:57:0B:67:13:E4:94:37:11:33:9F:CE:83:05:D4:55:41:C0:D1:F1:8C:0C:2D:62:C9:68:7F
@@ -65,6 +67,7 @@ git clone https://github.com/5h1iky/wanshang-yinfu.git
 cd wanshang-yinfu
 
 ./gradlew :app:assembleWebviewRelease          # 构建正式发布变体（无 keystore.properties 时生成未签名包）
+./gradlew :app:assembleKernelRelease           # 构建内置 GeckoView 内核版（实验性，armeabi-v7a）
 ./gradlew :app:assembleWebviewDevdiag          # 构建本地真机诊断变体（禁止对外发布）
 ./gradlew :app:testWebviewDebugUnitTest :app:testKernelDebugUnitTest  # 双变体单元测试
 ./gradlew :app:lintWebviewDebug :app:lintKernelDebug                  # 双变体 Android Lint 检查

@@ -1,6 +1,6 @@
-# 内核变体（kernel）回归验证清单
+# 内核变体（kernel · 实验性）回归验证清单
 
-> 适用变体：`kernel`（内置 GeckoView 100 `armeabi-v7a`）。日常对外发布以 `webview` 变体为准，`kernel` 变体用于老系统 WebView 兼容与本地调试。
+> 适用变体：`kernel`（内置 GeckoView 100 `armeabi-v7a`，实验性）。日常对外推荐以 `webview` 变体为准，`kernel` 变体自 `v0.9.5fix1` 起作为实验性发布包同步对外提供，用于老旧系统 WebView 兼容与本地调试。
 
 ## 回归检查项
 
@@ -8,11 +8,11 @@
    - 关闭设置中的「原生私信通道」使通道走内置内核。
    - 正常发消息：气泡发送成功后落稳，日志记录匹配 `reqId` 的成功终态。
    - 断网发消息：在超时或失败后自动撤回本地乐观气泡并回填草稿，无假发送残留。
-2. **导航白名单与扩展隔离**：
-   - 验证 `GeckoKernel` 通过 `WebOriginPolicy` 拦截非受信任域名导航与非法弹窗。
+2. **导航白名单、扩展隔离与 Cookie 安全**：
+   - 验证 `GeckoKernel` 通过 `WebOriginPolicy` 拦截非受信任域名导航与非法弹窗；内置扩展仅匹配 `https://*.douyin.com/*`，敏感会话 Cookie 标记 `httpOnly=true`。
    - 抽检 `app.log` / `logcat`，确认无页面正文、URL 查询参数、昵称或 Cookie 值落盘。
-3. **退出登录彻底清理**：
-   - 退出登录后验证 `SharedPreferences`、WebView Cookie、进程内聊天缓存、Gecko 扩展 Cookie 仓与 `files/mozilla` 目录均被清理，重进聊天不再展示旧账号数据。
+3. **退出登录与换号彻底清理**：
+   - 退出登录或更换账号后验证 `SharedPreferences`、WebView Cookie / `WebStorage`、进程内聊天缓存、Gecko 扩展 Cookie 仓（`sessionid` 值变更时重新写入）与 `files/mozilla` 目录均被清理或同步，重进聊天不再展示旧账号数据。
 4. **发布卫生检查**：
    - `kernelRelease` 合并清单不包含 `KernelTestReceiver` 或 `com.dywatch.app.permission.KERNEL_TEST`，播放页不显示「内核」调试按钮。
 5. **实验互动开关与评论回复**：

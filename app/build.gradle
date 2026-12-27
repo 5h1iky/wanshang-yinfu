@@ -7,7 +7,7 @@ def keystorePropsFile = rootProject.file('keystore.properties')
 def keystoreProps = new Properties()
 def hasKeystore = keystorePropsFile.exists()
 if (hasKeystore) {
-    keystoreProps.load(new FileInputStream(keystorePropsFile))
+    keystorePropsFile.withInputStream { keystoreProps.load(it) }
 }
 
 android {
@@ -18,8 +18,8 @@ android {
         applicationId 'com.dywatch.app'
         minSdk 21
         targetSdk 36
-        versionCode 19
-        versionName '0.9.5'
+        versionCode 20
+        versionName '0.9.5fix1'
     }
 
     // 双内核变体（同包名、同签名，支持互相覆盖升级并保留登录态）：
@@ -361,6 +361,7 @@ tasks.register('verifyCommentHygiene') {
                 rootProject.file('settings.gradle'),
                 rootProject.file('gradle.properties'),
                 rootProject.file('.github/workflows'),
+                rootProject.file('lib'),
         ]
         def hits = []
         roots.each { target ->

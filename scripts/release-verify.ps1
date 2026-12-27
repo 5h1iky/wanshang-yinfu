@@ -1,6 +1,6 @@
 # Local release APK verification and SHA-256 / certificate fingerprint generator.
 # Usage:
-#   powershell -ExecutionPolicy Bypass -File scripts/release-verify.ps1 -ApkPath app/build/outputs/apk/webview/release/wanshang-yinfu-v0.9.5-webview-release.apk
+#   powershell -ExecutionPolicy Bypass -File scripts/release-verify.ps1 -ApkPath app/build/outputs/apk/webview/release/wanshang-yinfu-v0.9.5fix1-webview-release.apk
 param(
     [Parameter(Mandatory = $true)]
     [string]$ApkPath,

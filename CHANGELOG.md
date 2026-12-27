@@ -2,6 +2,35 @@
 
 本文件按 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 约定记录腕上音符（dywatch）的主要变更。
 
+## [0.9.5fix1] - 2026-12-27
+
+### Added
+- 对外同步提供 `kernel` 内核变体签名发布包（内置 GeckoView 100 `armeabi-v7a`，明确标注为**实验性**），面向老旧系统 WebView 兼容场景；`webview` 仍为日常推荐的正式主发布包，双变体同包名同签名可互相覆盖升级并保留登录态。
+- 新增进程级共享网络与签名底座（`NetClients`）与进程内轻量列表传递器（`FeedListTransfer`），大幅减少 32 位低内存设备线程池与 Rhino 引擎重复创建，避免长列表跨 Binder 触发 `TransactionTooLargeException`。
+- 新增 17 组安全、加密、协议解析、代理防 SSRF 与版本比较回归单元测试（双变体单测合计 318 项全绿）。
+
+### Security
+- **本地视频代理加固（`dkplayer-videocache`）**：引入 128-bit 随机路径访问令牌、上游 HTTPS-only 与私网/回环 IP 防 SSRF 校验、逐跳重定向校验、16 KB/64 行请求头上限与 5 秒套接字超时；视频缓存目录迁至应用私有内部存储（`getCacheDir()/video-cache`）。
+- **HTTPS 与出站域名收口**：`network_security_config.xml` 显式声明 `<base-config cleartextTrafficPermitted="false" />`；`CookieHostGuard` 生产默认强制 HTTPS 并经 `NetClients` 统一覆盖 IM（`ImApi` / `ImSend` / `ImUserInfo`）与全部只读 API。
+- **脚本补丁与图床白名单**：`WebOriginPolicy` 新增受信任静态 JS CDN 与图床 CDN 白名单；`JsPatchInterceptor` 仅拦截受信任 HTTPS 脚本并限制 10 MB 体积与逐跳重定向校验；`JsPatchCache` 升级为完整 URL SHA-256 键（`PATCH_VERSION=4`）加临时文件原子替换；`ImMediaParser` 过滤非受信任域图床链接。
+- **图片保存流式安全校验（`CommentImageSaver`）**：重写为 8 KB 流式临时文件下载（<32 KB 内存占用）、图床域 + 私网 IP 重定向拦截与魔数/`Content-Type` 双重严格校验。
+- **局域网配对与粘贴登录加固**：`LanCookieServer` 对 `POST /submit` 强制校验 `X-Pair-Token` 请求头（拒绝 query 参数防跨站提交），改为有界线程池、单请求超时与停服主动断链；`LanAddressPicker` 补充排除 `seth`/`wwan`/`clat`/`svnet` 蜂窝网卡；`CookiePasteParser` 限制 64 KB 上限并剔除非 ASCII 字符。
+- **桥脚本、扩展与日志防泄露**：`ChatEngine` 桥密钥改为 IIFE 闭包传参且桥域收窄至 `www.douyin.com`；`chat_bridge.js` 移除会话探针原文摘要与评论原文日志并校验 `awemeId`；`kernel` 扩展权限收窄至 `https://*.douyin.com/*`、敏感会话 Cookie 启用 `httpOnly=true` 且换号校验 `sessionid` 值变更；`AppLog` 仅 debuggable 构建镜像 `logcat` 并加文件写入锁；`UpdateChecker` / `AnnounceApi` 拒绝非 HTTPS 与 userinfo 伪装链接，更新下载校验 GitHub 官方域名；`release.yml` 固定核验签名证书 SHA-256 并消除标签 shell 插值风险。
+
+### Fixed
+- 修复 `UpdateChecker.isNewer()` 版本比较算法，改为四元组 `[major, minor, patch, fix]` 解析，确保 `0.9.5 < 0.9.5fix1 < 0.9.5fix2 < 0.9.6`。
+- 修复 `FallbackChatPort.switchToWebView()` 初始化空指针风险、静态缓存并发安全与分离页复活定时器；修复 `ConvListActivity` 鉴权失败死循环、`ChatActivity` 发送中本地回显被轮询覆盖与 20 条窗口自动滚底失效；修复 `BridgeEventDispatcher` 将 `auth.ok=null` 误判为会话过期。
+- 修复 `Pb.slice()` 与 `Ec.Der` 整数长度溢出漏洞，补充 P-256 曲线点与标量范围校验；修复 `ImModels` 将 `type=50001` 已读回执暴露为可见消息；修复 `ImMediaParser` 误吞含 `{` 的普通文本及 `ConvResolver` 权威会话 ID 未命中回落昵称匹配的风险。
+- 修复全站 XML 布局/样式中的 `android:backgroundTint="@null"` 与 API 26+ `paddingHorizontal/Vertical` 属性在 Android 5.x–7.x 上失效的问题。
+- 修复 `LiveActivity` 封面层遮挡、切后台复活出声与误触右滑；修复 `VerticalViewPager` 越界方向判断、`SwipeBackLayout` 多指瞬移、`BaseVideoController` 传感器泄漏与 `AndroidMediaPlayer.release()` 阻塞主线程；修复 `UserActivity` 翻页去重失效、`ReplyActivity` 底部项重复挂载及全站自绘弹窗潜在 `WindowLeaked`。
+- 修复 `LoginManager` 跨账号切换残留 `ttwid` / `WebStorage` 缓存及 `CrashShield` 先刷盘后记崩溃日志顺序倒置的问题。
+
+### Changed
+- 低内存手表性能优化：全局复用 `OkHttpClient` 与 Rhino `Signer`、`FeedActivity` 预加载页数设为 1、`FeedLoader` 热缓存限制 30 条且 30 分钟过期、`CommentImageDialog` 与列表封面采用有界解码与 `RGB_565`、`SettingsActivity` 缓存统计/清理/诊断日志全异步化、`MediaRowAdapter` 复用静态圆角轮廓对象。
+- `:app:verifyCommentHygiene` 扩展覆盖 `lib/` 模块并清零历史遗留注释；`AndroidManifest.xml` 显式声明 `INTERNET` 权限与 `fullBackupContent="false"`；`proguard-rules.pro` 补齐 `kernel` 反射 keep 规则。
+
+---
+
 ## [0.9.5] - 2026-12-27
 
 ### Added
