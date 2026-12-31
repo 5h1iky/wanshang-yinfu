@@ -1,21 +1,21 @@
 # 腕上音符（dywatch）标准发版流程
 
-本文档沉淀腕上音符的完整发布 SOP，覆盖**前置准入、本地测试包与强制人工真机验收闸门、版本升级、自动化门禁、签名与完整性校验、Git/Worktree 同步、GitHub Release 发布与回滚预案**，确保每个正式版本都经过维护者本人实机通过、可追溯、可复验、零调试残留。
+本文档为腕上音符的正式发布 SOP，覆盖**发版前红线、本地测试包与强制人工真机验收、版本号与文档同步、软件内公告与 Release 文案格式规范、全量自动化门禁、签名校验、Git/Worktree 同步、GitHub Release 发布与 CDN 刷新、以及线上回滚预案**。
 
 ---
 
 ## 0. 发版前红线与准入条件
 
 1. **强制「先测试、后发版」双阶段红线（不可跳过）**：
-   - **测试交付阶段（仅本地）**：任何代码修复或新功能完成后，必须先在本地通过自动化门禁并打出**本地签名测试 APK**，交付维护者本人在真实设备上完成端到端实测（登录/二维码全屏/核心改动路径）。**此阶段严禁修改线上 `announce.json`、严禁打 Git 标签、严禁推送发版提交、严禁创建 GitHub Release！**
-   - **正式发布阶段（仅授权后）**：只有在维护者完成实机测试并**明确、单独回复确认可以发版**（例如「测试通过，可以发版」）之后，才能执行版本递增、同步公告、提交打标推送、创建 GitHub Release 与刷新缓存。
-   - 维护者下达「修复某某问题」「适当放宽规则」「提交某个文档」等指令，**绝不等同于授权发版**；AI 助手或脚本严禁擅自跳步发版。
+   - **阶段 A（仅本地测试交付）**：任何功能或修复完成后，先通过本地自动化门禁并打出**签名 Release APK**，交给维护者在真机上完成端到端实测。**此阶段严禁修改线上 `announce.json`、`version.json`，严禁打 Git 标签，严禁推送发版提交，严禁创建 GitHub Release。**
+   - **阶段 B（仅维护者明确授权后执行）**：只有在维护者明确回复允许发版（如「测试通过，可以发版」或直接明确下达发版指令）后，才允许执行版本递增、同步清单与文档、提交打标推送、创建 Release 与刷新缓存。
+   - 普通指令（「修复某某问题」「提交到仓库」「更新文档」）**不等同于授权发版**。
 2. **版本号与递增规则**：
    - `versionCode` 严格单调递增（每次发版 `+1`）。
-   - `versionName` 采用 `X.Y.Z` 或热修 `X.Y.ZfixN`（自 `v0.9.5fix1` 起 `UpdateChecker.isNewer()` 按 `[major, minor, patch, fix]` 四元组比较，确保 `0.9.5 < 0.9.5fix1 < 0.9.5fix2 < 0.9.6`）。
-3. **架构与安全底线**：
-   - `webview` 正式发布包必须保持**纯 Java 零 `.so`**（32/64 位通吃，兼容 Android 5.0+）。
-   - `kernel` 内核发布包（内置 GeckoView 100 `armeabi-v7a`）合并清单**不得包含** `KernelTestReceiver` 或 `com.dywatch.app.permission.KERNEL_TEST`，且对外发布时须明确标注「实验性」。
+   - `versionName` 采用 `X.Y.Z`（常规版本）或 `X.Y.ZfixN`（热修版本），`UpdateChecker.isNewer()` 按 `[major, minor, patch, fix]` 四元组比较，保证 `0.9.6 < 0.9.6fix1 < 0.9.6fix2 < 0.9.7`。
+3. **架构、安全与签名底线**：
+   - `webview` 正式包必须保持**纯 Java 零 `.so`**（兼容 Android 5.0+，32/64 位通吃）。
+   - `kernel` 实验版（内置 GeckoView 100 `armeabi-v7a`）合并清单**不得包含** `KernelTestReceiver` 或 `com.dywatch.app.permission.KERNEL_TEST`，对外发布须明确标注「实验性」。
    - 严禁提交 `keystore.properties`、`keystore/`、`.cf-token.txt`、`cf-cred.json` 或任何真实 Cookie / 账号数据。
    - 所有对外 APK 必须使用固定官方证书签名，证书 SHA-256 指纹：
      ```text
@@ -24,19 +24,18 @@
 
 ---
 
-## 1. 环境准备核对
+## 1. 环境与工具链核对
 
-- **构建工具链**：JDK 21（配置于用户级 `%GRADLE_USER_HOME%\gradle.properties` 的 `org.gradle.java.home`，不写入仓库根目录）、Android SDK 36、Build Tools 36.0.0。
-- **签名配置**：主工程根目录 `D:\dev\dywatch\keystore.properties` 与 `keystore/` 已就位（已被 `.gitignore` 忽略）。
-- **发布工具**：`gh` CLI 已登录 `5h1iky`（具备 `repo` 权限）；如需真机冒烟，确认 `adb devices` 已在线。
+- **构建工具链**：JDK 21（配置在用户级 `%GRADLE_USER_HOME%\gradle.properties` 的 `org.gradle.java.home`，不写入仓库根目录）、Android SDK 36、Build Tools 36.0.0。
+- **签名配置**：主仓库根目录 `D:\dev\dywatch\keystore.properties` 与 `keystore/` 就位（已被 `.gitignore` 忽略）。
+- **真机 `adb` 路径**：若系统全局 `PATH` 未配置 `adb`，从仓库 `local.properties` 的 `sdk.dir` 读取并拼接 `platform-tools\adb.exe`（如 `E:\sdk\platform-tools\adb.exe`），不要误判为无连接设备。
+- **发布工具**：`gh` CLI 已登录 `5h1iky`（具备 `repo` 权限）。
 
 ---
 
-## 2. 阶段 A：本地测试包构建与强制人工真机验收闸门（发版前必经）
+## 2. 阶段 A：本地测试包构建与强制真机验收
 
-> **硬性阻断闸门**：未完成本节并获得维护者明确放行前，**禁止进入第 3 节及之后任何发版步骤**。
-
-1. **运行本地自动化检查并打出签名测试包**：
+1. **运行本地自动化门禁并打出签名测试包**：
    ```powershell
    .\gradlew.bat `
      :app:verifyCommentHygiene `
@@ -48,40 +47,114 @@
      :app:assembleKernelRelease `
      --console=plain
    ```
-   > 必须给维护者提供**签名 Release APK**（而非 Debug 包），确保与线上版本同包名同签名、可直接覆盖安装实测。
-2. **交付本地测试包路径并暂停等待**：
-   - 将本地产物路径（`app\build\outputs\apk\webview\release\...` 与按需提供的 `kernel` 包）及本次改动清单交付给维护者；
-   - **此时严禁推送版本标签、严禁创建 GitHub Release、严禁修改线上 `announce.json`**。
-3. **维护者真机核心验收清单**：
-   - 覆盖安装后主页版本号、启动、免责声明/公告与播放流畅无闪退；
-   - 若涉及登录链路：实测打开扫码页 **二维码自动全屏放大**、扫码确认后 **自动验证并跳入主界面**、杀进程重开仍保持登录态；
-   - 核验本次所有目标修复点或新功能均符合预期。
-4. **明确放行指令**：
-   - 若测试发现问题：回到开发修复并重新交付本地测试包，继续停留在阶段 A；
-   - 若维护者明确回复「测试通过，可以发版」：进入第 3 节（阶段 B：正式发版）。
+   > 真机测试必须使用**签名 Release APK**（严禁用 Debug 包代替），确保与线上版本同包名同签名、可直接覆盖保留登录态。
+2. **真机冒烟与核心路径验收**（优先覆盖低版本机如 `NX541J` Android 5.1 及目标手表）：
+   - `adb install -r <webview-release.apk>` 覆盖安装，核对主页版本号与登录态保留；
+   - 核对首启免责声明 / 公告弹窗、检查更新与下载链路、刷视频选片与全屏播放（含本地代理）、登录方式浮窗与手机同步扫码、私信与评论、设置页与关于页；
+   - 检查 `adb logcat -d -s AndroidRuntime:E VideoCache:E dkplayer:E`，确认 `com.dywatch.app` 0 崩溃、0 代理异常；
+   - 若同步发布 `kernel` 版，执行 `webview -> kernel -> webview` 同签名覆盖互通验证；
+   - 涉及登录或内核/IM 改动时，按 `docs/login-regression.md` / `docs/kernel-regression.md` 逐项复核。
+3. **获得维护者明确放行后**，进入第 3 节正式发版。
 
 ---
 
-## 3. 阶段 B：递增版本与同步文档 / 公告（仅人工验收通过后执行）
+## 3. 阶段 B：版本升级与全量文档清单同步
 
-1. **升级版本号**：编辑 `app/build.gradle`，递增 `versionCode` 并更新 `versionName`。
-2. **更新变更日志**：在 `CHANGELOG.md` 顶部新增 `## [X.Y.Z] - YYYY-MM-DD` 章节（按 `Added` / `Security` / `Fixed` / `Changed` 分类）。
-3. **同步技术文档**（按本次改动范围更新）：
-   - `README.md`（功能特性、安装说明与变体说明）
-   - `SECURITY.md`（安全基线与校验说明）
-   - `docs/ARCHITECTURE.md`（架构分层与模块职责）
-   - `docs/login-regression.md` / `docs/kernel-regression.md`（回归检查项）
-   - `scripts/release-verify.ps1`（头部示例版本号）
-4. **更新线上公告**：编辑 `announce.json`：
-   - 更换唯一 `id`（推荐 `YYYY-MM-DD-NN` 格式，决定客户端未读弹窗判定）；
-   - 控制 `text` 在 **300 字以内**（客户端超长自动截断）；
-   - 将 `link` 指向新标签 `https://github.com/5h1iky/wanshang-yinfu/releases/tag/vX.Y.Z`。
+每次正式发版必须逐项核对并同步以下文件（切勿漏改）：
+
+| 序号 | 文件 | 必改内容 |
+| :---: | :--- | :--- |
+| 1 | `app/build.gradle` | 递增 `versionCode`（+1）并更新 `versionName` 为 `X.Y.Z` 或 `X.Y.ZfixN`。 |
+| 2 | `CHANGELOG.md` | 顶部新增 `## [X.Y.Z] - YYYY-MM-DD` 章节，按 `Added` / `Fixed` / `Changed` / `Security` 分类记录（不含 Emoji）。 |
+| 3 | `announce.json` | 更换唯一 `id`（格式 `YYYY-MM-DD-NN`）、按第 4.2 节规范编写 `title` / `text`、`link` 指向新标签 `https://github.com/5h1iky/wanshang-yinfu/releases/tag/vX.Y.Z`、`level` 按需选 `info` / `warn` / `danger`。 |
+| 4 | `version.json` | 打包并校验完成后同步写入新版本的 `version`、`tag`、`htmlUrl`、`sumsUrl`、简明 `notes`，以及 `webview` / `kernel` 两个变体真实的 `name`、`url`、`size`（精确字节数）与小写 64 位 `sha256`（供国内 jsDelivr 检查更新直读）。 |
+| 5 | `scripts/release-verify.ps1` | 更新头部 Usage 示例中的版本号。 |
+| 6 | `README.md` | 若有新增核心特性、交互变化、安装包体积显著变化或支持范围变更，同步更新功能特性与安装说明章节。 |
+| 7 | `docs/ARCHITECTURE.md` | 若有新增模块、通道变化、缓存/更新/同步架构改动，同步更新对应分层说明。 |
+| 8 | `SECURITY.md` | 若有白名单、校验策略或隐私边界变化，同步更新。 |
+| 9 | `docs/login-regression.md` / `docs/kernel-regression.md` | 若涉及登录、局域网同步、私信或内核改动，同步补充回归检查项。 |
 
 ---
 
-## 4. 正式发版前复跑全量自动化门禁
+## 4. 公告与 Release 文案规范（强制执行）
 
-在主仓库根目录 `D:\dev\dywatch` 执行一次性全量构建与检查：
+### 4.1 全局红线（软件内公告 + GitHub Release + 更新日志通用）
+
+- **严禁使用任何 Emoji**：标题、小节标题、条目符号、正文与结尾一律禁止出现任何 Emoji 图标（仅使用纯中文、数字、标准标点与常规 Markdown 语法）。
+- **面向用户表达**：禁止在公告与 Release 正文中堆砌内部类名、方法名、代码行号或冗长实现细节。
+
+### 4.2 软件内公告（`announce.json`）写作规范
+
+软件内公告弹窗空间有限（手表小屏展示且客户端超过 **300 字** 会自动截断），必须严格遵守以下口径：
+
+1. **只写用户感知明显的新功能与核心修复**，尽量精简，正文总长度务必控制在 **260 字以内**（硬上限 300 字）。
+2. **固定概括话术**：
+   - 各类崩溃 / 空指针 / 闪退修复：统一写为 **「修复某些场景偶发闪退情况」**（不展开具体触发细节）；
+   - 性能调优、内存/泄漏优化或安全加固：统一写为 **「优化了软件性能与安全」**（或「优化了软件性能安全」）；
+   - 文案调整、小按钮/小布局微调、边缘细节打磨：统一写为 **「优化了使用体验」**。
+3. **标准 JSON 模板**：
+   ```json
+   {
+     "enabled": true,
+     "id": "YYYY-MM-DD-01",
+     "level": "info",
+     "title": "X.Y.Z 已发布",
+     "text": "- 新增/修复：<用户感知明显的 1-3 项核心变化>\n- 修复某些场景偶发闪退情况\n- 优化了软件性能与安全，优化了使用体验",
+     "link": "https://github.com/5h1iky/wanshang-yinfu/releases/tag/vX.Y.Z",
+     "showUntil": 0
+   }
+   ```
+   > 若需要额外提醒（如防下载站、重要停服或兼容提示），可将 `level` 设为 `"warn"` 并将提醒放在条目最前面。
+
+### 4.3 GitHub Release 说明写作规范
+
+1. **内容范围**：可以把本次版本的全部用户可见更改都写上，按模块简明分组即可，**不用写得过于冗长详细，简略清晰即可**。
+2. **严禁使用 Emoji**：分组标题、表格、提示块均不带任何 Emoji。
+3. **必备结尾结构**（每次发版统一沿用）：
+   - 安装包选择表（`webview` 正式推荐版、`kernel` 内置内核实验版、`SHA256SUMS.txt`，标注实际包体大小）；
+   - 同签名覆盖安装保留登录态提示；
+   - 官方签名证书 SHA-256 指纹代码块；
+   - 末尾版本标识行：`版本：X.Y.Z（versionCode N）`。
+4. **标准 Release 说明模板（纯 Markdown，零 Emoji）**：
+   ```markdown
+   ## 本次更新内容
+
+   ### 模块一（如：登录与同步）
+   - 简述改动点 1
+   - 简述改动点 2
+
+   ### 模块二（如：播放与交互）
+   - 简述改动点 1
+   - 修复某些场景偶发闪退情况，优化了软件性能与安全
+
+   ---
+
+   ## 安装包选择
+
+   | 文件 | 说明 | 推荐人群 |
+   |---|---|---|
+   | `wanshang-yinfu-vX.Y.Z-webview-release.apk` | **正式推荐版**（约 X.X MB），纯 Java 零 `.so`，兼容 Android 5.0+ 全架构（32/64 位通吃） | **绝大多数手表与手机用户首选** |
+   | `wanshang-yinfu-vX.Y.Z-kernel-release.apk` | **内置内核版（实验性）**（约 XX.X MB），内置 GeckoView 100（`armeabi-v7a`） | 仅建议系统 WebView 过旧导致网页通道异常的设备尝鲜 |
+   | `SHA256SUMS.txt` | 双变体 APK 文件 SHA-256 与官方证书指纹清单 | 用于下载后校验完整性 |
+
+   > 升级提示：所有历史与当前官方版本（含 `webview` 正式版与 `kernel` 实验版）均使用同一包名与同一官方签名证书，直接覆盖安装即可自动保留登录态。
+
+   ### 官方签名证书 SHA-256 指纹
+
+   ```text
+   A0:8F:4E:77:D4:39:57:0B:67:13:E4:94:37:11:33:9F:CE:83:05:D4:55:41:C0:D1:F1:8C:0C:2D:62:C9:68:7F
+   ```
+
+   版本：`X.Y.Z`（`versionCode N`）
+   ```
+
+---
+
+## 5. 全量自动化门禁与签名产物校验
+
+### 5.1 复跑全量门禁与双变体构建
+
+在主仓库根目录 `D:\dev\dywatch` 执行：
 
 ```powershell
 .\gradlew.bat `
@@ -95,17 +168,13 @@
   --console=plain
 ```
 
-**放行标准（全部必须为绿，缺一不可）**：
-- `:app:verifyCommentHygiene`：**0 命中**（覆盖 `app/`、`lib/`、Gradle 与 CI 配置）。
-- `:app:testWebviewDebugUnitTest` 与 `:app:testKernelDebugUnitTest`：**0 失败**（仅 2 个默认关闭的 `-Dnetwork.test=true` 联网用例可跳过）。
-- `:app:lintWebviewDebug` 与 `:app:lintKernelDebug`：**0 errors**。
-- `assembleWebviewRelease` / `assembleKernelRelease` 触发的 Gradle Fail-Closed 发布闸门确认合并清单与二进制 APK 均满足 **`debuggable=false`**。
+**放行标准（全部为绿，缺一不可）**：
+- `:app:verifyCommentHygiene`：0 命中；
+- `:app:testWebviewDebugUnitTest` 与 `:app:testKernelDebugUnitTest`：0 失败；
+- `:app:lintWebviewDebug` 与 `:app:lintKernelDebug`：0 errors；
+- Gradle Fail-Closed 发布闸门确认合并清单与二进制 APK 均满足 `debuggable=false`。
 
----
-
-## 5. 校验签名包完整性与清单卫生
-
-### 5.1 校验 APK 零 `.so`、SHA-256 与签名证书指纹
+### 5.2 校验零 `.so`、证书指纹、清单卫生并生成合并 `SHA256SUMS.txt`
 
 ```powershell
 $ver = 'X.Y.Z'
@@ -115,18 +184,12 @@ $knApk = "app\build\outputs\apk\kernel\release\wanshang-yinfu-v$ver-kernel-relea
 powershell -ExecutionPolicy Bypass -File scripts\release-verify.ps1 -ApkPath $wvApk
 powershell -ExecutionPolicy Bypass -File scripts\release-verify.ps1 -ApkPath $knApk `
   -OutFile "app\build\outputs\apk\kernel\release\SHA256SUMS.txt"
-```
 
-### 5.2 核验 `kernel` 正式包清单零调试组件
-
-```powershell
+# 核验 kernel 正式包清单零调试组件（命中数必须为 0）
 aapt2 dump xmltree $knApk --file AndroidManifest.xml | Select-String 'KernelTestReceiver|KERNEL_TEST'
-# 必须无任何输出（命中数 = 0）
 ```
 
-### 5.3 生成合并 `SHA256SUMS.txt`
-
-当同时发布 `webview` 与 `kernel` 双变体时，将两者哈希合并到同一份标准 GNU `sha256sum` 格式文件（每行 `<小写SHA256>  <文件名>`，末尾附官方证书指纹注释），确保用户可直接执行 `sha256sum -c SHA256SUMS.txt` 验证：
+合并双变体哈希至标准 GNU `sha256sum` 格式（每行 `<小写SHA256>  <文件名>`，末尾附证书指纹注释），并将精确字节大小与 SHA-256 回填到仓库根目录的 `version.json` 中：
 
 ```text
 <webview_sha256>  wanshang-yinfu-vX.Y.Z-webview-release.apk
@@ -138,48 +201,26 @@ aapt2 dump xmltree $knApk --file AndroidManifest.xml | Select-String 'KernelTest
 
 ---
 
-## 6. 最终发布包真机冒烟与覆盖升级复核
+## 6. Git 提交、打标、推送与 Worktree 同步
 
-> 必须安装**最终签名的 Release APK** 实测，严禁用 Debug 包替代发版验收。
-
-1. **基础功能冒烟**（低版本兼容机如 `NX541J` Android 5.1 / 目标手表 `OWW212` Android 11）：
-   - `adb install -r <webview-release.apk>` 覆盖安装，核对主页显示新版本号 `vX.Y.Z`。
-   - 核对免责声明 / 公告弹窗、推荐流选片加载、`FeedActivity` 视频播放与本地代理、登录方式浮窗、设置页打开及本次新增核心功能。
-   - 检查 `adb logcat -d -s AndroidRuntime:E VideoCache:E dkplayer:E`，确认 `com.dywatch.app` **0 崩溃、0 代理异常**。
-2. **双变体覆盖互通验证**（同步发布 `kernel` 实验版时必做）：
-   - 同签名覆盖安装 `kernel-release.apk`，启动验证主页、登录浮窗、设置页 0 崩溃；
-   - 再同签名覆盖装回 `webview-release.apk`，确认降级/切换覆盖流畅且不掉登录态。
-3. **专项回归**（涉及对应模块时执行）：
-   - 登录链路变更 → 按 `docs/login-regression.md` 逐项复核；
-   - 内核/IM 变更 → 按 `docs/kernel-regression.md` 逐项复核。
-
----
-
-## 7. Git 提交、打标、推送与 Worktree 同步
-
-1. **核查工作区**：运行 `git status --short`，确认无未跟踪的敏感文件、临时日志或构建残留。
-2. **提交与打标**：
+1. 运行 `git status --short`，确认无未跟踪的敏感文件、临时日志或构建残留。
+2. 建议拆分为「代码/修复提交」与「发版/文档/清单提交」两笔提交，再打附注标签并推送：
    ```powershell
    git add -A
-   git commit -m "release: vX.Y.Z（版本 N、核心变更与文档公告同步）"
+   git commit -m "release: vX.Y.Z（版本 N、双变体发布与文档公告清单同步）"
    git tag -a vX.Y.Z -m "腕上音符 vX.Y.Z（versionCode N）"
-   ```
-   > 若本次包含大量代码改动，建议拆分为「功能/修复提交」与「发版/文档提交」两笔，保持提交历史清晰。
-3. **推送远端**：
-   ```powershell
    git push origin main vX.Y.Z
    ```
-   > 若本地直连 `github.com:443` 受网络波动影响，可使用仓库内置 `node tools/git-api-push.js` 兜底。
-4. **同步发布工作树**：
+3. 同步发布工作树：
    ```powershell
    git -C D:\dev\dywatch-release checkout --detach vX.Y.Z
    ```
 
 ---
 
-## 8. 创建 GitHub Release 与刷新公告缓存
+## 7. 创建 GitHub Release、核验资产与刷新 CDN
 
-### 方式 A：本地通过 `gh` CLI 直接发布（推荐，附带双变体签名包）
+### 7.1 创建 Release（`gh` CLI）
 
 ```powershell
 gh release create vX.Y.Z `
@@ -191,34 +232,21 @@ gh release create vX.Y.Z `
   --notes-file release_notes.md
 ```
 
-**Release 说明必备要素**：
-- 按用户可感知维度分组总结更新要点（无需堆砌内部类名）；
-- 明确区分 `webview`（正式推荐，纯 Java 零 `.so`）与 `kernel`（**内置内核版 · 实验性**，`armeabi-v7a`）；
-- 附上官方签名证书 SHA-256 指纹及「同签名覆盖安装保留登录」提示；
-- 标注 `版本：X.Y.Z（versionCode N）`。
-
-### 方式 B：GitHub Actions 半自动草稿发布（备选）
-
-在 GitHub Actions 手动触发 `.github/workflows/release.yml` 并填写 `tag=vX.Y.Z`：工作流会自动检出对应标签、执行单测/Lint/构建、核验零 `.so` 与固定证书指纹并创建 **Draft Release**，人工复核后点击发布即可。
-
-### 发布后即时复核
+### 7.2 发布后即时复核与 CDN 刷新
 
 ```powershell
+# 核对各资产 digest 与本地 SHA256SUMS.txt 完全一致，且 isDraft=false
 gh release view vX.Y.Z --repo 5h1iky/wanshang-yinfu --json url,tagName,isDraft,assets
-```
 
-核对 GitHub API 返回的各资产 `digest` 与本地 `SHA256SUMS.txt` 完全一致。客户端公告默认优先直连 GitHub Contents API（实时生效）；如需立即刷新 jsDelivr CDN 镜像缓存，可访问：
-
-```text
-https://purge.jsdelivr.net/gh/5h1iky/wanshang-yinfu@main/announce.json
+# 立即刷新 jsDelivr 缓存（公告与版本清单两个文件均需刷新）
+Invoke-RestMethod 'https://purge.jsdelivr.net/gh/5h1iky/wanshang-yinfu@main/announce.json'
+Invoke-RestMethod 'https://purge.jsdelivr.net/gh/5h1iky/wanshang-yinfu@main/version.json'
 ```
 
 ---
 
-## 9. 伴随归档与异常回滚预案
+## 8. 线上阻塞故障应急回滚预案
 
-1. **同步本地研发文档**：更新伴随工作区 `记忆文档.md`（当前基线表、版本号、最新提交与产物大小）和 `工作日志.md`（改动摘要、验证证据与 Release 地址）。
-2. **线上阻塞故障应急**：
-   - **切勿直接静默替换旧标签下的 APK**（已装老版本用户无法感知更新且会导致校验哈希漂移）；
-   - 第一时间通过 `announce.json` 下发 `level: "warn"` 临时提示，必要时将故障 Release 暂标为 Prerelease；
-   - 在 `main` 上修复并递增 `versionCode + 1`，按本 SOP 发布热修版本 `vX.Y.Zfix(N+1)`。
+- **切勿直接静默替换旧标签下的 APK**（已装老版本用户无法感知更新且会导致校验哈希漂移）。
+- 第一时间通过 `announce.json` 下发 `level: "warn"` 或 `"danger"` 提示并刷新 jsDelivr 缓存，必要时将故障 Release 暂标为 Prerelease。
+- 在 `main` 上修复并递增 `versionCode + 1`，按本流程发布热修版本 `vX.Y.Zfix(N+1)`。

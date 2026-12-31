@@ -1,0 +1,21 @@
+{
+  "version": "0.9.6fix1",
+  "tag": "v0.9.6fix1",
+  "htmlUrl": "https://github.com/5h1iky/wanshang-yinfu/releases/tag/v0.9.6fix1",
+  "sumsUrl": "https://github.com/5h1iky/wanshang-yinfu/releases/download/v0.9.6fix1/SHA256SUMS.txt",
+  "notes": "修复手机扫码取景框遮挡与对焦卡死、Android 5-6 应用内更新无法安装、翻页打断当前视频重播、冷启动后画质退回 540p、某些场景偶发闪退、全屏缩放手势与 Android 15-16 顶底栏遮挡，以及私信、搜索、内核版与使用体验问题。",
+  "assets": {
+    "webview": {
+      "name": "wanshang-yinfu-v0.9.6fix1-webview-release.apk",
+      "url": "https://github.com/5h1iky/wanshang-yinfu/releases/download/v0.9.6fix1/wanshang-yinfu-v0.9.6fix1-webview-release.apk",
+      "size": 7447703,
+      "sha256": "4b5eeef6d86c17f75e1a3213bee916b4815044d66e60fdb505deb2bf9efbe85a"
+    },
+    "kernel": {
+      "name": "wanshang-yinfu-v0.9.6fix1-kernel-release.apk",
+      "url": "https://github.com/5h1iky/wanshang-yinfu/releases/download/v0.9.6fix1/wanshang-yinfu-v0.9.6fix1-kernel-release.apk",
+      "size": 62083201,
+      "sha256": "e351b2357c2ccb524ddc19efe3c807f0071675d3beb6b81353d8d254d0b58fae"
+    }
+  }
+}

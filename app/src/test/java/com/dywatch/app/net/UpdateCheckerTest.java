@@ -132,4 +132,50 @@ public class UpdateCheckerTest {
         assertFalse(UpdateChecker.isSafeOfficialUpdateUrl("http://github.com/a.apk"));
         assertFalse(UpdateChecker.isSafeOfficialUpdateUrl("https://user@github.com/a.apk"));
     }
+
+    @Test
+    public void parseMirrorVersion_selectsFlavorAndVerifiesOfficialHosts() {
+        String versionJson = "{"
+                + "\"version\":\"0.9.6fix1\","
+                + "\"tag\":\"v0.9.6fix1\","
+                + "\"htmlUrl\":\"https://github.com/5h1iky/wanshang-yinfu/releases/tag/v0.9.6fix1\","
+                + "\"sumsUrl\":\"https://github.com/5h1iky/wanshang-yinfu/releases/download/v0.9.6fix1/SHA256SUMS.txt\","
+                + "\"notes\":\"修复若干问题\","
+                + "\"assets\":{"
+                + "  \"webview\":{\"name\":\"wanshang-yinfu-v0.9.6fix1-webview-release.apk\","
+                + "    \"url\":\"https://github.com/5h1iky/wanshang-yinfu/releases/download/v0.9.6fix1/wanshang-yinfu-v0.9.6fix1-webview-release.apk\","
+                + "    \"size\":7447703,"
+                + "    \"sha256\":\"4b5eeef6d86c17f75e1a3213bee916b4815044d66e60fdb505deb2bf9efbe85a\"},"
+                + "  \"kernel\":{\"name\":\"wanshang-yinfu-v0.9.6fix1-kernel-release.apk\","
+                + "    \"url\":\"https://github.com/5h1iky/wanshang-yinfu/releases/download/v0.9.6fix1/wanshang-yinfu-v0.9.6fix1-kernel-release.apk\","
+                + "    \"size\":62083201,"
+                + "    \"sha256\":\"e351b2357c2ccb524ddc19efe3c807f0071675d3beb6b81353d8d254d0b58fae\"}"
+                + "}}";
+        UpdateChecker.UpdateInfo wv = UpdateChecker.parseMirrorVersion(versionJson, "webview");
+        assertNotNull(wv);
+        assertEquals("0.9.6fix1", wv.version);
+        assertEquals(7447703L, wv.apkSize);
+        assertEquals("4b5eeef6d86c17f75e1a3213bee916b4815044d66e60fdb505deb2bf9efbe85a", wv.apkSha256);
+        assertTrue(wv.apkUrl.endsWith("-webview-release.apk"));
+        assertTrue(wv.sumsUrl.endsWith("SHA256SUMS.txt"));
+
+        UpdateChecker.UpdateInfo kn = UpdateChecker.parseMirrorVersion(versionJson, "kernel");
+        assertNotNull(kn);
+        assertEquals(62083201L, kn.apkSize);
+        assertTrue(kn.apkUrl.endsWith("-kernel-release.apk"));
+
+        // 兼容 Worker /version 返回格式并拒绝非官方域名劫持
+        String workerJson = "{"
+                + "\"tag\":\"v0.9.6fix1\","
+                + "\"body\":\"更新说明\","
+                + "\"htmlUrl\":\"https://evil.example/release\","
+                + "\"apkName\":\"app.apk\","
+                + "\"apkUrl\":\"https://evil.example/app.apk\""
+                + "}";
+        UpdateChecker.UpdateInfo bad = UpdateChecker.parseMirrorVersion(workerJson, "webview");
+        assertNotNull(bad);
+        assertEquals("0.9.6fix1", bad.version);
+        assertEquals("", bad.apkUrl);
+        assertEquals("", bad.htmlUrl);
+    }
 }

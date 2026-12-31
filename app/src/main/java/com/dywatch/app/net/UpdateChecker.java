@@ -3,6 +3,7 @@ package com.dywatch.app.net;
 // 更新检查：GitHub Releases API 拉取最新版本与本机比对。
 // 纯解析逻辑可 JVM 单测；仅 GET 公开 API，不携带任何身份信息。
 
+import com.dywatch.app.util.AppLog;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
 import com.google.gson.JsonParser;
@@ -27,14 +28,47 @@ public final class UpdateChecker {
     public static final String RELEASES_API =
             "https://api.github.com/repos/5h1iky/wanshang-yinfu/releases/latest";
 
+    private static final int KIND_MIRROR_JSON = 0;
+    private static final int KIND_GH_RELEASES = 1;
+
+    private static final class Endpoint {
+        final String name;
+        final String url;
+        final int kind;
+        final String accept;
+
+        Endpoint(String name, String url, int kind, String accept) {
+            this.name = name;
+            this.url = url;
+            this.kind = kind;
+            this.accept = accept;
+        }
+    }
+
+    /** 多源检查更新端点：优先国内可达的 jsDelivr CDN，依次回退 GitHub 官方 API 与 Worker 镜像 */
+    private static final Endpoint[] ENDPOINTS = {
+            new Endpoint("jsdelivr",
+                    "https://cdn.jsdelivr.net/gh/5h1iky/wanshang-yinfu@main/version.json",
+                    KIND_MIRROR_JSON, "application/json"),
+            new Endpoint("jsdelivr-fastly",
+                    "https://fastly.jsdelivr.net/gh/5h1iky/wanshang-yinfu@main/version.json",
+                    KIND_MIRROR_JSON, "application/json"),
+            new Endpoint("gh-api",
+                    RELEASES_API,
+                    KIND_GH_RELEASES, "application/vnd.github+json"),
+            new Endpoint("worker",
+                    "https://dy-announce.sharkyline.workers.dev/version",
+                    KIND_MIRROR_JSON, "application/json"),
+    };
+
     private static final int MAX_BODY_BYTES = 512 * 1024;
     private static final Pattern PATCH_FIX_PATTERN =
             Pattern.compile("^(\\d+)(?:[^\\d]*?(?:fix|hotfix|patch)[^\\d]*?(\\d+))?.*$",
                     Pattern.CASE_INSENSITIVE);
 
     private static final OkHttpClient CLIENT = new OkHttpClient.Builder()
-            .connectTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
-            .readTimeout(10, java.util.concurrent.TimeUnit.SECONDS)
+            .connectTimeout(6, java.util.concurrent.TimeUnit.SECONDS)
+            .readTimeout(8, java.util.concurrent.TimeUnit.SECONDS)
             .build();
 
     public static final class UpdateInfo {
@@ -252,22 +286,113 @@ public final class UpdateChecker {
         }
     }
 
-    /** 拉取 latest Release，不管本机是否已是最新；供“检查更新”页展示版本和下载地址。 */
-    public UpdateInfo fetchLatest() {
+    /**
+     * 解析镜像版本清单（仓库 version.json 或 Worker /version 响应）。
+     * 所有下载地址与发布页链接均强制校验为 GitHub 官方域名，防止镜像被篡改导向非官方地址。
+     */
+    static UpdateInfo parseMirrorVersion(String json, String flavor) {
+        JsonElement el;
         try {
-            Request req = new Request.Builder()
-                    .url(RELEASES_API)
-                    .header("User-Agent", "wanshang-yinfu")
-                    .header("Accept", "application/vnd.github+json")
-                    .build();
-            try (Response resp = CLIENT.newCall(req).execute()) {
-                if (resp.body() == null || resp.code() != 200) return null;
-                String body = readLimited(resp.body(), MAX_BODY_BYTES);
-                return body == null ? null : parseRelease(body, com.dywatch.app.BuildConfig.FLAVOR);
-            }
+            el = JsonParser.parseString(json);
         } catch (Exception e) {
             return null;
         }
+        if (el == null || !el.isJsonObject()) return null;
+        JsonObject o = el.getAsJsonObject();
+
+        String rawVer = opt(o, "version");
+        if (rawVer.isEmpty()) rawVer = opt(o, "tag");
+        if (rawVer.isEmpty()) return null;
+        String version = rawVer.replaceFirst("^[vV]", "");
+        if (version.isEmpty()) return null;
+
+        String notes = opt(o, "notes");
+        if (notes.isEmpty()) notes = opt(o, "body");
+        if (notes.length() > 200) notes = notes.substring(0, 200) + "…";
+
+        String htmlUrl = officialUrlOrEmpty(opt(o, "htmlUrl"));
+        String sumsUrl = officialUrlOrEmpty(opt(o, "sumsUrl"));
+
+        String apkUrl = "";
+        String apkName = "";
+        long apkSize = 0L;
+        String apkSha256 = "";
+
+        String want = (flavor == null || flavor.isEmpty()) ? "webview" : flavor.toLowerCase(Locale.US);
+        try {
+            JsonElement ae = o.get("assets");
+            if (ae != null && ae.isJsonObject()) {
+                JsonObject assets = ae.getAsJsonObject();
+                JsonObject picked = objOf(assets, want);
+                if (picked == null) picked = objOf(assets, "webview");
+                if (picked == null) picked = objOf(assets, "kernel");
+                if (picked != null) {
+                    apkUrl = officialUrlOrEmpty(opt(picked, "url"));
+                    apkName = opt(picked, "name");
+                    apkSize = optLong(picked, "size");
+                    apkSha256 = parseAssetDigest(opt(picked, "sha256"));
+                }
+            }
+        } catch (Throwable ignored) {
+        }
+
+        if (apkUrl.isEmpty()) {
+            apkUrl = officialUrlOrEmpty(opt(o, "apkUrl"));
+            if (apkName.isEmpty()) apkName = opt(o, "apkName");
+        }
+
+        return new UpdateInfo(version, notes, apkUrl, htmlUrl, apkName, apkSize, apkSha256, sumsUrl);
+    }
+
+    private static String officialUrlOrEmpty(String url) {
+        return isSafeOfficialUpdateUrl(url) ? safeHttpsUrl(url) : "";
+    }
+
+    private static JsonObject objOf(JsonObject o, String key) {
+        if (o == null || key == null) return null;
+        JsonElement e = o.get(key);
+        return (e != null && e.isJsonObject()) ? e.getAsJsonObject() : null;
+    }
+
+    /** 拉取 latest Release，不管本机是否已是最新；按国内优先顺序多源自动降级。 */
+    public UpdateInfo fetchLatest() {
+        String flavor = com.dywatch.app.BuildConfig.FLAVOR;
+        for (Endpoint ep : ENDPOINTS) {
+            String url = "worker".equals(ep.name)
+                    ? (ep.url + "?flavor=" + flavor)
+                    : ep.url;
+            try {
+                Request req = new Request.Builder()
+                        .url(url)
+                        .header("User-Agent", "wanshang-yinfu")
+                        .header("Accept", ep.accept)
+                        .build();
+                try (Response resp = CLIENT.newCall(req).execute()) {
+                    if (resp.body() == null || resp.code() != 200) {
+                        AppLog.i("update", "检查更新源 " + ep.name + " 返回 HTTP " + resp.code());
+                        continue;
+                    }
+                    String body = readLimited(resp.body(), MAX_BODY_BYTES);
+                    if (body == null) {
+                        AppLog.i("update", "检查更新源 " + ep.name + " 响应超限");
+                        continue;
+                    }
+                    UpdateInfo info = (ep.kind == KIND_GH_RELEASES)
+                            ? parseRelease(body, flavor)
+                            : parseMirrorVersion(body, flavor);
+                    if (info != null) {
+                        AppLog.i("update", "检查更新成功 via " + ep.name + " v" + info.version);
+                        return info;
+                    }
+                    AppLog.i("update", "检查更新源 " + ep.name + " 解析为空，尝试下一个");
+                }
+            } catch (Exception e) {
+                AppLog.i("update", "检查更新源 " + ep.name + " 不可达: "
+                        + e.getClass().getSimpleName());
+            }
+        }
+        AppLog.i("update", "全部检查更新源均不可达");
+        return null;
     }
 
     /** 联网检查；失败或已是最新返回 null（静默） */
