@@ -2,6 +2,18 @@
 
 本文件按 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 约定记录腕上音符（dywatch）的主要变更。
 
+## [0.9.6fix2] - 2027-01-01
+
+### Added
+- **应用内更新防熄屏与断点续传**：下载更新期间自动保持屏幕常亮并持有有时限的后台唤醒锁，支持 HTTP Range 断点续传与最多 3 次自动退避重试；中断后保留当前版本 `.part` 临时包并在按钮上显示已下载进度，续传完成后校验 ZIP 头与全量 SHA-256。
+- **内核版（`kernel`）登录页接入内置 GeckoView**：新增 `KernelLoginHost` 与共享 Gecko 运行时桥接，内核版网页登录优先在内置 GeckoView 中完成（支持手表二维码自动放大、手机大屏登录与 `httpOnly` 完整 Cookie 提取，并直接复用到私信会话），异常时自动回落系统 WebView；`webview` 轻量版继续保持纯 Java 零 `.so`。
+
+### Fixed
+- **国内直连检查更新失败**：新增 `version.json` 版本清单，`UpdateChecker` 升级为 `cdn.jsdelivr.net` -> `fastly.jsdelivr.net` -> `api.github.com` -> 备用 Worker 四源自动兜底并严格校验官方域名，解决国内无代理环境下频繁提示「暂时无法检查更新」的问题。
+
+### Changed
+- 完善发版流程文档 [docs/RELEASE.md](docs/RELEASE.md)，补全双阶段真机验收门禁、同步文件清单与零 Emoji 公告/Release 文案规范。
+
 ## [0.9.6fix1] - 2026-12-31
 
 ### Fixed

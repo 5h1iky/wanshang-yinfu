@@ -18,3 +18,5 @@
 5. **实验互动开关与评论回复**：
    - 「设置 → 内核互动（实验）」默认关闭；开启后点赞/收藏路由至内核通道，未就绪时自动回落 WebView（原生 `diggVideo` 当前默认关闭）。
    - 评论二级回复在双变体下均为纯原生 HTTP 分页，不经 WebView 或 Gecko 内核。
+6. **内置 GeckoView 登录页闭环**：
+   - 打开网页登录（`LoginActivity`）优先通过 `KernelLoginHost` 在 GeckoView 中加载抖音登录页，手表端自动放大居中二维码，手机大屏支持密码/验证码/扫码；登录成功后通过扩展导出完整 Cookie（含 `httpOnly` 的 `sessionid`）且保留 Gecko 会话供私信复用；遇到内容进程崩溃或启动异常时平稳回落系统 WebView。
