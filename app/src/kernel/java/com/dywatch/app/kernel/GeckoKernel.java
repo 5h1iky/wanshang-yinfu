@@ -47,9 +47,22 @@ public final class GeckoKernel {
     /** 单条私信发送等待桥回包的超时（与 ChatEngine.SEND_TIMEOUT_MS 对齐） */
     private static final long SEND_TIMEOUT_MS = 20_000L;
 
+    /** 登录页与共享内建扩展之间的桥接监听 */
+    interface LoginBridgeListener {
+        void onBgPortReady();
+        void onCookiesCleared();
+        void onCookiesSnapshot(String cookieHeader);
+        void onLoginFitReport(String info);
+    }
+
     private static GeckoKernel sInst;
     /** GeckoRuntime 为进程级严格单例，关闭后无法同进程重建，退出登录时仅清存储与会话、保活运行时 */
     private static GeckoRuntime sRuntime;
+    /** 内置扩展实例与 background 端口跨会话复用，供聊天与登录页共同使用 */
+    private static volatile WebExtension sSharedExt;
+    private static volatile WebExtension.Port sSharedBgPort;
+    private static boolean sExtEnsuring;
+    private static volatile LoginBridgeListener sLoginListener;
     /** 聊天页当前监听者（会话列表页 / 聊天页共用；同一时刻只有一页在前台） */
     private static ChatEngine.Listener sChatListener;
     /** 常驻宿主（主界面）：聊天页销毁时把 GeckoView 挪过去，避免窗口销毁导致页面被挂起 */
@@ -473,9 +486,59 @@ public final class GeckoKernel {
      * 退出登录时清理内核会话（由 {@link LoginManager#clear} 反射调用）：
      * 释放视图/会话/运行时、通知扩展清理 Cookie 仓、删除本地 profile 目录并解除监听。
      */
+    /**
+     * 供内核登录页获取进程唯一的 GeckoRuntime 并确保内置扩展已安装与监听绑定。
+     */
+    static synchronized GeckoRuntime acquireRuntimeForLogin(Context ctx,
+                                                            LoginBridgeListener listener) {
+        sLoginListener = listener;
+        Context app = ctx.getApplicationContext();
+        if (sRuntime == null) {
+            sRuntime = GeckoRuntime.create(app);
+        }
+        ensureSharedExtension(sRuntime);
+        if (sSharedBgPort != null && listener != null) {
+            final LoginBridgeListener target = listener;
+            new Handler(Looper.getMainLooper()).post(new Runnable() {
+                @Override public void run() {
+                    if (sLoginListener == target) target.onBgPortReady();
+                }
+            });
+        }
+        return sRuntime;
+    }
+
+    static synchronized void releaseLoginListener(LoginBridgeListener listener) {
+        if (sLoginListener == listener) {
+            sLoginListener = null;
+        }
+    }
+
+    static boolean postBgCommand(JSONObject cmd) {
+        WebExtension.Port p = sSharedBgPort;
+        if (p == null || cmd == null) return false;
+        try {
+            p.postMessage(cmd);
+            return true;
+        } catch (Throwable t) {
+            AppLog.i(TAG, "向扩展发送指令失败: " + t.getClass().getSimpleName());
+            return false;
+        }
+    }
+
+    /** 仅释放旧聊天会话，不清空刚刚在内核登录页写入的新 Cookie 与站点存储 */
+    public static synchronized void resetChatOnly(Context ctx) {
+        if (sInst != null) {
+            sInst.teardown(false);
+            sInst = null;
+        }
+        sChatListener = null;
+        sHostActivity = null;
+    }
+
     public static synchronized void clearSession(Context ctx) {
         if (sInst != null) {
-            sInst.teardown();
+            sInst.teardown(true);
             sInst = null;
         }
         sChatListener = null;
@@ -504,7 +567,7 @@ public final class GeckoKernel {
     }
 
     /** 拆掉当前内核会话与视图（保留进程唯一 GeckoRuntime 以便换号重登后复用） */
-    private void teardown() {
+    private void teardown(boolean clearCookies) {
         mStarted = false;
         mCookiesDone = false;
         mChatReadyNotified = false;
@@ -521,16 +584,19 @@ public final class GeckoKernel {
             mLifecycleCb = null;
         }
         cancelPendingSend();
-        try {
-            if (mBgPort != null) {
-                org.json.JSONObject clear = new org.json.JSONObject();
-                clear.put("cmd", "clearCookies");
-                mBgPort.postMessage(clear);
-                mBgPort = null;
+        if (clearCookies) {
+            try {
+                WebExtension.Port p = mBgPort != null ? mBgPort : sSharedBgPort;
+                if (p != null) {
+                    org.json.JSONObject clear = new org.json.JSONObject();
+                    clear.put("cmd", "clearCookies");
+                    p.postMessage(clear);
+                }
+            } catch (Throwable t) {
+                AppLog.i(TAG, "通知扩展清 cookie 失败: " + t);
             }
-        } catch (Throwable t) {
-            AppLog.i(TAG, "通知扩展清 cookie 失败: " + t);
         }
+        mBgPort = null;
         mContentPort = null;
         mExt = null;
         mPending.clear();
@@ -609,24 +675,14 @@ public final class GeckoKernel {
                 AppLog.i(TAG, "getWebExtensionController() == null（引擎没起来）");
                 return true;
             }
-            // 内置扩展：ensureBuiltIn 幂等（重启不会叠份），且**不需要签名**
-            mRuntime.getWebExtensionController().ensureBuiltIn(EXT_LOCATION, EXT_ID).then(
-                    new GeckoResult.OnValueListener<WebExtension, Void>() {
-                        @Override
-                        public GeckoResult<Void> onValue(WebExtension ext) {
-                            mExt = ext;
-                            AppLog.i(TAG, "扩展就绪 id=" + (ext == null ? "null" : ext.id));
-                            bindDelegate(ext);
-                            return null;
-                        }
-                    },
-                    new GeckoResult.OnExceptionListener<Void>() {
-                        @Override
-                        public GeckoResult<Void> onException(Throwable e) {
-                            AppLog.i(TAG, "扩展安装失败: " + e);
-                            return null;
-                        }
-                    });
+            ensureSharedExtension(mRuntime);
+            if (sSharedExt != null) {
+                mExt = sSharedExt;
+            }
+            if (sSharedBgPort != null) {
+                mBgPort = sSharedBgPort;
+                postCookies();
+            }
 
             // ⚠️ 不能干等扩展回调再开页面：background 要有页面/会话才真正跑起来，
             //    避免 background 等待会话与宿主等待 bgReady 形成启动死锁。
@@ -646,7 +702,41 @@ public final class GeckoKernel {
         }
     }
 
-    private void bindDelegate(WebExtension ext) {
+    private static synchronized void ensureSharedExtension(GeckoRuntime runtime) {
+        if (runtime == null || runtime.getWebExtensionController() == null) return;
+        if (sSharedExt != null) {
+            bindStaticDelegate(sSharedExt);
+            return;
+        }
+        if (sExtEnsuring) return;
+        sExtEnsuring = true;
+        runtime.getWebExtensionController().ensureBuiltIn(EXT_LOCATION, EXT_ID).then(
+                new GeckoResult.OnValueListener<WebExtension, Void>() {
+                    @Override
+                    public GeckoResult<Void> onValue(WebExtension ext) {
+                        synchronized (GeckoKernel.class) {
+                            sExtEnsuring = false;
+                            sSharedExt = ext;
+                            if (sInst != null) sInst.mExt = ext;
+                        }
+                        AppLog.i(TAG, "扩展就绪 id=" + (ext == null ? "null" : ext.id));
+                        bindStaticDelegate(ext);
+                        return null;
+                    }
+                },
+                new GeckoResult.OnExceptionListener<Void>() {
+                    @Override
+                    public GeckoResult<Void> onException(Throwable e) {
+                        synchronized (GeckoKernel.class) {
+                            sExtEnsuring = false;
+                        }
+                        AppLog.i(TAG, "扩展安装失败: " + e);
+                        return null;
+                    }
+                });
+    }
+
+    private static void bindStaticDelegate(WebExtension ext) {
         if (ext == null) return;
         ext.setMessageDelegate(new WebExtension.MessageDelegate() {
             @Override
@@ -654,21 +744,48 @@ public final class GeckoKernel {
                 port.setDelegate(new WebExtension.PortDelegate() {
                     @Override
                     public void onPortMessage(Object message, WebExtension.Port p) {
-                        handle(message, p);
+                        handleStatic(message, p);
                     }
-                    // GeckoView 100 的 PortDelegate 无 onPortDisconnect 回调，
-                    //    端口失效只能靠：① 每次整页导航后 content 会重发 contentReady 覆盖；
-                    //    ② 下发时 try/catch，失败即返回 null 回落 WebView。
                 });
             }
 
             @Override
             public GeckoResult<Object> onMessage(String nativeApp, Object message,
                                                  WebExtension.MessageSender sender) {
-                handle(message, null);
+                handleStatic(message, null);
                 return null;
             }
         }, NATIVE_APP);
+    }
+
+    private static void handleStatic(Object raw, WebExtension.Port from) {
+        JSONObject msg = asJson(raw);
+        if (msg == null) return;
+        String t = msg.optString("type", "");
+        if ("bgReady".equals(t) && from != null) {
+            sSharedBgPort = from;
+            LoginBridgeListener ll = sLoginListener;
+            if (ll != null) ll.onBgPortReady();
+        } else if ("cookiesSnapshot".equals(t)) {
+            LoginBridgeListener ll = sLoginListener;
+            if (ll != null) ll.onCookiesSnapshot(msg.optString("cookieHeader", ""));
+            return;
+        } else if ("cookiesCleared".equals(t)) {
+            LoginBridgeListener ll = sLoginListener;
+            if (ll != null) ll.onCookiesCleared();
+            return;
+        } else if ("loginFit".equals(t)) {
+            LoginBridgeListener ll = sLoginListener;
+            if (ll != null) ll.onLoginFitReport(msg.optString("info", ""));
+            return;
+        }
+        GeckoKernel inst;
+        synchronized (GeckoKernel.class) {
+            inst = sInst;
+        }
+        if (inst != null) {
+            inst.handle(raw, from);
+        }
     }
 
     /** 每 5 秒报一次内核状态（排查用，只进 AppLog；teardown 时立即停止，不泄漏定时器） */

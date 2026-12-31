@@ -135,4 +135,14 @@ public class V096ParsersAndUpdaterTest {
         assertEquals("https://www.douyin.com/aweme/v1/play/?video_id=ok",
                 DouyinFeedParser.urlFromAddr(addr, "1001"));
     }
+
+    @Test
+    public void parsesApkUpdaterContentRangeHeaders() {
+        assertEquals(1024L, ApkUpdater.parseContentRangeStart("bytes 1024-2047/4096"));
+        assertEquals(4096L, ApkUpdater.parseContentRangeTotal("bytes 1024-2047/4096"));
+        assertEquals(0L, ApkUpdater.parseContentRangeStart("bytes 0-999/*"));
+        assertEquals(-1L, ApkUpdater.parseContentRangeTotal("bytes 0-999/*"));
+        assertEquals(-1L, ApkUpdater.parseContentRangeStart("items 0-10/20"));
+        assertEquals(-1L, ApkUpdater.parseContentRangeStart(null));
+    }
 }

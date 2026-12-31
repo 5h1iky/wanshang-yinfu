@@ -61,6 +61,14 @@ function connect() {
       queue.push(msg);
       return;
     }
+    if (msg.cmd === 'loginCmd') {
+      queue.push(msg);
+      return;
+    }
+    if (msg.cmd === 'getCookies') {
+      exportCookies(msg.reqId || '');
+      return;
+    }
     if (msg.cmd === 'chatFetch') {
       chatFetch();
       return;
@@ -192,6 +200,43 @@ function applyCookiesNow(list) {
   next();
 }
 
+/** 导出 .douyin.com 域完整 Cookie 串（含 httpOnly 的 sessionid），供内核登录态验真与持久化 */
+function exportCookies(reqId) {
+  try {
+    browser.cookies.getAll({ domain: 'douyin.com' }).then(function (list) {
+      var map = {};
+      var arr = list || [];
+      for (var i = 0; i < arr.length; i++) {
+        var c = arr[i];
+        if (!c || !c.name) continue;
+        var prev = map[c.name];
+        var isWild = !!(c.domain && c.domain.charAt(0) === '.');
+        if (!prev || isWild) {
+          map[c.name] = { value: String(c.value || ''), wild: isWild };
+        }
+      }
+      var pairs = [];
+      var hasSid = false;
+      Object.keys(map).forEach(function (k) {
+        var v = map[k].value;
+        if (k === 'sessionid' && v.length > 0) hasSid = true;
+        pairs.push(k + '=' + v);
+      });
+      toNative({
+        type: 'cookiesSnapshot',
+        reqId: String(reqId || ''),
+        hasSid: hasSid,
+        count: pairs.length,
+        cookieHeader: pairs.join('; ')
+      });
+    }, function () {
+      toNative({ type: 'cookiesSnapshot', reqId: String(reqId || ''), hasSid: false, count: 0, cookieHeader: '' });
+    });
+  } catch (e) {
+    toNative({ type: 'cookiesSnapshot', reqId: String(reqId || ''), hasSid: false, count: 0, cookieHeader: '' });
+  }
+}
+
 /** 退出登录时清理 .douyin.com 及相关子域下的全部 Cookie */
 function clearCookies() {
   var domains = ['.douyin.com', 'www.douyin.com', 'imapi.douyin.com'];
@@ -306,6 +351,11 @@ browser.runtime.onMessage.addListener(function (msg, sender) {
           toNative(msg.payload);
         } catch (e) { /* ignore */ }
       }
+      return Promise.resolve({ ok: true });
+    case 'loginFit':
+      try {
+        toNative({ type: 'loginFit', info: String(msg.info || '') });
+      } catch (e) { /* ignore */ }
       return Promise.resolve({ ok: true });
     case 'savePendingAction':
       pendingAction = msg.action || null;

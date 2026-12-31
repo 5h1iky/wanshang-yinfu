@@ -130,7 +130,8 @@ public final class LoginManager {
     /**
      * 清理上一账号残留的运行时凭证与缓存（供网页扫码新登录与粘贴 Cookie 换号共用）。
      */
-    private static void clearPreviousAccountRuntime(Context ctx, boolean clearWebStorage) {
+    private static void clearPreviousAccountRuntime(Context ctx, boolean clearWebStorage,
+                                                    boolean clearGeckoCookies) {
         try {
             com.dywatch.app.net.NetClients.clearCachedTtwid();
         } catch (Throwable ignored) {}
@@ -148,7 +149,11 @@ public final class LoginManager {
                 android.webkit.WebStorage.getInstance().deleteAllData();
             } catch (Throwable ignored) {}
         }
-        clearKernelSession(ctx);
+        if (clearGeckoCookies) {
+            clearKernelSession(ctx);
+        } else {
+            resetKernelChatOnly(ctx);
+        }
     }
 
     /**
@@ -156,9 +161,38 @@ public final class LoginManager {
      */
     public static void applyWebLoginSession(Context ctx, String cookieHeader) {
         if (ctx == null || cookieHeader == null || cookieHeader.isEmpty()) return;
-        clearPreviousAccountRuntime(ctx, false);
+        clearPreviousAccountRuntime(ctx, false, true);
         saveCookies(ctx, cookieHeader);
         setVerified(ctx, true);
+    }
+
+    /**
+     * 内核（GeckoView）登录校验通过后落盘会话：保留 Gecko 内刚刚登录成功的新 Cookie，
+     * 仅释放旧聊天会话，并同步将新会话写入本地存储与系统 WebView CookieManager 以便备用通道复用。
+     */
+    public static void applyKernelLoginSession(Context ctx, String cookieHeader) {
+        if (ctx == null || cookieHeader == null || cookieHeader.isEmpty()) return;
+        clearPreviousAccountRuntime(ctx, true, false);
+
+        SharedPreferences sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE);
+        sp.edit()
+                .putString(KEY_COOKIES, cookieHeader)
+                .putBoolean(KEY_VERIFIED, true)
+                .apply();
+
+        try {
+            final CookieManager cm = CookieManager.getInstance();
+            cm.setAcceptCookie(true);
+            final String headerCopy = cookieHeader;
+            cm.removeAllCookies(new android.webkit.ValueCallback<Boolean>() {
+                @Override
+                public void onReceiveValue(Boolean ignored) {
+                    writeCookiesToManager(cm, headerCopy);
+                }
+            });
+        } catch (Throwable t) {
+            AppLog.i("login", "内核登录同步 WebView Cookie 失败: " + t.getClass().getSimpleName());
+        }
     }
 
     /**
@@ -167,7 +201,7 @@ public final class LoginManager {
      */
     public static void applyPastedSession(Context ctx, String cookieHeader) {
         if (ctx == null || cookieHeader == null || cookieHeader.isEmpty()) return;
-        clearPreviousAccountRuntime(ctx, true);
+        clearPreviousAccountRuntime(ctx, true, true);
 
         SharedPreferences sp = ctx.getSharedPreferences(PREF, Context.MODE_PRIVATE);
         sp.edit()
@@ -254,6 +288,17 @@ public final class LoginManager {
      * 清三样：Gecko 的 cookie / site data、内置扩展写进去的 cookie、常驻的 GeckoRuntime。
      * 任何一步失败都只记日志——退出登录的主目标是"cookie 与备份没了"，内核是尽力而为。
      */
+    private static void resetKernelChatOnly(Context ctx) {
+        try {
+            Class<?> c = Class.forName("com.dywatch.app.kernel.GeckoKernel");
+            c.getMethod("resetChatOnly", Context.class).invoke(null, ctx);
+        } catch (ClassNotFoundException e) {
+            // webview 变体：没有内核，正常
+        } catch (Throwable t) {
+            AppLog.i("login", "内核登录重置旧聊天会话失败: " + t.getClass().getSimpleName());
+        }
+    }
+
     private static void clearKernelSession(Context ctx) {
         try {
             Class<?> c = Class.forName("com.dywatch.app.kernel.GeckoKernel");

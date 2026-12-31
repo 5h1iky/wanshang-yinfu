@@ -6,6 +6,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
 import android.view.View;
+import android.view.WindowManager;
 import android.widget.Button;
 import android.widget.ProgressBar;
 import android.widget.TextView;
@@ -89,8 +90,24 @@ public class UpdateActivity extends UiActivity {
     }
 
     @Override
+    protected boolean keepScreenOnWhileVisible() {
+        return mDownloadHandle != null;
+    }
+
+    private void updateKeepScreenOn(boolean downloading) {
+        if (downloading) {
+            getWindow().addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        } else {
+            getWindow().clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
+        }
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
+        if (mDownloadHandle != null) {
+            updateKeepScreenOn(true);
+        }
         if (mPendingInstallAfterPerm && mReadyApk != null && mReadyApk.isFile()) {
             mPendingInstallAfterPerm = false;
             if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O
@@ -102,6 +119,7 @@ public class UpdateActivity extends UiActivity {
 
     @Override
     protected void onDestroy() {
+        updateKeepScreenOn(false);
         if (mDownloadHandle != null) {
             mDownloadHandle.cancel();
             mDownloadHandle = null;
@@ -129,7 +147,8 @@ public class UpdateActivity extends UiActivity {
                 cached = ApkUpdater.findValidCachedApk(
                         UpdateActivity.this, info, BuildConfig.FLAVOR);
                 if (cached == null) {
-                    ApkUpdater.cleanupOldApks(UpdateActivity.this, null);
+                    ApkUpdater.cleanupOldApks(UpdateActivity.this,
+                            ApkUpdater.safeApkFileName(info.version, BuildConfig.FLAVOR));
                 }
             }
             final File finalCached = cached;
@@ -186,10 +205,17 @@ public class UpdateActivity extends UiActivity {
         if (mReadyApk != null && mReadyApk.isFile()) {
             mPrimaryBtn.setText("立即安装 v" + mLatestInfo.version);
         } else {
+            long partial = ApkUpdater.partialDownloadedBytes(this, mLatestInfo, BuildConfig.FLAVOR);
             String sizeText = ApkUpdater.formatSize(mLatestInfo.apkSize);
-            mPrimaryBtn.setText(sizeText.isEmpty()
-                    ? "下载更新 v" + mLatestInfo.version
-                    : "下载更新（" + sizeText + "）");
+            if (partial > 0L) {
+                mPrimaryBtn.setText(sizeText.isEmpty()
+                        ? "继续下载（已下 " + ApkUpdater.formatSize(partial) + "）"
+                        : "继续下载（" + ApkUpdater.formatSize(partial) + " / " + sizeText + "）");
+            } else {
+                mPrimaryBtn.setText(sizeText.isEmpty()
+                        ? "下载更新 v" + mLatestInfo.version
+                        : "下载更新（" + sizeText + "）");
+            }
         }
     }
 
@@ -216,6 +242,7 @@ public class UpdateActivity extends UiActivity {
         mProgressText.setText("正在连接…");
         mBytesText.setText(ApkUpdater.formatSize(mLatestInfo.apkSize));
         mRouteBtn.setEnabled(false);
+        updateKeepScreenOn(true);
 
         mDownloadHandle = ApkUpdater.download(this, mLatestInfo, BuildConfig.FLAVOR, mRouteIndex,
                 new ApkUpdater.Callback() {
@@ -242,6 +269,7 @@ public class UpdateActivity extends UiActivity {
                     public void onCompleted(final File apkFile) {
                         runOnUiThread(() -> {
                             mDownloadHandle = null;
+                            updateKeepScreenOn(false);
                             mRouteBtn.setEnabled(true);
                             if (isFinishing() || isDestroyed()) return;
                             mReadyApk = apkFile;
@@ -256,6 +284,7 @@ public class UpdateActivity extends UiActivity {
                     public void onCancelled() {
                         runOnUiThread(() -> {
                             mDownloadHandle = null;
+                            updateKeepScreenOn(false);
                             mRouteBtn.setEnabled(true);
                             if (isFinishing() || isDestroyed()) return;
                             refreshActionUi();
@@ -267,6 +296,7 @@ public class UpdateActivity extends UiActivity {
                     public void onError(final String message) {
                         runOnUiThread(() -> {
                             mDownloadHandle = null;
+                            updateKeepScreenOn(false);
                             mRouteBtn.setEnabled(true);
                             if (isFinishing() || isDestroyed()) return;
                             refreshActionUi();

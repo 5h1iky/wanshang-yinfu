@@ -29,13 +29,19 @@
 -keepnames class com.dywatch.app.sign.** { *; }
 -keepnames class com.dywatch.app.web.** { *; }
 
-# kernel 变体反射接入点（KernelSeam / ChatPorts 按类与方法名反射调用）
+# kernel 变体反射接入点（KernelSeam / ChatPorts / LoginManager 按类与方法名反射调用）
 -keep class com.dywatch.app.kernel.KernelSeam$Callback { *; }
+-keep class com.dywatch.app.kernel.KernelSeam$LoginCallback { *; }
+-keep class com.dywatch.app.kernel.KernelSeam$LoginController { *; }
 -keep class com.dywatch.app.kernel.GeckoKernel {
-    public static void action(android.content.Context, java.lang.String, java.lang.String, com.dywatch.app.kernel.KernelSeam$Callback);
-    public static void setDebugVisible(android.app.Activity, boolean);
+    public static java.lang.String action(android.content.Context, java.lang.String, java.lang.String, boolean, com.dywatch.app.kernel.KernelSeam$Callback);
+    public static void setDebugVisible(android.content.Context, boolean);
     public static void clearSession(android.content.Context);
+    public static void resetChatOnly(android.content.Context);
 }
 -keep class com.dywatch.app.kernel.KernelChatPort {
-    public <init>(android.app.Activity, com.dywatch.app.chat.ChatPort$Callbacks);
+    public <init>(android.app.Activity, com.dywatch.app.chat.ChatEngine$Listener);
+}
+-keep class com.dywatch.app.kernel.KernelLoginHost {
+    public <init>(android.app.Activity, android.view.ViewGroup, com.dywatch.app.kernel.KernelSeam$LoginCallback);
 }

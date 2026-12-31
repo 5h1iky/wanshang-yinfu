@@ -4,6 +4,7 @@ import android.content.Context;
 import android.content.Intent;
 import android.net.Uri;
 import android.os.Build;
+import android.os.PowerManager;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -43,6 +44,9 @@ public final class ApkUpdater {
     private static final String DIR_NAME = "updates";
     private static final long MAX_APK_BYTES = 150L * 1024L * 1024L;
     private static final int MAX_SUMS_BYTES = 32 * 1024;
+    private static final int MAX_RESUME_RETRIES = 3;
+    private static final long[] RETRY_BACKOFF_MS = { 1500L, 3000L, 5000L };
+    private static final long WAKE_LOCK_TIMEOUT_MS = 15L * 60L * 1000L;
     private static final char[] HEX = "0123456789abcdef".toCharArray();
 
     public static final int ROUTE_DIRECT = 0;
@@ -175,19 +179,64 @@ public final class ApkUpdater {
         return dir;
     }
 
-    /** 清理过期安装包与残余临时文件，避免长期占用手表有限存储 */
+    /** 清理过期安装包与残余临时文件，保留目标版本安装包及其断点续传 .part 文件 */
     public static void cleanupOldApks(Context ctx, @Nullable String keepFileName) {
         try {
             File dir = updatesDir(ctx);
             File[] files = dir.listFiles();
             if (files == null) return;
+            String keepPart = (keepFileName == null || keepFileName.isEmpty())
+                    ? null : (keepFileName + ".part");
             for (File f : files) {
                 if (!f.isFile()) continue;
-                if (keepFileName != null && keepFileName.equals(f.getName())) continue;
+                String name = f.getName();
+                if (keepFileName != null && keepFileName.equals(name)) continue;
+                if (keepPart != null && keepPart.equals(name)) continue;
                 //noinspection ResultOfMethodCallIgnored
                 f.delete();
             }
         } catch (Throwable ignored) {}
+    }
+
+    /** 返回当前版本已缓存的有效断点续传字节数（供 UI 显示「继续下载」） */
+    public static long partialDownloadedBytes(Context ctx, UpdateChecker.UpdateInfo info, String flavor) {
+        if (info == null || info.version == null || info.version.isEmpty()) return 0L;
+        File part = new File(updatesDir(ctx), safeApkFileName(info.version, flavor) + ".part");
+        if (!part.isFile()) return 0L;
+        long len = part.length();
+        if (len < 4L || len > MAX_APK_BYTES) return 0L;
+        if (info.apkSize > 0 && len >= info.apkSize) return 0L;
+        return hasZipMagic(part) ? len : 0L;
+    }
+
+    /** 解析 HTTP 206 Content-Range 起始偏移（如 "bytes 1024-2047/4096" -> 1024，非法返回 -1） */
+    static long parseContentRangeStart(@Nullable String header) {
+        if (header == null) return -1L;
+        String s = header.trim();
+        if (!s.regionMatches(true, 0, "bytes ", 0, 6)) return -1L;
+        int dash = s.indexOf('-', 6);
+        if (dash <= 6) return -1L;
+        try {
+            long start = Long.parseLong(s.substring(6, dash).trim());
+            return start >= 0L ? start : -1L;
+        } catch (NumberFormatException e) {
+            return -1L;
+        }
+    }
+
+    /** 解析 HTTP 206 Content-Range 总字节数（如 "bytes 1024-2047/4096" -> 4096，未知返回 -1） */
+    static long parseContentRangeTotal(@Nullable String header) {
+        if (header == null) return -1L;
+        int slash = header.lastIndexOf('/');
+        if (slash < 0 || slash + 1 >= header.length()) return -1L;
+        String tail = header.substring(slash + 1).trim();
+        if ("*".equals(tail)) return -1L;
+        try {
+            long total = Long.parseLong(tail);
+            return total > 0L ? total : -1L;
+        } catch (NumberFormatException e) {
+            return -1L;
+        }
     }
 
     /** 检查是否已存在完整的同版本缓存安装包（避免重复消耗流量） */
@@ -236,117 +285,226 @@ public final class ApkUpdater {
             cb.onError("未找到可用的安装包地址");
             return;
         }
+        PowerManager.WakeLock wakeLock = acquireDownloadWakeLock(app);
         String fileName = safeApkFileName(info.version, flavor);
         File dir = updatesDir(app);
         File target = new File(dir, fileName);
         File part = new File(dir, fileName + ".part");
-        //noinspection ResultOfMethodCallIgnored
-        part.delete();
+        boolean deletePartOnExit = false;
 
-        String expectedSha = info.apkSha256 == null ? "" : info.apkSha256.trim().toLowerCase(Locale.US);
-        if (expectedSha.isEmpty() && info.sumsUrl != null && !info.sumsUrl.isEmpty()
-                && info.apkName != null && !info.apkName.isEmpty()) {
-            expectedSha = fetchSha256FromSums(info.sumsUrl, info.apkName, routeIndex, handle);
-            if (handle.isCancelled()) {
-                cb.onCancelled();
-                return;
-            }
-        }
-
-        String url = buildDownloadUrl(info.apkUrl, routeIndex);
-        AppLog.i(TAG, "开始应用内下载 route=" + routeLabel(routeIndex) + " file=" + fileName);
-        Request req = new Request.Builder()
-                .url(url)
-                .header("User-Agent", "wanshang-yinfu")
-                .build();
-        Call call = CLIENT.newCall(req);
-        handle.attachCall(call);
-
-        boolean completed = false;
-        try (Response resp = call.execute()) {
-            if (handle.isCancelled()) {
-                cb.onCancelled();
-                return;
-            }
-            if (!resp.isSuccessful()) {
-                cb.onError("下载失败（HTTP " + resp.code() + "），可切换线路重试");
-                return;
-            }
-            ResponseBody body = resp.body();
-            if (body == null) {
-                cb.onError("下载响应为空，请稍后重试");
-                return;
-            }
-            long total = body.contentLength();
-            if (total <= 0 && info.apkSize > 0) total = info.apkSize;
-            if (total > MAX_APK_BYTES) {
-                cb.onError("安装包体积异常，已中止下载");
-                return;
+        try {
+            String expectedSha = info.apkSha256 == null ? "" : info.apkSha256.trim().toLowerCase(Locale.US);
+            if (expectedSha.isEmpty() && info.sumsUrl != null && !info.sumsUrl.isEmpty()
+                    && info.apkName != null && !info.apkName.isEmpty()) {
+                expectedSha = fetchSha256FromSums(info.sumsUrl, info.apkName, routeIndex, handle);
+                if (handle.isCancelled()) {
+                    deletePartOnExit = true;
+                    cb.onCancelled();
+                    return;
+                }
             }
 
-            MessageDigest md = MessageDigest.getInstance("SHA-256");
-            byte[] buf = new byte[16 * 1024];
-            byte[] headerBuf = new byte[4];
-            int headerLen = 0;
+            String url = buildDownloadUrl(info.apkUrl, routeIndex);
+            AppLog.i(TAG, "开始应用内下载 route=" + routeLabel(routeIndex) + " file=" + fileName);
+
             long downloaded = 0L;
-            long lastReportMs = 0L;
-            boolean checkedHeader = false;
+            long total = info.apkSize;
+            boolean streamCompleted = false;
 
-            try (InputStream in = body.byteStream();
-                 FileOutputStream fos = new FileOutputStream(part)) {
-                int n;
-                while ((n = in.read(buf)) >= 0) {
+            for (int attempt = 0; attempt <= MAX_RESUME_RETRIES; attempt++) {
+                if (handle.isCancelled()) {
+                    deletePartOnExit = true;
+                    cb.onCancelled();
+                    return;
+                }
+                long resumeFrom = 0L;
+                if (part.isFile() && part.length() >= 4L && part.length() <= MAX_APK_BYTES
+                        && hasZipMagic(part)
+                        && (info.apkSize <= 0 || part.length() < info.apkSize)) {
+                    resumeFrom = part.length();
+                } else if (part.exists()) {
+                    // 清理损坏或不可续传的残留片段
+                    //noinspection ResultOfMethodCallIgnored
+                    part.delete();
+                }
+
+                Request.Builder rb = new Request.Builder()
+                        .url(url)
+                        .header("User-Agent", "wanshang-yinfu");
+                if (resumeFrom > 0L) {
+                    rb.header("Range", "bytes=" + resumeFrom + "-");
+                    AppLog.i(TAG, "断点续传 attempt=" + attempt + " from=" + resumeFrom);
+                }
+                Call call = CLIENT.newCall(rb.build());
+                handle.attachCall(call);
+
+                try (Response resp = call.execute()) {
                     if (handle.isCancelled()) {
+                        deletePartOnExit = true;
+                        cb.onCancelled();
+                        return;
+                    }
+                    int code = resp.code();
+                    if (code == 416) {
+                        if (info.apkSize > 0 && resumeFrom == info.apkSize) {
+                            downloaded = resumeFrom;
+                            total = info.apkSize;
+                            streamCompleted = true;
+                            break;
+                        }
+                        //noinspection ResultOfMethodCallIgnored
+                        part.delete();
+                        continue;
+                    }
+                    if (code != 200 && code != 206) {
+                        if (code >= 500 && attempt < MAX_RESUME_RETRIES) {
+                            if (!sleepCancelable(handle, RETRY_BACKOFF_MS[attempt])) {
+                                deletePartOnExit = true;
+                                cb.onCancelled();
+                                return;
+                            }
+                            continue;
+                        }
+                        cb.onError("下载失败（HTTP " + code + "），可切换线路重试");
+                        return;
+                    }
+                    ResponseBody body = resp.body();
+                    if (body == null) {
+                        cb.onError("下载响应为空，请稍后重试");
+                        return;
+                    }
+
+                    boolean append = false;
+                    if (code == 206 && resumeFrom > 0L) {
+                        long rangeStart = parseContentRangeStart(resp.header("Content-Range"));
+                        long rangeTotal = parseContentRangeTotal(resp.header("Content-Range"));
+                        if (rangeStart == resumeFrom) {
+                            append = true;
+                            downloaded = resumeFrom;
+                            if (rangeTotal > 0L) total = rangeTotal;
+                            else if (body.contentLength() > 0L) total = resumeFrom + body.contentLength();
+                        }
+                    }
+                    if (!append) {
+                        downloaded = 0L;
+                        long cl = body.contentLength();
+                        if (cl > 0L) total = cl;
+                        else if (info.apkSize > 0L) total = info.apkSize;
+                    }
+                    if (total > MAX_APK_BYTES) {
+                        deletePartOnExit = true;
+                        cb.onError("安装包体积异常，已中止下载");
+                        return;
+                    }
+
+                    byte[] buf = new byte[16 * 1024];
+                    byte[] headerBuf = new byte[4];
+                    int headerLen = 0;
+                    boolean checkedHeader = append;
+                    long lastReportMs = 0L;
+                    if (append) {
+                        cb.onProgress(downloaded, total);
+                    }
+
+                    try (InputStream in = body.byteStream();
+                         FileOutputStream fos = new FileOutputStream(part, append)) {
+                        int n;
+                        while ((n = in.read(buf)) >= 0) {
+                            if (handle.isCancelled()) {
+                                deletePartOnExit = true;
+                                cb.onCancelled();
+                                return;
+                            }
+                            if (!checkedHeader) {
+                                int take = Math.min(4 - headerLen, n);
+                                System.arraycopy(buf, 0, headerBuf, headerLen, take);
+                                headerLen += take;
+                                if (headerLen == 4) {
+                                    checkedHeader = true;
+                                    if (headerBuf[0] != 0x50 || headerBuf[1] != 0x4B
+                                            || headerBuf[2] != 0x03 || headerBuf[3] != 0x04) {
+                                        deletePartOnExit = true;
+                                        cb.onError("下载到的文件格式无效，请切换线路重试");
+                                        return;
+                                    }
+                                }
+                            }
+                            downloaded += n;
+                            if (downloaded > MAX_APK_BYTES) {
+                                deletePartOnExit = true;
+                                cb.onError("安装包超出大小上限，已中止下载");
+                                return;
+                            }
+                            fos.write(buf, 0, n);
+                            long now = System.currentTimeMillis();
+                            if (now - lastReportMs >= 150L) {
+                                lastReportMs = now;
+                                cb.onProgress(downloaded, total);
+                            }
+                        }
+                        fos.flush();
+                    }
+
+                    if (handle.isCancelled()) {
+                        deletePartOnExit = true;
                         cb.onCancelled();
                         return;
                     }
                     if (!checkedHeader) {
-                        int take = Math.min(4 - headerLen, n);
-                        System.arraycopy(buf, 0, headerBuf, headerLen, take);
-                        headerLen += take;
-                        if (headerLen == 4) {
-                            checkedHeader = true;
-                            if (headerBuf[0] != 0x50 || headerBuf[1] != 0x4B
-                                    || headerBuf[2] != 0x03 || headerBuf[3] != 0x04) {
-                                cb.onError("下载到的文件格式无效，请切换线路重试");
-                                return;
-                            }
-                        }
-                    }
-                    downloaded += n;
-                    if (downloaded > MAX_APK_BYTES) {
-                        cb.onError("安装包超出大小上限，已中止下载");
+                        deletePartOnExit = true;
+                        cb.onError("下载到的文件格式无效，请切换线路重试");
                         return;
                     }
-                    md.update(buf, 0, n);
-                    fos.write(buf, 0, n);
-                    long now = System.currentTimeMillis();
-                    if (now - lastReportMs >= 150L) {
-                        lastReportMs = now;
-                        cb.onProgress(downloaded, total);
+                    if (total > 0L && downloaded < total && attempt < MAX_RESUME_RETRIES) {
+                        AppLog.i(TAG, "流提前结束（" + downloaded + "/" + total + "），准备自动续传");
+                        if (!sleepCancelable(handle, RETRY_BACKOFF_MS[attempt])) {
+                            deletePartOnExit = true;
+                            cb.onCancelled();
+                            return;
+                        }
+                        continue;
                     }
+                    streamCompleted = true;
+                    break;
+                } catch (IOException e) {
+                    if (handle.isCancelled()) {
+                        deletePartOnExit = true;
+                        cb.onCancelled();
+                        return;
+                    }
+                    AppLog.i(TAG, "应用内下载中断 attempt=" + attempt + ": "
+                            + e.getClass().getSimpleName());
+                    if (attempt < MAX_RESUME_RETRIES) {
+                        if (!sleepCancelable(handle, RETRY_BACKOFF_MS[attempt])) {
+                            deletePartOnExit = true;
+                            cb.onCancelled();
+                            return;
+                        }
+                        continue;
+                    }
+                    cb.onError("网络连接中断（已保留下载进度，可点击重试继续）");
+                    return;
                 }
-                fos.flush();
             }
 
-            if (handle.isCancelled()) {
-                cb.onCancelled();
+            if (!streamCompleted) {
+                cb.onError("网络连接中断（已保留下载进度，可点击重试继续）");
                 return;
             }
-            if (!checkedHeader) {
-                cb.onError("下载到的文件格式无效，请切换线路重试");
-                return;
-            }
+
             cb.onProgress(downloaded, total > 0 ? total : downloaded);
 
-            if (downloaded < 64 * 1024L || (info.apkSize > 0 && downloaded != info.apkSize)) {
+            if (downloaded < 64 * 1024L || (info.apkSize > 0 && downloaded != info.apkSize)
+                    || !hasZipMagic(part)) {
+                deletePartOnExit = true;
                 cb.onError("安装包不完整，请重试");
                 return;
             }
             if (!expectedSha.isEmpty()) {
-                String actualSha = toHex(md.digest());
+                String actualSha = computeFileSha256(part);
                 if (!expectedSha.equalsIgnoreCase(actualSha)) {
                     AppLog.i(TAG, "安装包完整性校验不匹配，已删除临时文件");
+                    deletePartOnExit = true;
                     cb.onError("安装包不完整，请切换线路重试");
                     return;
                 }
@@ -356,26 +514,63 @@ public final class ApkUpdater {
                 target.delete();
             }
             if (!part.renameTo(target)) {
+                deletePartOnExit = true;
                 cb.onError("保存安装包失败，请检查可用空间");
                 return;
             }
-            completed = true;
             cleanupOldApks(app, fileName);
             AppLog.i(TAG, "应用内更新下载完成 bytes=" + downloaded);
             cb.onCompleted(target);
         } catch (Exception e) {
             if (handle.isCancelled()) {
+                deletePartOnExit = true;
                 cb.onCancelled();
                 return;
             }
             AppLog.i(TAG, "应用内下载异常: " + e.getClass().getSimpleName());
-            cb.onError("网络连接中断，可切换线路后重试");
+            cb.onError("下载异常，可切换线路后重试");
         } finally {
-            if (!completed) {
+            if (deletePartOnExit) {
                 //noinspection ResultOfMethodCallIgnored
                 part.delete();
             }
+            releaseWakeLockQuietly(wakeLock);
         }
+    }
+
+    @Nullable
+    private static PowerManager.WakeLock acquireDownloadWakeLock(Context app) {
+        try {
+            PowerManager pm = (PowerManager) app.getSystemService(Context.POWER_SERVICE);
+            if (pm == null) return null;
+            PowerManager.WakeLock wl = pm.newWakeLock(
+                    PowerManager.PARTIAL_WAKE_LOCK, "dywatch:apk_download");
+            wl.setReferenceCounted(false);
+            wl.acquire(WAKE_LOCK_TIMEOUT_MS);
+            return wl;
+        } catch (Throwable ignored) {
+            return null;
+        }
+    }
+
+    private static void releaseWakeLockQuietly(@Nullable PowerManager.WakeLock wl) {
+        if (wl == null) return;
+        try {
+            if (wl.isHeld()) wl.release();
+        } catch (Throwable ignored) {}
+    }
+
+    private static boolean sleepCancelable(DownloadHandle handle, long ms) {
+        long deadline = System.currentTimeMillis() + ms;
+        while (System.currentTimeMillis() < deadline) {
+            if (handle.isCancelled()) return false;
+            try {
+                Thread.sleep(Math.min(200L, Math.max(10L, deadline - System.currentTimeMillis())));
+            } catch (InterruptedException e) {
+                return !handle.isCancelled();
+            }
+        }
+        return !handle.isCancelled();
     }
 
     private static String fetchSha256FromSums(String sumsUrl, String apkName,
