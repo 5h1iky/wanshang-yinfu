@@ -2,18 +2,31 @@
 
 本文件按 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 约定记录腕上音符（dywatch）的主要变更。
 
-## [0.9.5fix2] - 2026-12-31
+## [0.9.6] - 2026-12-31
+
+### Added
+- **手机端先登录 → 一键同步到手表**：
+  - 手机全屏主界面与登录浮窗新增「同步登录到手表」两步引导（`SyncToWatchActivity`）：手机大屏直接完成抖音网页登录（不再强制套用手表白底二维码放大遮罩，支持验证码 / 密码 / 扫码），登录成功后自动返回并后台静默预提取聊天发送凭证（`ImCreds`）；
+  - 第 2 步支持三种纯 Java 零 `.so` 局域网直传方式：使用内置系统相机 + `zxing:core` 扫码一键同步（`QrScanActivity`）、UDP 局域网自动发现附近手表 + 输入 6 位配对码（`LanPairDiscovery` + `LanSyncClient`），或手动输入 `IP:端口` 兜底；
+  - 手表端「登录 → 手机同步登录」（`LanCookieLoginDialog` + `LanCookieServer`）同时展示同步二维码与 6 位配对码（5 次输错自动锁定），同步 Cookie 时一并写入聊天发送凭证。
+- **应用内下载与安装更新（`ApkUpdater` + `UpdateActivity`）**：检测到新版本后自动按当前变体（`webview` / `kernel`）匹配对应 APK，支持应用内断点流式下载、实时进度条、静默对比 Release `SHA256SUMS.txt` 完整性并经 `FileProvider` 直接拉起系统安装（兼容 Android 5.0–16 及 `REQUEST_INSTALL_PACKAGES` 权限引导）。
+- **图文作品完整浏览（`PhotoPostView`）**：刷视频页原生识别并渲染图文作品，支持左右横滑与左右轻点翻图、页码角标显示、浏览图文时自动临时停用全局右滑返回（切回普通视频立即恢复），以及长按 / 菜单保存当前图片到相册。
+- **刷视频交互与频道全面升级**：
+  - 右侧点赞、收藏、分享等高频操作收纳至简洁「…」更多面板（`FeedMoreDialog`），支持 2×3 网格快捷点赞、收藏、保存视频到本地相册（`VideoSaver`）、查看合集、复制链接与跳转作者主页；
+  - 选片页顶栏支持下拉切换「推荐 / 关注动态 / 8 大垂类频道」（`FeedSourceDialog`）；
+  - 视频合集支持一键打开剧集列表自由选集续播（`MixEpisodesActivity`），作者主页新增合集入口；
+  - 搜索页新增「抖音热搜榜」空态推荐（仅在视频搜索标签下展示并填充，避免切到用户/直播搜索时误触发）。
+- 新增标准发版流程文档 [docs/RELEASE.md](docs/RELEASE.md) 与 0.9.6 规划文档 [docs/v0.9.6-plan.md](docs/v0.9.6-plan.md)。
 
 ### Fixed
-- **紧急修复网页扫码登录确认后无响应的问题**：移除 `LoginActivity` 中要求页面跳回 `www.douyin.com` 才发起会话校验的过严限制；预热完成后只要检测到 `sessionid` 即通过原生 OkHttp（`DouyinApi.fetchSelfIdentity`）直接验真，并保留页内校验兜底；仅在 SSO 页面执行二维码放大脚本、仅当存在旧 `sessionid` 时清理旧 Cookie。
+- **修复网页扫码登录确认后无响应与预热防误触**：移除要求页面跳回 `www.douyin.com` 才校验的过严限制，检测到 `sessionid` 即走原生 OkHttp `profile/self` 验真并保留页内兜底；手表端登录页预热加载期间展示遮罩进度条防止用户误触跳转，验证页面支持自由拖动缩放以防小屏点不到控件。
+- **修复原生私信发送卡顿 / 无法发出**：`CredExtractor` 升级为两阶段提取（阶段 1 访问超轻 `robots.txt` 读取已有 `secure-store`，实机耗时由 >14s 缩短至约 0.8s；阶段 2 退回带 `TouchShield` 的轻量 `/chat` 提前轮询），并在打开会话时静默预热；消除后台 `[imapi] 非文本消息` 高频刷屏日志。
+- **修复图文解析与封面加载**：修正 `DouyinFeedParser` 将 `download_url_list` 误按对象解析的问题，补齐 `image_list` / `image_post_info` 兜底与 `douyinpic.com` Referer 请求头。
+- **修复小屏手表 UI 细节**：修复 `BrowseActivity` 顶栏「推荐 ▾」在 372×430 及 320×380 屏幕下省略为 `...`、按钮底部轻微裁切及双红高亮问题；修复 `FeedMoreDialog` / `FeedSourceDialog` 副标题未居中与底部按钮裁切问题。
 
 ### Changed
-- 适当放宽容易因抖音动态切换 CDN 或域名导致的过严白名单限制（保持隐私保护与防崩溃底线不变）：
-  - `ChatEngine` 恢复允许全部 `*.douyin.com` 子域桥注入；
-  - `CommentImageSaver`、`ImMediaParser` 与 `JsPatchInterceptor` 放宽为放行任意合法 HTTPS CDN 地址（保留流式大小限制、魔数校验与私网地址防护）；
-  - 本地视频代理 `HttpUrlSource` 放行外部 HTTP/HTTPS 节点跳转（保留回环/私网阻断与 128-bit 令牌校验），`network_security_config.xml` 恢复旧系统兼容配置；
-  - `UpdateActivity` 放宽为允许任意合法 HTTPS 更新链接跳转。
-- 新增标准发版流程文档 [docs/RELEASE.md](docs/RELEASE.md)。
+- 适当放宽容易因抖音动态切换 CDN 导致的过严白名单（保持隐私保护、HTTPS 与防 SSRF 底线不变）：`ChatEngine` 允许全部 `*.douyin.com` 子域桥注入；图片保存、私信图床与脚本补丁放行任意合法 HTTPS CDN；本地视频代理放行外部 HTTP/HTTPS 节点跳转（保留回环/私网阻断与 128-bit 令牌）；`UpdateActivity` 允许合法 HTTPS 链接跳转。
+- 设置页「诊断日志」升级为从磁盘读取最近 120 行持久日志并附带当前 IM 凭证就绪状态，便于实机排障。
 
 ---
 

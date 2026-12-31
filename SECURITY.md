@@ -45,9 +45,11 @@ apksigner verify --print-certs wanshang-yinfu-vX.Y.Z-kernel-release.apk
   - 上游拉流仅允许外部 HTTP/HTTPS 地址（兼容部分运营商视频边缘节点跳转），禁用自动重定向并逐跳校验目标主机及解析 IP（阻断回环、私网、链路本地与多播地址，防止 SSRF）。
   - 视频缓存文件统一存储于应用私有内部目录（`getCacheDir()/video-cache`），不再写入外部共享存储。
 - **日志脱敏与防并发损坏**：应用日志（`AppLog`）对文件读写加锁防截断竞态，且仅在 debuggable 构建镜像至 `logcat`；全站日志严禁写入 Cookie 值、账号昵称/uid、配对 URL、带签名图床 URL、私信正文、评论正文或自定义快捷回复正文。
-- **局域网配对登录保护（`LanCookieServer`）**：仅在打开配对弹窗期间临时绑定局域网地址并启用 180 秒倒计时，强制校验 128-bit 常量时间随机令牌（`POST /submit` 仅接受 `X-Pair-Token` 请求头、拒绝 query 参数防跨站提交）、64 KB 请求体上限、有界线程池与单请求超时、响应安全头（`Cache-Control: no-store`、`X-Content-Type-Options: nosniff`、`Content-Security-Policy`），提交一次或关闭弹窗立即停服并关闭活跃连接。
-- **图片下载与存储最小权限（`CommentImageSaver`）**：仅放行受信任 HTTPS 图床地址与 20 MB 单张上限，采用 8 KB 流式临时文件落盘、重定向逐跳防私网 IP 校验及文件魔数 + `Content-Type` 双重严格校验；`WRITE_EXTERNAL_STORAGE` 权限限定 `android:maxSdkVersion="28"`，Android 10+ 使用 `MediaStore` 分区存储免权限写入 `Pictures/DyWatch`。
-- **更新与公告链接保护**：`UpdateChecker` 与 `AnnounceApi` 拒绝非 HTTPS 及 userinfo 伪装 URL 并限制响应体体积，应用内更新下载跳转仅放行官方 GitHub 域名。
+- **局域网同步与配对登录保护（`LanCookieServer` / `LanPairDiscovery` / `LanSyncClient`）**：
+  - 手表接收端仅在打开配对弹窗期间临时绑定局域网地址并启用 180 秒倒计时，同时支持 128-bit 常量时间随机令牌（`X-Pair-Token`）与 6 位随机配对码（`X-Pair-Pin`，累计 5 次错误立即自动锁定拒绝）、64 KB 请求体上限、有界线程池与单请求超时、响应安全头（`Cache-Control: no-store`、`X-Content-Type-Options: nosniff`、`Content-Security-Policy`），提交一次或关闭弹窗立即停服断链。
+  - UDP 局域网自动发现（`LanPairDiscovery`，端口 `45873`）广播与应答载荷严格仅含 `{app, v, host, port, device}`，绝不广播令牌或配对码；手机发送端（`LanSyncClient`）使用原生套接字仅允许连接校验通过的 RFC1918 私有局域网 IPv4 / 回环地址，外网请求保持全 HTTPS 基线不变。
+- **图片/视频保存与应用内更新校验（`CommentImageSaver` / `VideoSaver` / `ApkUpdater`）**：图片下载放行任意合法 HTTPS CDN 地址并限制 20 MB 上限，采用 8 KB 流式临时文件落盘、重定向逐跳防私网 IP 校验及文件魔数 + `Content-Type` 双重严格校验；`WRITE_EXTERNAL_STORAGE` 权限限定 `android:maxSdkVersion="28"`，Android 10+ 使用 `MediaStore` 分区存储免权限写入相册。应用内更新（`ApkUpdater`）仅从 GitHub Release 拉取对应变体 APK，流式下载后静默核验 `SHA256SUMS.txt` 匹配方可通过 `FileProvider` 拉起系统安装。
+- **更新与公告链接保护**：`UpdateChecker` 与 `AnnounceApi` 拒绝非 HTTPS 及 userinfo 伪装 URL 并限制响应体体积，应用内更新允许合法 HTTPS 跳转且内置下载器校验 GitHub 官方发布源与 SHA-256。
 - **原生点赞风控保护（`DouyinApi.diggVideo`，预留接口，当前通过 `ENABLE_NATIVE_DIGG=false` 默认关闭）**：检测到服务端风控响应头（`x-tt-verify-passport-decision`）立即中止并回滚，不做盲目重试；登录失效（`status_code=8/2154`）直接提示重登并由 `LoginManager.markSessionExpired` 同步本地失效标记。
 - **明文传输限制**：`res/xml/network_security_config.xml` 为本地回环地址（`127.0.0.1` / `localhost`）放行明文 HTTP 以供视频缓存代理使用；出站携带 Cookie 的请求由 `CookieHostGuard` 强制要求 HTTPS（`LanCookieServer` 仅作为本机局域网临时配对接收端，不对外发起明文请求）。
 - **退出登录与换号彻底清理**：退出登录或跨号重新登录时统一清除 `SharedPreferences`、进程内 `ttwid` 缓存、WebView Cookie / `WebStorage`、IM 签名凭证、进程内聊天静态缓存、单例 WebView 及 `kernel` 变体会话数据目录。
