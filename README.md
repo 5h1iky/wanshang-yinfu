@@ -95,6 +95,7 @@ keyPassword=***
 ## 文档导航
 
 - 架构设计：[docs/ARCHITECTURE.md](docs/ARCHITECTURE.md)
+- 发版流程：[docs/RELEASE.md](docs/RELEASE.md)
 - 更新日志：[CHANGELOG.md](CHANGELOG.md)
 - 安全与校验：[SECURITY.md](SECURITY.md)
 - 参与贡献：[CONTRIBUTING.md](CONTRIBUTING.md)

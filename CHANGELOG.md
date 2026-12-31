@@ -2,6 +2,21 @@
 
 本文件按 [Keep a Changelog](https://keepachangelog.com/zh-CN/1.1.0/) 约定记录腕上音符（dywatch）的主要变更。
 
+## [0.9.5fix2] - 2026-12-31
+
+### Fixed
+- **紧急修复网页扫码登录确认后无响应的问题**：移除 `LoginActivity` 中要求页面跳回 `www.douyin.com` 才发起会话校验的过严限制；预热完成后只要检测到 `sessionid` 即通过原生 OkHttp（`DouyinApi.fetchSelfIdentity`）直接验真，并保留页内校验兜底；仅在 SSO 页面执行二维码放大脚本、仅当存在旧 `sessionid` 时清理旧 Cookie。
+
+### Changed
+- 适当放宽容易因抖音动态切换 CDN 或域名导致的过严白名单限制（保持隐私保护与防崩溃底线不变）：
+  - `ChatEngine` 恢复允许全部 `*.douyin.com` 子域桥注入；
+  - `CommentImageSaver`、`ImMediaParser` 与 `JsPatchInterceptor` 放宽为放行任意合法 HTTPS CDN 地址（保留流式大小限制、魔数校验与私网地址防护）；
+  - 本地视频代理 `HttpUrlSource` 放行外部 HTTP/HTTPS 节点跳转（保留回环/私网阻断与 128-bit 令牌校验），`network_security_config.xml` 恢复旧系统兼容配置；
+  - `UpdateActivity` 放宽为允许任意合法 HTTPS 更新链接跳转。
+- 新增标准发版流程文档 [docs/RELEASE.md](docs/RELEASE.md)。
+
+---
+
 ## [0.9.5fix1] - 2026-12-27
 
 ### Added

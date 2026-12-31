@@ -35,22 +35,21 @@ apksigner verify --print-certs wanshang-yinfu-vX.Y.Z-kernel-release.apk
   - 五层域名边界显式分层，不混用同一宽松白名单：
     - **出站 Cookie 守卫（`CookieHostGuard`）**：仅放行 5 个 HTTPS 第一方域名（`douyin.com`、`snssdk.com`、`bytedance.com`、`amemv.com`、`ixigua.com`）。
     - **主框架导航白名单（WebView API 21+/24+ 与 GeckoView `NavigationDelegate`）**：仅放行 4 个 HTTPS 导航/验证域名（`douyin.com`、`snssdk.com`、`bytedance.com`、`amemv.com`，拒绝 `ixigua.com`、非 HTTPS 协议及 userinfo 伪装）。
-    - **JS 桥注入白名单**：`ChatEngine` 与 `CredExtractor` 收窄至 `www.douyin.com`，`LoginActivity` 仅限 `*.douyin.com`（不向第三方或风控验证域注入桥脚本）。
-    - **旧内核 JS 语法补丁白名单（`JsPatchInterceptor`）**：仅拦截受信任第一方静态 CDN 的 HTTPS `/pcim/static/js/*.js`，限制 10 MB 体积与逐跳重定向校验；缓存采用完整 URL SHA-256 键与临时文件原子落盘。
-    - **图床白名单（`ImMediaParser` / `CommentImageSaver`）**：仅放行受信任字节/抖音 HTTPS 图床域名。
+    - **JS 桥注入白名单**：`ChatEngine` 与 `LoginActivity` 允许 `*.douyin.com`，`CredExtractor` 收窄至 `www.douyin.com`（不向第三方或风控验证域注入桥脚本）。
+    - **旧内核 JS 语法补丁与图床兼容策略**：`JsPatchInterceptor`、`ImMediaParser` 与 `CommentImageSaver` 放行任意合法 HTTPS CDN 地址以兼容抖音动态 CDN 切换（保留 10 MB / 20 MB 大小上限、流式落盘、魔数校验与私网地址拦截）。
   - **JS 桥防伪与已知边界**：
     - `webview` 变体的三处 `@JavascriptInterface`（`ChatEngine`、`LoginActivity.FitBridge`、`CredExtractor.DyCred`）均要求携带 128-bit `SecureRandom` 令牌并以常量时间比对（`ChatEngine` 改为 IIFE 闭包参数注入，登录校验使用独立一次性令牌并配超时复位），用于防止跨域 iframe 或未受信任页面伪造桥回调。因 Android WebView 主文档共享同一 JS 全局上下文，该机制**不能**防御主文档本身发生 XSS 或同源第三方脚本伪造回调。
     - `kernel`（GeckoView · 实验性）变体的通道隔离依赖内置 WebExtension 隔离世界（`matches: https://*.douyin.com/*`、`all_frames: false`）、`background.js` 顶层来源校验（`frameId === 0` + `https://*.douyin.com`）、敏感会话 Cookie 强制 `httpOnly=true` 与 `GeckoSession.NavigationDelegate` 导航白名单。
 - **本地视频代理防滥用与防 SSRF（`dkplayer-videocache`）**：
   - 监听于 `127.0.0.1` 的本地视频代理在每次启动时生成 128-bit 随机路径令牌（常量时间比对），未携带合法令牌的同机请求直接拒绝；强制 5 秒客户端套接字超时与 16 KB / 64 行请求头上限。
-  - 上游拉流仅允许外部 HTTPS 地址，禁用自动重定向并逐跳校验目标主机及解析 IP（阻断回环、私网、链路本地与多播地址，防止 SSRF）。
+  - 上游拉流仅允许外部 HTTP/HTTPS 地址（兼容部分运营商视频边缘节点跳转），禁用自动重定向并逐跳校验目标主机及解析 IP（阻断回环、私网、链路本地与多播地址，防止 SSRF）。
   - 视频缓存文件统一存储于应用私有内部目录（`getCacheDir()/video-cache`），不再写入外部共享存储。
 - **日志脱敏与防并发损坏**：应用日志（`AppLog`）对文件读写加锁防截断竞态，且仅在 debuggable 构建镜像至 `logcat`；全站日志严禁写入 Cookie 值、账号昵称/uid、配对 URL、带签名图床 URL、私信正文、评论正文或自定义快捷回复正文。
 - **局域网配对登录保护（`LanCookieServer`）**：仅在打开配对弹窗期间临时绑定局域网地址并启用 180 秒倒计时，强制校验 128-bit 常量时间随机令牌（`POST /submit` 仅接受 `X-Pair-Token` 请求头、拒绝 query 参数防跨站提交）、64 KB 请求体上限、有界线程池与单请求超时、响应安全头（`Cache-Control: no-store`、`X-Content-Type-Options: nosniff`、`Content-Security-Policy`），提交一次或关闭弹窗立即停服并关闭活跃连接。
 - **图片下载与存储最小权限（`CommentImageSaver`）**：仅放行受信任 HTTPS 图床地址与 20 MB 单张上限，采用 8 KB 流式临时文件落盘、重定向逐跳防私网 IP 校验及文件魔数 + `Content-Type` 双重严格校验；`WRITE_EXTERNAL_STORAGE` 权限限定 `android:maxSdkVersion="28"`，Android 10+ 使用 `MediaStore` 分区存储免权限写入 `Pictures/DyWatch`。
 - **更新与公告链接保护**：`UpdateChecker` 与 `AnnounceApi` 拒绝非 HTTPS 及 userinfo 伪装 URL 并限制响应体体积，应用内更新下载跳转仅放行官方 GitHub 域名。
 - **原生点赞风控保护（`DouyinApi.diggVideo`，预留接口，当前通过 `ENABLE_NATIVE_DIGG=false` 默认关闭）**：检测到服务端风控响应头（`x-tt-verify-passport-decision`）立即中止并回滚，不做盲目重试；登录失效（`status_code=8/2154`）直接提示重登并由 `LoginManager.markSessionExpired` 同步本地失效标记。
-- **明文传输限制**：`res/xml/network_security_config.xml` 显式配置 `<base-config cleartextTrafficPermitted="false" />`，仅对本地回环地址（`127.0.0.1` / `localhost`）放行明文 HTTP 以供视频缓存代理使用，外部请求一律强制 HTTPS（`LanCookieServer` 仅作为本机局域网临时配对接收端，不对外发起明文请求）。
+- **明文传输限制**：`res/xml/network_security_config.xml` 为本地回环地址（`127.0.0.1` / `localhost`）放行明文 HTTP 以供视频缓存代理使用；出站携带 Cookie 的请求由 `CookieHostGuard` 强制要求 HTTPS（`LanCookieServer` 仅作为本机局域网临时配对接收端，不对外发起明文请求）。
 - **退出登录与换号彻底清理**：退出登录或跨号重新登录时统一清除 `SharedPreferences`、进程内 `ttwid` 缓存、WebView Cookie / `WebStorage`、IM 签名凭证、进程内聊天静态缓存、单例 WebView 及 `kernel` 变体会话数据目录。
 
 ---

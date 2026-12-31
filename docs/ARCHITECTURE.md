@@ -35,14 +35,14 @@ flowchart TD
 - **共享底座与只读直连（`net/NetClients`、`net/DouyinApi`、`sign/Signer`）**：全站只读与 IM 网络层通过 `NetClients` 统一复用带 `CookieHostGuard`（强制 HTTPS）的共享 `OkHttpClient` 连接池与进程唯一 Rhino `Signer`，减少低内存手表线程池与 JS 引擎重复创建。推荐流、搜索、关注、收藏、通知、评论列表、**二级评论回复**（`Signer.makeABogusForReply`，纯 HTTP 零 WebView）、作者主页与直播流均由 `DouyinApi` 直连；分页返回不可变 `PageResult` / `ReplyPage`。
 - **互动写操作（`feed/FeedInteractionController`、`chat/ChatEngine`）**：点赞、收藏、发评论与发回复复用受安全基线保护的 WebView / `KernelSeam` 页面上下文执行；`DouyinApi.diggVideo` 已预留但因尚缺 `x-tt-session-dtrait` 风控头链与完整 `sec-ch-ua*`/`sec-fetch-*` 对齐，当前通过 `ENABLE_NATIVE_DIGG=false` 保持默认关闭。
 - **私信通道（`chat/`、`chat/api/`）**：默认走 `ApiChatPort`（原生 Protobuf 协议收发，`Pb`/`Ec` 含长度溢出与 P-256 曲线点边界校验，`ImModels` 自动过滤 `50001` 已读回执），由 `ImMediaParser` 解析大表情/贴纸（`type=5`）、受信任图床直链/加密图片（`type=27`）与分享视频/图文卡片（`type=8`/`77`），`MessageAdapter` 复用 `CommentImages` / `CommentImageDialog` 呈现；仅在需要发送且凭证过期时通过临时无头 WebView（`CredExtractor`）提取一次短期签名凭证并立即销毁。用户可在设置中切换回网页通道（`WebViewChatPort` / `FallbackChatPort`）。
-- **多方式登录与状态同步（`login/`）**：`LoginMethodDialog` 统一路由网页扫码登录（`LoginActivity`，经 WebView 内 `profile/self` 与 `LoginVerifyGate` 校验）、粘贴 Cookie 登录（`CookieLoginDialog`）与局域网扫码配对登录（`LanCookieLoginDialog` + `LanCookieServer` + `QrCode`），后两者共用 `NetClients` + `CookieLoginDialog.verifyCookieOnline` 确认有效 `uid` 后原子落盘并清理旧号运行时缓存；当「我的」、原生 IM、原生点赞或 WebView 明确返回会话失效时，由 `LoginManager.markSessionExpired` 回写本地 `verified=false` 同步主页「需重登」状态。
+- **多方式登录与状态同步（`login/`）**：`LoginMethodDialog` 统一路由网页扫码登录（`LoginActivity`，检测到 `sessionid` 后优先走原生 OkHttp `profile/self` 验真并保留页内兜底）、粘贴 Cookie 登录（`CookieLoginDialog`）与局域网扫码配对登录（`LanCookieLoginDialog` + `LanCookieServer` + `QrCode`），三者统一经 `NetClients` 确认有效 `uid` 后原子落盘并清理旧号运行时缓存；当「我的」、原生 IM、原生点赞或 WebView 明确返回会话失效时，由 `LoginManager.markSessionExpired` 回写本地 `verified=false` 同步主页「需重登」状态。
 
 ### 2.3 分级安全与隐私边界（`web/`、`net/`、`login/`、`ui/`、`lib/dkplayer-videocache/`）
-- `WebOriginPolicy` 按最小权限显式拆分五层域名口径：出站 Cookie 守卫（5 域 HTTPS）、主框架导航白名单（4 域 HTTPS，拒绝 `ixigua.com` 与 userinfo 伪装）、JS 桥注入白名单（`ChatEngine`/`CredExtractor` 收窄至 `www.douyin.com`）、旧内核 JS 补丁静态 CDN 白名单及受信任图床白名单。
+- `WebOriginPolicy` 显式拆分三层核心域名口径：出站 Cookie 守卫（5 域 HTTPS）、主框架导航白名单（4 域 HTTPS，拒绝 `ixigua.com` 与 userinfo 伪装）与 JS 桥注入白名单（`*.douyin.com`，`CredExtractor` 收窄至 `www.douyin.com`）；静态脚本补丁与图床保存放行任意合法 HTTPS CDN 以避免域名轮换误伤。
 - `WebViewBaseline` 统一关闭文件/内容访问与混合内容，`BridgeToken` 为 WebView `@JavascriptInterface` 提供 128-bit 随机令牌（`ChatEngine` 采用 IIFE 闭包参数注入）；`kernel` 变体依靠 WebExtension 隔离世界（`https://*.douyin.com/*`）、`background.js` 顶层来源校验与敏感会话 Cookie `httpOnly=true`。
 - `LanCookieServer` 仅临时绑定局域网地址，强制 128-bit 常量时间令牌校验（`POST /submit` 仅限 `X-Pair-Token` 请求头防跨站）、64 KB 请求体上限、有界线程池、单请求超时、响应安全头（`no-store` / `nosniff` / CSP）与停服主动断链。
-- 本地视频代理（`HttpProxyCacheServer` / `HttpUrlSource`）启用每次启动随机 128-bit 访问令牌、16 KB/64 行请求头上限、上游 HTTPS-only + 私网/回环 IP 防 SSRF 校验，并将缓存目录隔离于应用私有内部存储（`getCacheDir()/video-cache`）。
-- `CommentImageSaver` 采用 8 KB 流式临时文件落盘、受信任 HTTPS 图床与防私网 IP 重定向校验及魔数 + `Content-Type` 双重校验（20 MB 上限），API 29+ 走 `MediaStore` 免权限、API 23–28 按需申请 `WRITE_EXTERNAL_STORAGE`（`maxSdkVersion="28"`）。
+- 本地视频代理（`HttpProxyCacheServer` / `HttpUrlSource`）启用每次启动随机 128-bit 访问令牌、16 KB/64 行请求头上限、上游外部 HTTP/HTTPS 校验 + 私网/回环 IP 防 SSRF，并将缓存目录隔离于应用私有内部存储（`getCacheDir()/video-cache`）。
+- `CommentImageSaver` 采用 8 KB 流式临时文件落盘、HTTPS + 防私网 IP 重定向校验及魔数 + `Content-Type` 双重校验（20 MB 上限），API 29+ 走 `MediaStore` 免权限、API 23–28 按需申请 `WRITE_EXTERNAL_STORAGE`（`maxSdkVersion="28"`）。
 - `AppLog` 加文件锁并仅在 debuggable 构建镜像 `logcat`；全站日志严禁记录 Cookie、昵称、uid、配对 URL、签名图床 URL、私信/评论正文及快捷回复正文。
 
 ### 2.4 播放与手表适配（`feed/`、`cache/`、`ui/`）
