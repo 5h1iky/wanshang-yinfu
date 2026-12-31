@@ -19,7 +19,6 @@ import androidx.core.content.ContextCompat;
 
 import com.dywatch.app.net.DouyinApi;
 import com.dywatch.app.util.AppLog;
-import com.dywatch.app.web.WebOriginPolicy;
 
 import java.io.BufferedInputStream;
 import java.io.File;
@@ -65,8 +64,8 @@ public final class CommentImageSaver {
                 @Override
                 public Response intercept(@NonNull Chain chain) throws IOException {
                     Request req = chain.request();
-                    if (!req.isHttps() || !WebOriginPolicy.isTrustedImageHost(req.url().host())) {
-                        throw new IOException("拦截非受信任图片下载跳转");
+                    if (!req.isHttps()) {
+                        throw new IOException("拦截非 HTTPS 图片下载跳转");
                     }
                     if (chain.connection() != null && chain.connection().socket() != null) {
                         InetAddress addr = chain.connection().socket().getInetAddress();
@@ -343,11 +342,11 @@ public final class CommentImageSaver {
         });
     }
 
-    /** 仅允许无 userinfo 的受信任 HTTPS 图床地址，拒绝明文、本地文件及非第一方域 */
+    /** 允许任意合法 HTTPS 图片地址（兼容抖音多 CDN 域名切换），拒绝明文与本地协议 */
     static boolean isSafeDownloadUrl(@Nullable String url) {
         if (url == null) return false;
         String trimmed = url.trim();
-        return trimmed.length() > 10 && WebOriginPolicy.isTrustedImageUrl(trimmed);
+        return trimmed.length() > 10 && trimmed.startsWith("https://");
     }
 
     private static boolean isPrivateOrLoopback(@Nullable InetAddress addr) {

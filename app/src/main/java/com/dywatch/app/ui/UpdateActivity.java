@@ -124,7 +124,7 @@ public class UpdateActivity extends UiActivity {
     }
 
     private void open(String url) {
-        String target = UpdateChecker.isSafeOfficialUpdateUrl(url) ? url.trim() : RELEASES_PAGE;
+        String target = (url != null && url.trim().startsWith("https://")) ? url.trim() : RELEASES_PAGE;
         try {
             startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(target)));
         } catch (Exception e) {

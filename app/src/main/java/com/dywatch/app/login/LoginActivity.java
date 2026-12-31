@@ -1,6 +1,7 @@
 package com.dywatch.app.login;
 
 import android.annotation.SuppressLint;
+import android.content.Context;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -14,6 +15,7 @@ import android.webkit.WebView;
 import com.dywatch.app.R;
 import com.dywatch.app.feed.FeedActivity;
 import com.dywatch.app.net.DouyinApi;
+import com.dywatch.app.net.NetClients;
 import com.dywatch.app.ui.Loading;
 import com.dywatch.app.ui.UiActivity;
 import com.dywatch.app.util.AppLog;
@@ -24,13 +26,16 @@ import com.dywatch.app.web.WebViewBaseline;
 
 import org.json.JSONObject;
 
+import java.net.SocketTimeoutException;
+import java.net.UnknownHostException;
+
 /**
  * 网页扫码登录页。
  *
  * 流程：
  * 1. 先预热主站获取设备 Cookie（ttwid 等）；
  * 2. 跳转抖音 SSO 二维码页并放大居中适配手表小屏；
- * 3. 轮询检测到 sessionid 后，经 profile/self 拿到有效 uid 才落盘登录态。
+ * 3. 轮询检测到 sessionid 后，直接通过原生 profile/self（及页内兜底）拿到有效 uid 后落盘登录态。
  */
 public class LoginActivity extends UiActivity {
 
@@ -42,7 +47,6 @@ public class LoginActivity extends UiActivity {
                     + "&need_logo=false&aid=6383&account_sdk_source=web"
                     + "&qrcode_use_style=web_qrcode&language=zh";
     private static final String HOME_URL = "https://www.douyin.com/";
-    private static final String[] VERIFY_HOSTS = new String[]{"www.douyin.com"};
 
     private WebView mWebView;
     private final Handler mHandler = new Handler(Looper.getMainLooper());
@@ -54,9 +58,14 @@ public class LoginActivity extends UiActivity {
     private boolean mResumed;
     private int mVerifyFails;
 
+    /** 纯函数判定：预热完成且检测到 sessionid 即允许触发会话验真（不要求 WebView 必须跳回 www.douyin.com） */
+    static boolean shouldStartVerify(boolean warmed, String cookies) {
+        return warmed && cookies != null && cookies.contains("sessionid=");
+    }
+
     private void schedulePoll(long delayMs) {
         mHandler.removeCallbacks(mCookiePoll);
-        if (mResumed && !mDone && !isFinishing() && mWebView != null) {
+        if (mResumed && !mDone && !isFinishing() && !isDestroyed() && mWebView != null) {
             mHandler.postDelayed(mCookiePoll, delayMs);
         }
     }
@@ -110,7 +119,7 @@ public class LoginActivity extends UiActivity {
                 + "}catch(e){if(window.FitBridge){FitBridge.report(" + quotedToken + ",'ERR '+e);}}})();";
     }
 
-    /** 通过 profile/self 验证当前会话是否真实有效（仅有 sessionid 不代表登录完成） */
+    /** 页内兜底校验：当原生校验未通过且页面在抖音域时再试一次同域 fetch */
     private static String buildVerifyJs(String token) {
         String quotedToken = JSONObject.quote(token);
         return "(function(){try{"
@@ -141,7 +150,7 @@ public class LoginActivity extends UiActivity {
                 mVerifyTimeout = null;
                 if (!mVerifyGate.expireIfActive(verifyToken)) return;
                 AppLog.i(TAG, "会话校验超时，重置状态准备重试");
-                if (!mDone && !isFinishing() && mResumed) {
+                if (!mDone && !isFinishing() && !isDestroyed() && mResumed) {
                     setHint("登录验证超时，正在自动重试…");
                     schedulePoll(500);
                 }
@@ -163,7 +172,8 @@ public class LoginActivity extends UiActivity {
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
-                    if (mDone || isFinishing() || mVerifyGate.isInFlight() || mVerifyFails > 0) {
+                    if (mDone || isFinishing() || isDestroyed()
+                            || mVerifyGate.isInFlight() || mVerifyFails > 0) {
                         return;
                     }
                     if (hasOverlay) {
@@ -184,22 +194,76 @@ public class LoginActivity extends UiActivity {
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
-                    onVerifyResult(token, result);
+                    onVerifyResult(token, result, null);
                 }
             });
         }
     }
 
-    private void onVerifyResult(String token, String result) {
-        if (mDone || isFinishing() || !mVerifyGate.complete(token)) return;
+    /** 后台线程通过原生 OkHttp 校验会话，不受 WebView 停留在 sso.douyin.com 或跨域限制影响 */
+    private void verifySessionNative(final String verifyToken, final String snapshotCookies) {
+        final Context app = getApplicationContext();
+        new Thread(new Runnable() {
+            @Override
+            public void run() {
+                String result;
+                boolean canFallbackWebView = false;
+                try {
+                    DouyinApi api = NetClients.createDouyinApiWithCookie(app, snapshotCookies);
+                    api.ensureTtwid();
+                    DouyinApi.SelfIdentity id = api.fetchSelfIdentity();
+                    if (id != null && !id.uid.isEmpty()) {
+                        result = "OK|native";
+                    } else {
+                        result = "FAIL|empty_uid";
+                        canFallbackWebView = true;
+                    }
+                } catch (Exception e) {
+                    AppLog.i(TAG, "原生会话校验异常: " + e.getClass().getSimpleName());
+                    if (e instanceof UnknownHostException || e instanceof SocketTimeoutException) {
+                        result = "ERR|net";
+                    } else {
+                        result = "FAIL|" + e.getClass().getSimpleName();
+                        canFallbackWebView = true;
+                    }
+                }
+                final String finalResult = result;
+                final boolean fallback = canFallbackWebView;
+                runOnUiThread(new Runnable() {
+                    @Override
+                    public void run() {
+                        if (mDone || isFinishing() || isDestroyed()
+                                || !mVerifyGate.matchesActiveToken(verifyToken)) {
+                            return;
+                        }
+                        if (fallback && mWebView != null
+                                && WebOriginPolicy.isAllowedBridgeUrl(mWebView.getUrl())) {
+                            AppLog.i(TAG, "原生校验未通过，尝试页内校验兜底");
+                            mWebView.evaluateJavascript(buildVerifyJs(verifyToken), null);
+                            return;
+                        }
+                        onVerifyResult(verifyToken, finalResult, snapshotCookies);
+                    }
+                });
+            }
+        }, "login-verify").start();
+    }
+
+    private void onVerifyResult(String token, String result, String verifiedCookies) {
+        if (mDone || isFinishing() || isDestroyed() || !mVerifyGate.complete(token)) return;
         cancelVerifyTimeout();
         if (!mResumed) return;
         String r = result == null ? "" : result;
         if (r.startsWith("OK")) {
             mDone = true;
-            String cookies = CookieManager.getInstance().getCookie(HOME_URL);
-            LoginManager.applyWebLoginSession(LoginActivity.this, cookies);
-            AppLog.i(TAG, "会话校验通过（昵称=" + (r.length() > 3 ? "有" : "无") + "），登录完成");
+            try {
+                CookieManager.getInstance().flush();
+            } catch (Throwable ignored) {}
+            String latest = CookieManager.getInstance().getCookie(HOME_URL);
+            String finalCookies = (latest != null && latest.contains("sessionid="))
+                    ? latest : verifiedCookies;
+            LoginManager.applyWebLoginSession(LoginActivity.this, finalCookies);
+            AppLog.i(TAG, "会话校验通过，登录完成");
             startActivity(new android.content.Intent(LoginActivity.this, FeedActivity.class));
             finish();
             return;
@@ -211,26 +275,22 @@ public class LoginActivity extends UiActivity {
         } else {
             setHint("正在确认登录状态…");
         }
-        schedulePoll(3000);
+        schedulePoll(2500);
     }
 
     private final Runnable mCookiePoll = new Runnable() {
         @Override
         public void run() {
             if (!mResumed || mDone || isFinishing() || isDestroyed() || mWebView == null) return;
-            String currentUrl = mWebView.getUrl();
             String cookies = CookieManager.getInstance().getCookie(HOME_URL);
-            if (cookies != null && cookies.contains("sessionid=")) {
-                // 仅在已完成预热并回到 www.douyin.com 主站同源页时才向页内注入校验令牌，
-                // 避免在 sso/风控页执行跨域 fetch 或提前抢占导致二维码放大脚本被跳过
-                if (mWarmed && WebOriginPolicy.isAllowedBridgeUrl(currentUrl, VERIFY_HOSTS)) {
-                    String verifyToken = mVerifyGate.begin(SystemClock.elapsedRealtime());
-                    if (verifyToken != null) {
-                        setHint("正在验证登录状态…");
-                        AppLog.i(TAG, "检测到 sessionid，开始会话校验");
-                        scheduleVerifyTimeout(verifyToken);
-                        mWebView.evaluateJavascript(buildVerifyJs(verifyToken), null);
-                    }
+            if (shouldStartVerify(mWarmed, cookies)) {
+                String verifyToken = mVerifyGate.begin(SystemClock.elapsedRealtime());
+                if (verifyToken != null) {
+                    setHint("正在验证登录状态…");
+                    AppLog.i(TAG, "检测到 sessionid，开始会话校验 host="
+                            + WebOriginPolicy.safeHost(mWebView.getUrl()));
+                    scheduleVerifyTimeout(verifyToken);
+                    verifySessionNative(verifyToken, cookies);
                 }
             }
             schedulePoll(2000);
@@ -260,8 +320,8 @@ public class LoginActivity extends UiActivity {
         mWebView.setWebViewClient(new SecureWebViewClient(TAG) {
             @Override
             protected void onTrustedPageFinished(WebView view, String url) {
-                if (mDone || isFinishing() || view != mWebView) return;
-                AppLog.i(TAG, "页面加载完成");
+                if (mDone || isFinishing() || isDestroyed() || view != mWebView) return;
+                AppLog.i(TAG, "页面加载完成 host=" + WebOriginPolicy.safeHost(url));
                 Loading.show(LoginActivity.this, false);
                 if (!mWarmed && url.contains("douyin.com") && !url.contains("sso.")) {
                     mWarmed = true;
@@ -269,17 +329,22 @@ public class LoginActivity extends UiActivity {
                     mWebView.loadUrl(LOGIN_URL);
                     return;
                 }
-                mFitToken = BridgeToken.generate();
-                if (!mVerifyGate.isInFlight()) {
-                    setHint("请用手机抖音「扫一扫」登录（页面上的二维码）");
-                    view.evaluateJavascript(buildFitQrJs(mFitToken), null);
+                if (url.contains("sso.")) {
+                    mFitToken = BridgeToken.generate();
+                    if (!mVerifyGate.isInFlight()) {
+                        setHint("请用手机抖音「扫一扫」登录（页面上的二维码）");
+                        view.evaluateJavascript(buildFitQrJs(mFitToken), null);
+                    }
+                    schedulePoll(1000);
+                } else {
+                    // 扫码确认后已跳回主站：立即检查新会话，不再叠加二维码放大层
+                    schedulePoll(200);
                 }
-                schedulePoll(1000);
             }
 
             @Override
             protected void onNonBridgePageFinished(WebView view, String url) {
-                if (mDone || isFinishing() || view != mWebView) return;
+                if (mDone || isFinishing() || isDestroyed() || view != mWebView) return;
                 Loading.show(LoginActivity.this, false);
                 schedulePoll(1500);
             }
@@ -300,14 +365,16 @@ public class LoginActivity extends UiActivity {
 
         setHint("正在准备登录…");
         Loading.show(this, true);
-        // 若此前会话已失效或即将换号，先清除 WebView 旧 Cookie 与 WebStorage，避免旧 sessionid 干扰扫码页与校验
-        if (!LoginManager.isVerified(this) || LoginManager.hasSession(this)) {
+        // 仅当 WebView 内残留旧 sessionid 时先清理，避免旧会话抢先通过校验或干扰扫码页
+        String existingCookies = cm.getCookie(HOME_URL);
+        if (existingCookies != null && existingCookies.contains("sessionid=")) {
             try {
                 android.webkit.WebStorage.getInstance().deleteAllData();
             } catch (Throwable ignored) {}
             cm.removeAllCookies(new ValueCallback<Boolean>() {
                 @Override
                 public void onReceiveValue(Boolean ignored) {
+                    try { cm.flush(); } catch (Throwable ignored2) {}
                     if (!mDone && !isFinishing() && !isDestroyed() && mWebView != null) {
                         mWebView.loadUrl(WARM_URL);
                     }

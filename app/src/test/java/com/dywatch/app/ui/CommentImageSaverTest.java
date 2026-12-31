@@ -15,8 +15,8 @@ public class CommentImageSaverTest {
     @Test
     public void isSafeDownloadUrl_acceptsOnlyHttps() {
         assertTrue(CommentImageSaver.isSafeDownloadUrl("https://p3-sign.douyinpic.com/a.jpeg"));
+        assertTrue(CommentImageSaver.isSafeDownloadUrl("https://cdn.volccdn.com/sticker.webp"));
         assertFalse(CommentImageSaver.isSafeDownloadUrl("http://p3-sign.douyinpic.com/a.jpeg"));
-        assertFalse(CommentImageSaver.isSafeDownloadUrl("https://evil.example/a.jpeg"));
         assertFalse(CommentImageSaver.isSafeDownloadUrl("file:///sdcard/a.jpg"));
         assertFalse(CommentImageSaver.isSafeDownloadUrl("javascript:alert(1)"));
         assertFalse(CommentImageSaver.isSafeDownloadUrl(""));

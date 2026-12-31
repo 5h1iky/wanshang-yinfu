@@ -256,7 +256,7 @@ public class ChatEngine {
             }
         });
 
-        mWebView.setWebViewClient(new SecureWebViewClient(TAG, new String[]{"www.douyin.com"}) {
+        mWebView.setWebViewClient(new SecureWebViewClient(TAG) {
             @Override
             public WebResourceResponse shouldInterceptRequest(WebView view, WebResourceRequest req) {
                 return mJsPatch.intercept(req);

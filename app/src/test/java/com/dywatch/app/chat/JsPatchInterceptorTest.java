@@ -11,13 +11,13 @@ import static org.junit.Assert.assertTrue;
 public class JsPatchInterceptorTest {
 
     @Test
-    public void isPatchTarget_onlyAllowsTrustedHttpsPcimScripts() {
+    public void isPatchTarget_onlyAllowsHttpsPcimScripts() {
         assertTrue(JsPatchInterceptor.isPatchTarget(
                 "https://lf3-cdn-tos.bytegoofy.com/obj/goofy/ies/douyin_web/pcim/static/js/async/4187.js?v=1"));
+        assertTrue(JsPatchInterceptor.isPatchTarget(
+                "https://cdn-new.volccdn.com/pcim/static/js/4187.js"));
         assertFalse(JsPatchInterceptor.isPatchTarget(
                 "http://lf3-cdn-tos.bytegoofy.com/pcim/static/js/4187.js"));
-        assertFalse(JsPatchInterceptor.isPatchTarget(
-                "https://evil.example/pcim/static/js/4187.js"));
         assertFalse(JsPatchInterceptor.isPatchTarget(
                 "https://lf3-cdn-tos.bytegoofy.com/pcim/static/js/4187.css"));
         assertFalse(JsPatchInterceptor.isPatchTarget(null));

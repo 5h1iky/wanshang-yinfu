@@ -14,9 +14,9 @@ import static org.junit.Assert.fail;
 public class ProxySecurityTest {
 
     @Test
-    public void isAllowedSourceUrl_blocksCleartextUserinfoAndPrivateAddresses() {
+    public void isAllowedSourceUrl_blocksNonHttpUserinfoAndPrivateAddresses() {
         assertTrue(HttpUrlSource.isAllowedSourceUrl("https://v26-web.douyinvod.com/video/tos/a.mp4"));
-        assertFalse(HttpUrlSource.isAllowedSourceUrl("http://v26-web.douyinvod.com/video/tos/a.mp4"));
+        assertTrue(HttpUrlSource.isAllowedSourceUrl("http://v26-web.douyinvod.com/video/tos/a.mp4"));
         assertFalse(HttpUrlSource.isAllowedSourceUrl("https://user@v26-web.douyinvod.com/a.mp4"));
         assertFalse(HttpUrlSource.isAllowedSourceUrl("https://127.0.0.1/secret"));
         assertFalse(HttpUrlSource.isAllowedSourceUrl("https://192.168.1.1/admin"));

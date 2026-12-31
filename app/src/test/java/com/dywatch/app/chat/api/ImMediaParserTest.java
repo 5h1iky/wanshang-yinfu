@@ -63,12 +63,16 @@ public class ImMediaParserTest {
     }
 
     @Test
-    public void preservesPlainTextWithBracesAndDropsUntrustedImageUrls() {
+    public void preservesPlainTextWithBracesAndDropsNonHttpImageUrls() {
         ImMediaParser.Parsed plain = ImMediaParser.parse(ImMediaParser.TYPE_TEXT, "hello {world}");
         assertEquals("hello {world}", plain.text);
 
-        String evilImg = "{\"thumb_url\":{\"url_list\":[\"https://evil.example/tracker.png\"]}}";
-        ImMediaParser.Parsed dropped = ImMediaParser.parse(ImMediaParser.TYPE_IMAGE, evilImg);
-        assertTrue("非受信任域图片链接必须被丢弃", dropped.imageUrls.isEmpty());
+        String nonHttp = "{\"thumb_url\":{\"url_list\":[\"file:///etc/passwd\",\"javascript:alert(1)\"]}}";
+        ImMediaParser.Parsed dropped = ImMediaParser.parse(ImMediaParser.TYPE_IMAGE, nonHttp);
+        assertTrue("非 HTTP/HTTPS 图片链接必须被丢弃", dropped.imageUrls.isEmpty());
+
+        String newCdn = "{\"thumb_url\":{\"url_list\":[\"https://p9-cdn.volccdn.com/pic.webp\"]}}";
+        ImMediaParser.Parsed ok = ImMediaParser.parse(ImMediaParser.TYPE_IMAGE, newCdn);
+        assertEquals(1, ok.imageUrls.size());
     }
 }

@@ -1,6 +1,5 @@
 package com.dywatch.app.chat.api;
 
-import com.dywatch.app.web.WebOriginPolicy;
 import com.google.gson.JsonArray;
 import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
@@ -233,7 +232,7 @@ public final class ImMediaParser {
         if (raw == null) return;
         String u = raw.trim();
         if (u.startsWith("http://")) u = "https://" + u.substring(7);
-        if (WebOriginPolicy.isTrustedImageUrl(u)) out.add(u);
+        if (u.startsWith("https://") && u.length() > 10) out.add(u);
     }
 
     private static int scoreUrl(String url) {

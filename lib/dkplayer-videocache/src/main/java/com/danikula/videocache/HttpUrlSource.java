@@ -170,12 +170,13 @@ public class HttpUrlSource implements Source {
         }
     }
 
-    /** 校验上游源地址为合法 HTTPS 外部地址（拒绝明文、userinfo 伪装与本地/私网主机） */
+    /** 校验上游源地址为合法外部 HTTP/HTTPS 地址（拒绝本地文件协议、userinfo 伪装与本地/私网主机） */
     static boolean isAllowedSourceUrl(String rawUrl) {
         if (rawUrl == null || rawUrl.isEmpty()) return false;
         try {
             URL u = new URL(rawUrl);
-            if (!"https".equalsIgnoreCase(u.getProtocol())) return false;
+            String proto = u.getProtocol();
+            if (!"https".equalsIgnoreCase(proto) && !"http".equalsIgnoreCase(proto)) return false;
             if (u.getUserInfo() != null) return false;
             String host = u.getHost();
             if (host == null || host.isEmpty()) return false;

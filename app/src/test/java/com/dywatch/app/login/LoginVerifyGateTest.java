@@ -74,4 +74,12 @@ public class LoginVerifyGateTest {
         assertFalse(gate.isInFlight());
         assertFalse(gate.complete(tok));
     }
+
+    @Test
+    public void loginActivity_startsVerifyAsSoonAsWarmedAndSessionPresent() {
+        assertFalse(LoginActivity.shouldStartVerify(false, "sessionid=abc"));
+        assertFalse(LoginActivity.shouldStartVerify(true, null));
+        assertFalse(LoginActivity.shouldStartVerify(true, "ttwid=123"));
+        assertTrue(LoginActivity.shouldStartVerify(true, "ttwid=123; sessionid=abc"));
+    }
 }

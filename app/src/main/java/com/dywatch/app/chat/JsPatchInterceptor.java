@@ -9,7 +9,6 @@ import android.webkit.WebView;
 
 import com.dywatch.app.net.DouyinApi;
 import com.dywatch.app.util.AppLog;
-import com.dywatch.app.web.WebOriginPolicy;
 
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
@@ -113,7 +112,7 @@ public final class JsPatchInterceptor {
     }
 
     static boolean isPatchTarget(String url) {
-        if (url == null || !WebOriginPolicy.isTrustedStaticJsUrl(url)) return false;
+        if (url == null || !url.startsWith("https://")) return false;
         String clean = url;
         int q = clean.indexOf('?');
         if (q >= 0) clean = clean.substring(0, q);
@@ -147,7 +146,7 @@ public final class JsPatchInterceptor {
     private static String download(String url) throws Exception {
         String current = url;
         for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
-            if (!WebOriginPolicy.isTrustedStaticJsUrl(current)) return null;
+            if (current == null || !current.startsWith("https://")) return null;
             HttpURLConnection conn = null;
             try {
                 conn = (HttpURLConnection) new URL(current).openConnection();
