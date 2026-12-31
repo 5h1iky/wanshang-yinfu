@@ -170,6 +170,7 @@ public final class LanSyncClient {
         byte[] bodyBytes = payload.toString().getBytes(StandardCharsets.UTF_8);
 
         Socket socket = new Socket();
+        ByteArrayOutputStream respBuf = new ByteArrayOutputStream(512);
         try {
             socket.connect(new InetSocketAddress(host, port), CONNECT_TIMEOUT_MS);
             socket.setSoTimeout(READ_TIMEOUT_MS);
@@ -186,7 +187,6 @@ public final class LanSyncClient {
             out.flush();
 
             BufferedInputStream in = new BufferedInputStream(socket.getInputStream());
-            ByteArrayOutputStream respBuf = new ByteArrayOutputStream(512);
             byte[] chunk = new byte[1024];
             int n;
             while ((n = in.read(chunk)) >= 0) {
@@ -195,6 +195,11 @@ public final class LanSyncClient {
             }
             return parseResponse(new String(respBuf.toByteArray(), StandardCharsets.UTF_8));
         } catch (IOException e) {
+            if (respBuf.size() > 0) {
+                SyncResult partial = parseResponse(
+                        new String(respBuf.toByteArray(), StandardCharsets.UTF_8));
+                if (partial.httpCode > 0) return partial;
+            }
             return new SyncResult(false, 0, 0, false,
                     "连不上手表，请确认手机和手表在同一 Wi-Fi 且手表配对页未关闭");
         } finally {

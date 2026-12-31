@@ -51,6 +51,7 @@ public class FollowingActivity extends UiActivity {
         findViewById(R.id.btn_back).setOnClickListener(v -> finish());
         mList.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override public void onScrolled(RecyclerView rv, int dx, int dy) {
+                if (dy <= 0) return;
                 LinearLayoutManager lm = (LinearLayoutManager) rv.getLayoutManager();
                 if (lm != null && lm.findLastVisibleItemPosition() >= mAdapter.getItemCount() - 3) {
                     load(false);
@@ -81,9 +82,8 @@ public class FollowingActivity extends UiActivity {
                 runOnUiThread(() -> {
                     if (generation != mGeneration || isFinishing() || isDestroyed()) return;
                     mLoading = false;
-                    mHasMore = more && next > 0;
+                    mHasMore = more && next > 0 && next != cursor && !page.isEmpty();
                     mCursor = next;
-                    if (page.isEmpty()) mHasMore = false;
                     int before = mUsers.size();
                     for (DouyinApi.UserSummary user : page) {
                         boolean duplicate = false;
@@ -127,6 +127,8 @@ public class FollowingActivity extends UiActivity {
     private synchronized DouyinApi ensureApi() throws Exception {
         if (mApi == null) {
             mApi = NetClients.createDouyinApi(this);
+        } else {
+            mApi.setSessionCookie(LoginManager.getCookies(getApplicationContext()));
         }
         return mApi;
     }

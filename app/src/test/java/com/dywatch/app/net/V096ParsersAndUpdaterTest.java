@@ -122,4 +122,17 @@ public class V096ParsersAndUpdaterTest {
         assertEquals("m1", mixes.get(0).mixId);
         assertEquals(12, mixes.get(0).episodeCount);
     }
+
+    @Test
+    public void firstLongSkipsZeroFallbackAndUrlFromAddrSkipsJsonNull() {
+        JsonObject root = JsonParser.parseString(
+                "{\"cursor\":0,\"max_cursor\":1735600000000}").getAsJsonObject();
+        assertEquals(1735600000000L, DouyinJson.firstLong(root, "cursor", "max_cursor"));
+
+        JsonObject addr = JsonParser.parseString(
+                "{\"url_list\":[null,\"https://www.douyin.com/aweme/v1/play/?video_id=ok\"]}")
+                .getAsJsonObject();
+        assertEquals("https://www.douyin.com/aweme/v1/play/?video_id=ok",
+                DouyinFeedParser.urlFromAddr(addr, "1001"));
+    }
 }

@@ -96,7 +96,10 @@ public class FullscreenControlView extends FrameLayout implements IControlCompon
     @Override
     protected void onDetachedFromWindow() {
         mUi.removeCallbacksAndMessages(null);
-        if (mSeekFeedback != null) mSeekFeedback.animate().cancel();
+        if (mSeekFeedback != null) {
+            mSeekFeedback.removeCallbacks(mHideSeekFeedback);
+            mSeekFeedback.animate().cancel();
+        }
         super.onDetachedFromWindow();
     }
 

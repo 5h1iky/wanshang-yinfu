@@ -75,11 +75,16 @@ public class PreloadManager {
      * @param rawUrl 原始视频地址
      */
     public void addPreloadTask(String rawUrl, int position) {
+        addPreloadTask(rawUrl, position, 0);
+    }
+
+    public void addPreloadTask(String rawUrl, int position, int ownerId) {
         if (mHttpProxyCacheServer == null || !ProxyVideoCacheManager.isProxyUsable()) return;
         if (rawUrl == null || rawUrl.isEmpty() || isPreloaded(rawUrl)) return;
         PreloadTask task = new PreloadTask();
         task.mRawUrl = rawUrl;
         task.mPosition = position;
+        task.mOwnerId = ownerId;
         task.mCacheServer = mHttpProxyCacheServer;
         L.i("addPreloadTask: " + position);
         boolean startNow;
@@ -190,6 +195,23 @@ public class PreloadManager {
         }
     }
 
+    public void removePreloadTasksForOwner(int ownerId) {
+        if (ownerId == 0) {
+            removeAllPreloadTask();
+            return;
+        }
+        synchronized (mPreloadTasks) {
+            Iterator<Map.Entry<String, PreloadTask>> iterator = mPreloadTasks.entrySet().iterator();
+            while (iterator.hasNext()) {
+                Map.Entry<String, PreloadTask> next = iterator.next();
+                if (next.getValue().mOwnerId == ownerId) {
+                    next.getValue().cancel();
+                    iterator.remove();
+                }
+            }
+        }
+    }
+
     public void removeAllPreloadTask() {
         synchronized (mPreloadTasks) {
             Iterator<Map.Entry<String, PreloadTask>> iterator = mPreloadTasks.entrySet().iterator();
@@ -227,11 +249,12 @@ public class PreloadManager {
         if (mHttpProxyCacheServer == null || !ProxyVideoCacheManager.isProxyUsable()) {
             return rawUrl;
         }
+        // 播放器即将接管该视频：先取消同 URL 的预加载任务，避免双客户端争抢同一 .download 文件
+        synchronized (mPreloadTasks) {
+            PreloadTask task = mPreloadTasks.get(rawUrl);
+            if (task != null) task.cancel();
+        }
         if (!isReadyForPlayback(rawUrl)) {
-            synchronized (mPreloadTasks) {
-                PreloadTask task = mPreloadTasks.get(rawUrl);
-                if (task != null) task.cancel();
-            }
             AppLog.i("cache", "缓存未达可播门槛（<256KB），本条直连");
             return rawUrl;
         }

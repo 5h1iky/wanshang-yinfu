@@ -158,7 +158,16 @@ public final class ApkUpdater {
     }
 
     public static File updatesDir(Context ctx) {
-        File dir = new File(ctx.getApplicationContext().getCacheDir(), DIR_NAME);
+        Context app = ctx.getApplicationContext();
+        File base = null;
+        // API 21-23 通过 file:// 调起系统安装器，需放在外部缓存目录避免私有目录 EACCES
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.N) {
+            base = app.getExternalCacheDir();
+        }
+        if (base == null) {
+            base = app.getCacheDir();
+        }
+        File dir = new File(base, DIR_NAME);
         if (!dir.exists()) {
             //noinspection ResultOfMethodCallIgnored
             dir.mkdirs();
@@ -169,7 +178,7 @@ public final class ApkUpdater {
     /** 清理过期安装包与残余临时文件，避免长期占用手表有限存储 */
     public static void cleanupOldApks(Context ctx, @Nullable String keepFileName) {
         try {
-            File dir = new File(ctx.getApplicationContext().getCacheDir(), DIR_NAME);
+            File dir = updatesDir(ctx);
             File[] files = dir.listFiles();
             if (files == null) return;
             for (File f : files) {
@@ -237,7 +246,11 @@ public final class ApkUpdater {
         String expectedSha = info.apkSha256 == null ? "" : info.apkSha256.trim().toLowerCase(Locale.US);
         if (expectedSha.isEmpty() && info.sumsUrl != null && !info.sumsUrl.isEmpty()
                 && info.apkName != null && !info.apkName.isEmpty()) {
-            expectedSha = fetchSha256FromSums(info.sumsUrl, info.apkName, routeIndex);
+            expectedSha = fetchSha256FromSums(info.sumsUrl, info.apkName, routeIndex, handle);
+            if (handle.isCancelled()) {
+                cb.onCancelled();
+                return;
+            }
         }
 
         String url = buildDownloadUrl(info.apkUrl, routeIndex);
@@ -249,10 +262,9 @@ public final class ApkUpdater {
         Call call = CLIENT.newCall(req);
         handle.attachCall(call);
 
+        boolean completed = false;
         try (Response resp = call.execute()) {
             if (handle.isCancelled()) {
-                //noinspection ResultOfMethodCallIgnored
-                part.delete();
                 cb.onCancelled();
                 return;
             }
@@ -274,6 +286,8 @@ public final class ApkUpdater {
 
             MessageDigest md = MessageDigest.getInstance("SHA-256");
             byte[] buf = new byte[16 * 1024];
+            byte[] headerBuf = new byte[4];
+            int headerLen = 0;
             long downloaded = 0L;
             long lastReportMs = 0L;
             boolean checkedHeader = false;
@@ -283,17 +297,20 @@ public final class ApkUpdater {
                 int n;
                 while ((n = in.read(buf)) >= 0) {
                     if (handle.isCancelled()) {
-                        //noinspection ResultOfMethodCallIgnored
-                        part.delete();
                         cb.onCancelled();
                         return;
                     }
                     if (!checkedHeader) {
-                        checkedHeader = true;
-                        if (n < 4 || buf[0] != 0x50 || buf[1] != 0x4B
-                                || buf[2] != 0x03 || buf[3] != 0x04) {
-                            cb.onError("下载到的文件格式无效，请切换线路重试");
-                            return;
+                        int take = Math.min(4 - headerLen, n);
+                        System.arraycopy(buf, 0, headerBuf, headerLen, take);
+                        headerLen += take;
+                        if (headerLen == 4) {
+                            checkedHeader = true;
+                            if (headerBuf[0] != 0x50 || headerBuf[1] != 0x4B
+                                    || headerBuf[2] != 0x03 || headerBuf[3] != 0x04) {
+                                cb.onError("下载到的文件格式无效，请切换线路重试");
+                                return;
+                            }
                         }
                     }
                     downloaded += n;
@@ -313,16 +330,16 @@ public final class ApkUpdater {
             }
 
             if (handle.isCancelled()) {
-                //noinspection ResultOfMethodCallIgnored
-                part.delete();
                 cb.onCancelled();
+                return;
+            }
+            if (!checkedHeader) {
+                cb.onError("下载到的文件格式无效，请切换线路重试");
                 return;
             }
             cb.onProgress(downloaded, total > 0 ? total : downloaded);
 
             if (downloaded < 64 * 1024L || (info.apkSize > 0 && downloaded != info.apkSize)) {
-                //noinspection ResultOfMethodCallIgnored
-                part.delete();
                 cb.onError("安装包不完整，请重试");
                 return;
             }
@@ -330,8 +347,6 @@ public final class ApkUpdater {
                 String actualSha = toHex(md.digest());
                 if (!expectedSha.equalsIgnoreCase(actualSha)) {
                     AppLog.i(TAG, "安装包完整性校验不匹配，已删除临时文件");
-                    //noinspection ResultOfMethodCallIgnored
-                    part.delete();
                     cb.onError("安装包不完整，请切换线路重试");
                     return;
                 }
@@ -341,33 +356,39 @@ public final class ApkUpdater {
                 target.delete();
             }
             if (!part.renameTo(target)) {
-                //noinspection ResultOfMethodCallIgnored
-                part.delete();
                 cb.onError("保存安装包失败，请检查可用空间");
                 return;
             }
+            completed = true;
             cleanupOldApks(app, fileName);
             AppLog.i(TAG, "应用内更新下载完成 bytes=" + downloaded);
             cb.onCompleted(target);
         } catch (Exception e) {
-            //noinspection ResultOfMethodCallIgnored
-            part.delete();
             if (handle.isCancelled()) {
                 cb.onCancelled();
                 return;
             }
             AppLog.i(TAG, "应用内下载异常: " + e.getClass().getSimpleName());
             cb.onError("网络连接中断，可切换线路后重试");
+        } finally {
+            if (!completed) {
+                //noinspection ResultOfMethodCallIgnored
+                part.delete();
+            }
         }
     }
 
-    private static String fetchSha256FromSums(String sumsUrl, String apkName, int routeIndex) {
+    private static String fetchSha256FromSums(String sumsUrl, String apkName,
+                                              int routeIndex, DownloadHandle handle) {
         try {
             Request req = new Request.Builder()
                     .url(buildDownloadUrl(sumsUrl, routeIndex))
                     .header("User-Agent", "wanshang-yinfu")
                     .build();
-            try (Response resp = CLIENT.newCall(req).execute()) {
+            Call call = CLIENT.newCall(req);
+            handle.attachCall(call);
+            if (handle.isCancelled()) return "";
+            try (Response resp = call.execute()) {
                 if (!resp.isSuccessful() || resp.body() == null) return "";
                 ByteArrayOutputStream out = new ByteArrayOutputStream();
                 byte[] buf = new byte[2048];
@@ -375,6 +396,7 @@ public final class ApkUpdater {
                 try (InputStream in = resp.body().byteStream()) {
                     int n;
                     while ((n = in.read(buf)) >= 0) {
+                        if (handle.isCancelled()) return "";
                         total += n;
                         if (total > MAX_SUMS_BYTES) return "";
                         out.write(buf, 0, n);

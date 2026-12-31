@@ -31,11 +31,83 @@ final class WatchPreviewHelper {
         final View rootView;
         final FrameLayout viewport;
         final WatchPreviewSpec.Metrics metrics;
+        private final View topBar;
+        private final View bottomBar;
+        private final FrameLayout centerArea;
+        private final FrameLayout bezel;
+        private final int basePadH, basePadTop, basePadBottom;
+        private final int bezelPad;
+        private final int centerMarginV;
+        private final android.graphics.drawable.Drawable bezelBg;
+        private boolean landscapeFullscreen;
 
-        WrapResult(View rootView, FrameLayout viewport, WatchPreviewSpec.Metrics metrics) {
+        WrapResult(View rootView, FrameLayout viewport, WatchPreviewSpec.Metrics metrics,
+                   View topBar, View bottomBar, FrameLayout centerArea, FrameLayout bezel,
+                   int basePadH, int basePadTop, int basePadBottom, int bezelPad, int centerMarginV,
+                   android.graphics.drawable.Drawable bezelBg) {
             this.rootView = rootView;
             this.viewport = viewport;
             this.metrics = metrics;
+            this.topBar = topBar;
+            this.bottomBar = bottomBar;
+            this.centerArea = centerArea;
+            this.bezel = bezel;
+            this.basePadH = basePadH;
+            this.basePadTop = basePadTop;
+            this.basePadBottom = basePadBottom;
+            this.bezelPad = bezelPad;
+            this.centerMarginV = centerMarginV;
+            this.bezelBg = bezelBg;
+        }
+
+        boolean isLandscapeFullscreen() {
+            return landscapeFullscreen;
+        }
+
+        void applySystemInsets(int left, int top, int right, int bottom) {
+            if (landscapeFullscreen) {
+                rootView.setPadding(0, 0, 0, 0);
+            } else {
+                rootView.setPadding(
+                        left + basePadH,
+                        top + basePadTop,
+                        right + basePadH,
+                        bottom + basePadBottom);
+            }
+        }
+
+        /** 横屏（如直播旋转）时临时隐藏表壳与底栏，避免固定竖屏像素高度在横屏下溢出裁切控件 */
+        void setLandscapeFullscreen(boolean landscape) {
+            if (landscapeFullscreen == landscape) return;
+            landscapeFullscreen = landscape;
+            topBar.setVisibility(landscape ? View.GONE : View.VISIBLE);
+            bottomBar.setVisibility(landscape ? View.GONE : View.VISIBLE);
+            LinearLayout.LayoutParams centerLp = (LinearLayout.LayoutParams) centerArea.getLayoutParams();
+            centerLp.topMargin = landscape ? 0 : centerMarginV;
+            centerLp.bottomMargin = landscape ? 0 : centerMarginV;
+            centerArea.setLayoutParams(centerLp);
+
+            FrameLayout.LayoutParams bezelLp = (FrameLayout.LayoutParams) bezel.getLayoutParams();
+            FrameLayout.LayoutParams vpLp = (FrameLayout.LayoutParams) viewport.getLayoutParams();
+            if (landscape) {
+                bezelLp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+                bezelLp.height = ViewGroup.LayoutParams.MATCH_PARENT;
+                bezel.setPadding(0, 0, 0, 0);
+                bezel.setBackground(null);
+                vpLp.width = ViewGroup.LayoutParams.MATCH_PARENT;
+                vpLp.height = ViewGroup.LayoutParams.MATCH_PARENT;
+                viewport.setClipToOutline(false);
+            } else {
+                bezelLp.width = metrics.boxWidthPx + bezelPad * 2;
+                bezelLp.height = metrics.boxHeightPx + bezelPad * 2;
+                bezel.setPadding(bezelPad, bezelPad, bezelPad, bezelPad);
+                bezel.setBackground(bezelBg);
+                vpLp.width = metrics.boxWidthPx;
+                vpLp.height = metrics.boxHeightPx;
+                viewport.setClipToOutline(true);
+            }
+            bezel.setLayoutParams(bezelLp);
+            viewport.setLayoutParams(vpLp);
         }
     }
 
@@ -200,7 +272,9 @@ final class WatchPreviewHelper {
         hsv.addView(presetRow);
         root.addView(hsv);
 
-        return new WrapResult(root, viewport, metrics);
+        return new WrapResult(root, viewport, metrics,
+                topBar, hsv, centerArea, bezel,
+                padH, padTop, padBottom, bezelPad, hdp(hd, 8), bezelBg);
     }
 
     private static TextView makeHostPill(Activity act, float hd, String label, boolean bold,

@@ -149,7 +149,7 @@ public final class JsSyntaxPatch {
                     && i + 3 < len && sb.charAt(i + 3) != '=') {
                 String lhs = leftOperand(sb, i);
                 if (!lhs.isEmpty()) {
-                    int ls = i - lhs.length() - trailingSpaces(sb, i - lhs.length());
+                    int ls = i - trailingSpaces(sb, i) - lhs.length();
                     sb.replace(ls, i + 3, lhs + " = " + lhs + " ?? ");
                     len = sb.length();
                     i = ls + (lhs + " = " + lhs + " ?? ").length();
@@ -189,13 +189,20 @@ public final class JsSyntaxPatch {
             if (!code) continue;
 
             if (!pendingClass && c == 'c' && matchesAt(sb, i, "class")) {
-                char before = i > 0 ? sb.charAt(i - 1) : 0;
-                char after = i + 5 < len ? sb.charAt(i + 5) : 0;
-                if (!isIdPart(before) && (after == 0 || !isIdPart(after))) {
+                char before = prevNonSpace(sb, i);
+                char after = nextNonSpace(sb, i + 5, len);
+                char rawBefore = i > 0 ? sb.charAt(i - 1) : 0;
+                char rawAfter = i + 5 < len ? sb.charAt(i + 5) : 0;
+                if (!isIdPart(rawBefore) && (rawAfter == 0 || !isIdPart(rawAfter))
+                        && before != '.' && after != ':') {
                     pendingClass = true;
                     i += 4;
                     continue;
                 }
+            }
+
+            if (pendingClass && (c == ';' || c == ',' || c == ')' || c == '=' || c == ':')) {
+                pendingClass = false;
             }
 
             if (c == '{') {
@@ -240,11 +247,37 @@ public final class JsSyntaxPatch {
         int j = from;
         while (j < len && isSpace(sb.charAt(j))) j++;
         if (j >= len || !isIdStart(sb.charAt(j))) return -1;
+        int ks = j;
         while (j < len && isIdPart(sb.charAt(j))) j++;
         int ke = j;
+        String word = sb.substring(ks, ke);
+        if (isReservedStmtKeyword(word)) return -1;
         while (j < len && isSpace(sb.charAt(j))) j++;
         if (j < len && sb.charAt(j) == ';') return ke;
         return -1;
+    }
+
+    private static boolean isReservedStmtKeyword(String word) {
+        return "return".equals(word) || "break".equals(word) || "continue".equals(word)
+                || "debugger".equals(word) || "throw".equals(word) || "yield".equals(word)
+                || "default".equals(word) || "else".equals(word) || "try".equals(word)
+                || "finally".equals(word);
+    }
+
+    private static char prevNonSpace(StringBuilder sb, int pos) {
+        for (int k = pos - 1; k >= 0; k--) {
+            char ch = sb.charAt(k);
+            if (!isSpace(ch)) return ch;
+        }
+        return 0;
+    }
+
+    private static char nextNonSpace(StringBuilder sb, int pos, int len) {
+        for (int k = pos; k < len; k++) {
+            char ch = sb.charAt(k);
+            if (!isSpace(ch)) return ch;
+        }
+        return 0;
     }
 
     /** 结合前一个有效字符启发式判断 / 是否为注释起点，避免误伤字符串中的 URL 协议头 */

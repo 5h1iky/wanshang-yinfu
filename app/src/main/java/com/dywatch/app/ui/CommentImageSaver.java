@@ -97,13 +97,13 @@ public final class CommentImageSaver {
         final WeakReference<Activity> activityRef;
         final String primaryUrl;
         final String fallbackUrl;
-        final WeakReference<Callback> callbackRef;
+        final Callback callback;
 
         PendingRequest(Activity act, String primaryUrl, String fallbackUrl, Callback cb) {
             this.activityRef = new WeakReference<>(act);
             this.primaryUrl = primaryUrl;
             this.fallbackUrl = fallbackUrl;
-            this.callbackRef = new WeakReference<>(cb);
+            this.callback = cb;
         }
     }
 
@@ -140,7 +140,7 @@ public final class CommentImageSaver {
         sPending = null;
         if (pending == null) return;
         Activity act = pending.activityRef.get();
-        Callback cb = pending.callbackRef.get();
+        Callback cb = pending.callback;
         if (act == null || act.isFinishing() || act.isDestroyed() || cb == null) return;
         boolean granted = grantResults.length > 0
                 && grantResults[0] == PackageManager.PERMISSION_GRANTED;

@@ -81,7 +81,6 @@ public final class LanCookieLoginDialog {
         Window w = dlg.getWindow();
         if (w != null) {
             w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            w.addFlags(Window.FEATURE_NO_TITLE);
             // 展示配对二维码期间保持常亮，避免扫码或手机粘贴过程中息屏
             w.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON);
         }
@@ -239,11 +238,18 @@ public final class LanCookieLoginDialog {
                                     @Override
                                     public void onStopped(final String reason) {
                                         if (reason != null && (reason.contains("异常") || reason.contains("错误次数过多"))) {
+                                            LanPairDiscovery.WatchResponder b;
+                                            synchronized (serverRef) {
+                                                b = beaconRef[0];
+                                                beaconRef[0] = null;
+                                            }
+                                            if (b != null) b.stop();
                                             postIfCurrent(handler, dismissed, act, generation, gen,
                                                     new Runnable() {
                                                         @Override
                                                         public void run() {
                                                             handler.removeCallbacks(tickerRef[0]);
+                                                            tvCountdown.setText("已关闭");
                                                             ivQr.setAlpha(0.28f);
                                                             if (tvPin != null) tvPin.setAlpha(0.35f);
                                                             showStatus(act, tvStatus, reason, true);
@@ -264,21 +270,25 @@ public final class LanCookieLoginDialog {
                                     }
                                 });
 
+                        LanPairDiscovery.WatchResponder beacon = null;
                         try {
                             server.start();
-                            LanPairDiscovery.WatchResponder beacon =
-                                    new LanPairDiscovery.WatchResponder(
-                                            displayHost, server.getPort(), Build.MODEL);
+                            beacon = new LanPairDiscovery.WatchResponder(
+                                    displayHost, server.getPort(), Build.MODEL);
                             beacon.start();
                             final Bitmap qr = QrCode.toBitmap(server.getPairingUrl(), qrPx);
-                            if (dismissed.get() || generation.get() != gen) {
+                            boolean stale;
+                            synchronized (serverRef) {
+                                stale = dismissed.get() || generation.get() != gen;
+                                if (!stale) {
+                                    serverRef[0] = server;
+                                    beaconRef[0] = beacon;
+                                }
+                            }
+                            if (stale) {
                                 beacon.stop();
                                 server.stop("界面已切换");
                                 return;
-                            }
-                            synchronized (serverRef) {
-                                serverRef[0] = server;
-                                beaconRef[0] = beacon;
                             }
                             postIfCurrent(handler, dismissed, act, generation, gen, new Runnable() {
                                 @Override
@@ -297,6 +307,7 @@ public final class LanCookieLoginDialog {
                                 }
                             });
                         } catch (final Exception e) {
+                            if (beacon != null) beacon.stop();
                             server.stop("启动失败");
                             AppLog.i(TAG, "局域网配对启动失败: " + e.getClass().getSimpleName());
                             postIfCurrent(handler, dismissed, act, generation, gen, new Runnable() {

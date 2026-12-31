@@ -35,13 +35,17 @@ public class PreloadTask implements Runnable {
      */
     public HttpProxyCacheServer mCacheServer;
 
+    /** 任务所属宿主页面标识，避免嵌套播放页销毁时误清外层页面的预加载队列 */
+    public int mOwnerId;
+
     /** 是否已取消（主线程写、预加载线程读，需保证内存可见性） */
     private volatile boolean mIsCanceled;
 
-    /**
-     * 是否正在预加载（同上：executeOn 在主线程判，run 在工作线程清）
-     */
+    /** 是否已提交队列或正在执行 */
     private volatile boolean mIsExecuted;
+
+    /** 是否已进入 start() 执行阶段（与仅排队区分，支持恢复排队中任务） */
+    private volatile boolean mIsRunning;
 
     /** 预加载失败地址的有界黑名单，防止同一失效链接反复重试且避免进程级无限增长 */
     private final static List<String> blackList = new ArrayList<>();
@@ -49,11 +53,16 @@ public class PreloadTask implements Runnable {
 
     @Override
     public void run() {
-        if (!mIsCanceled) {
-            start();
+        try {
+            if (!mIsCanceled) {
+                mIsRunning = true;
+                start();
+            }
+        } finally {
+            mIsRunning = false;
+            mIsExecuted = false;
+            mIsCanceled = false;
         }
-        mIsExecuted = false;
-        mIsCanceled = false;
     }
 
     /**
@@ -64,14 +73,16 @@ public class PreloadTask implements Runnable {
         synchronized (blackList) {
             if (blackList.contains(mRawUrl)) return;
         }
+        // 已完整缓存到本地则无需再起连接，同时避免 getProxyUrl 返回 file:// 触发强转异常
+        if (mCacheServer == null || mCacheServer.isCached(mRawUrl)) return;
         // 记录预加载起止与失败原因，便于排查本地视频缓存代理状态
         com.dywatch.app.util.AppLog.i("cache", "预加载开始 #" + mPosition + " " + tail(mRawUrl));
         L.i("预加载开始：" + mPosition);
         HttpURLConnection connection = null;
         InputStream in = null;
         try {
-            //获取HttpProxyCacheServer的代理地址
-            String proxyUrl = mCacheServer.getProxyUrl(mRawUrl);
+            // 始终请求 HTTP 本地代理地址（allowCachedFileUri=false）
+            String proxyUrl = mCacheServer.getProxyUrl(mRawUrl, false);
             URL url = new URL(proxyUrl);
             connection = (HttpURLConnection) url.openConnection();
             connection.setConnectTimeout(5_000);
@@ -119,7 +130,14 @@ public class PreloadTask implements Runnable {
      * 将预加载任务提交到线程池，准备执行
      */
     public void executeOn(ExecutorService executorService) {
-        if (mIsExecuted) return;
+        if (mIsExecuted) {
+            // 若任务仍在单线程队列等待且此前被滚动暂禁，清除取消标志即可恢复执行
+            if (!mIsRunning) {
+                mIsCanceled = false;
+            }
+            return;
+        }
+        mIsCanceled = false;
         mIsExecuted = true;
         executorService.submit(this);
     }

@@ -206,7 +206,9 @@ final class DouyinFeedParser {
         JsonArray list = DouyinJson.arrOf(addr, "url_list");
         if (list == null || list.size() == 0) return "";
         for (int i = 0; i < list.size(); i++) {
-            String u = list.get(i).getAsString();
+            JsonElement el = list.get(i);
+            if (el == null || el.isJsonNull() || !el.isJsonPrimitive()) continue;
+            String u = el.getAsString();
             if (u.startsWith("https://www.douyin.com/")) return u;
         }
         String uri = DouyinJson.optString(addr, "uri");

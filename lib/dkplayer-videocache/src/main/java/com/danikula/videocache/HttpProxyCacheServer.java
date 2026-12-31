@@ -272,7 +272,7 @@ public class HttpProxyCacheServer {
                 Logger.warn("Rejected disallowed proxy source URL");
                 return;
             }
-            clients = getClients(resolvedUrl);
+            clients = acquireClients(resolvedUrl);
             clients.processRequest(request, socket);
         } catch (SocketException e) {
             Logger.debug("Closing socket… Socket is closed by client.");
@@ -282,18 +282,31 @@ public class HttpProxyCacheServer {
             Logger.error("Unexpected error while processing proxy request: " + t.getClass().getSimpleName());
         } finally {
             if (resolvedUrl != null && clients != null) {
-                evictIfIdle(resolvedUrl, clients);
+                releaseAndEvictIfIdle(resolvedUrl, clients);
             }
             releaseSocket(socket);
             Logger.debug("Opened connections: " + getClientsCount());
         }
     }
 
-    private void evictIfIdle(String url, HttpProxyCacheServerClients clients) {
+    private void releaseAndEvictIfIdle(String url, HttpProxyCacheServerClients clients) {
         synchronized (clientsLock) {
+            clients.releaseReservation();
             if (clientsMap.get(url) == clients && clients.isIdle()) {
                 clientsMap.remove(url);
             }
+        }
+    }
+
+    private HttpProxyCacheServerClients acquireClients(String url) throws ProxyCacheException {
+        synchronized (clientsLock) {
+            HttpProxyCacheServerClients clients = clientsMap.get(url);
+            if (clients == null) {
+                clients = new HttpProxyCacheServerClients(url, config);
+                clientsMap.put(url, clients);
+            }
+            clients.reserveClient();
+            return clients;
         }
     }
 

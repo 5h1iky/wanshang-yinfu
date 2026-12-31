@@ -66,6 +66,7 @@ public class CollectionActivity extends UiActivity {
         findViewById(R.id.btn_back).setOnClickListener(v -> finish());
         mList.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override public void onScrolled(RecyclerView rv, int dx, int dy) {
+                if (dy <= 0) return;
                 LinearLayoutManager lm = (LinearLayoutManager) rv.getLayoutManager();
                 if (lm == null || !mHasMore) return;
                 int threshold = isFolderMode() ? mFolders.size() + 1 : mVideos.size();
@@ -189,6 +190,8 @@ public class CollectionActivity extends UiActivity {
     private synchronized DouyinApi ensureApi() throws Exception {
         if (mApi == null) {
             mApi = NetClients.createDouyinApi(this);
+        } else {
+            mApi.setSessionCookie(LoginManager.getCookies(getApplicationContext()));
         }
         return mApi;
     }

@@ -46,16 +46,14 @@ public class RotaryRecyclerView extends RecyclerView {
             @Override public void run() { mScrollbar.awaken(); }
         });
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
-        final float multiple = Settings.rotarySensitivity(getContext());
-        if (!Settings.rotaryEnabled(getContext()) || multiple <= 0f) {
-            setOnGenericMotionListener(null);
-            return;
-        }
+        // 每次滚轮事件动态读取设置，确保在设置页开关或调灵敏度后所有已打开页面立即生效
         setOnGenericMotionListener(new OnGenericMotionListener() {
             @Override
             public boolean onGenericMotion(View v, MotionEvent ev) {
                 if (ev.getAction() != MotionEvent.ACTION_SCROLL) return false;
                 if ((ev.getSource() & InputDevice.SOURCE_ROTARY_ENCODER) == 0) return false;
+                float multiple = Settings.rotarySensitivity(getContext());
+                if (!Settings.rotaryEnabled(getContext()) || multiple <= 0f) return false;
                 float delta = -ev.getAxisValue(MotionEvent.AXIS_SCROLL)
                         * ViewConfigurationCompat.getScaledVerticalScrollFactor(
                                 ViewConfiguration.get(getContext()), getContext()) * 2;

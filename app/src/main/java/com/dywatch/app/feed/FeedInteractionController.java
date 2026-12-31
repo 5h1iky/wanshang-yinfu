@@ -56,6 +56,10 @@ final class FeedInteractionController {
     }
 
     void onLike(FeedVideo video, FeedAdapter.ViewHolder holder) {
+        onLike(video, holder, null);
+    }
+
+    void onLike(FeedVideo video, FeedAdapter.ViewHolder holder, Runnable onStateChanged) {
         if (video.awemeId == null || video.awemeId.isEmpty()) {
             UiToast.show(mActivity, "示例视频不支持互动");
             return;
@@ -67,10 +71,14 @@ final class FeedInteractionController {
         if (video.diggCount < 0) video.diggCount = 0;
         FeedAdapter.bindActions(holder, video);
         AppLog.i(TAG, "点赞 " + (target ? "+1" : "取消") + " aweme=" + video.awemeId);
-        dispatchAction("like", video, holder, target, true);
+        dispatchAction("like", video, holder, target, true, onStateChanged);
     }
 
     void onCollect(FeedVideo video, FeedAdapter.ViewHolder holder) {
+        onCollect(video, holder, null);
+    }
+
+    void onCollect(FeedVideo video, FeedAdapter.ViewHolder holder, Runnable onStateChanged) {
         if (video.awemeId == null || video.awemeId.isEmpty()) {
             UiToast.show(mActivity, "示例视频不支持互动");
             return;
@@ -78,9 +86,11 @@ final class FeedInteractionController {
         boolean target = !video.collected;
         if (actionBusy("collect", video.awemeId)) return;
         video.collected = target;
+        video.collectCount += target ? 1 : -1;
+        if (video.collectCount < 0) video.collectCount = 0;
         FeedAdapter.bindActions(holder, video);
         AppLog.i(TAG, "收藏 " + (target ? "收藏" : "取消") + " aweme=" + video.awemeId);
-        dispatchAction("collect", video, holder, target, false);
+        dispatchAction("collect", video, holder, target, false, onStateChanged);
     }
 
     void onComment(FeedVideo video) {
@@ -157,7 +167,8 @@ final class FeedInteractionController {
 
     private void dispatchAction(final String kind, final FeedVideo video,
                                 final FeedAdapter.ViewHolder holder,
-                                final boolean target, final boolean isLike) {
+                                final boolean target, final boolean isLike,
+                                final Runnable onStateChanged) {
         final String awemeId = video.awemeId;
         final String key = kind + ":" + awemeId;
         final ChatEngine.ActionListener cb = new ChatEngine.ActionListener() {
@@ -173,10 +184,14 @@ final class FeedInteractionController {
                     if (isLike) {
                         video.liked = !target;
                         video.diggCount += target ? -1 : 1;
+                        if (video.diggCount < 0) video.diggCount = 0;
                     } else {
                         video.collected = !target;
+                        video.collectCount += target ? -1 : 1;
+                        if (video.collectCount < 0) video.collectCount = 0;
                     }
                     FeedAdapter.bindActions(holder, video);
+                    if (onStateChanged != null) onStateChanged.run();
                     UiToast.show(mActivity, "操作失败（" + detail + "）");
                 }
             }

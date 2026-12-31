@@ -58,7 +58,7 @@ public final class CollapsibleSubHeader {
 
     private void onScrolled(RecyclerView rv, int dy) {
         if (dy == 0) return;
-        if (mFullHeight <= 0 && mSubHeader.getHeight() > 0) {
+        if (!mCollapsed && mSubHeader.getVisibility() == View.VISIBLE && mSubHeader.getHeight() > 0) {
             mFullHeight = mSubHeader.getHeight();
         }
         if (mFullHeight <= 0) return;
@@ -87,11 +87,19 @@ public final class CollapsibleSubHeader {
             mAnim.cancel();
             mAnim = null;
         }
+        if (collapse && mSubHeader.getVisibility() == View.VISIBLE && mSubHeader.getHeight() > 0) {
+            mFullHeight = mSubHeader.getHeight();
+        }
         final int startH = mSubHeader.getVisibility() == View.GONE ? 0 : mSubHeader.getHeight();
         final int endH = collapse ? 0 : mFullHeight;
         if (!Settings.animationsEnabled(mSubHeader.getContext())) {
-            applyHeight(endH, collapse ? 0f : 1f);
-            mSubHeader.setVisibility(collapse ? View.GONE : View.VISIBLE);
+            if (collapse) {
+                applyHeight(0, 0f);
+                mSubHeader.setVisibility(View.GONE);
+            } else {
+                mSubHeader.setVisibility(View.VISIBLE);
+                applyHeight(ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            }
             return;
         }
         if (!collapse) mSubHeader.setVisibility(View.VISIBLE);
@@ -106,6 +114,15 @@ public final class CollapsibleSubHeader {
                 applyHeight(h, alpha);
                 if (collapse && h == 0) {
                     mSubHeader.setVisibility(View.GONE);
+                }
+            }
+        });
+        mAnim.addListener(new android.animation.AnimatorListenerAdapter() {
+            @Override
+            public void onAnimationEnd(android.animation.Animator animation) {
+                if (!mCollapsed && mSubHeader.getVisibility() == View.VISIBLE) {
+                    // 展开完成后恢复 WRAP_CONTENT，避免后续异步显现的子栏（如作者页合集 Tab）被永久裁切
+                    applyHeight(ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
                 }
             }
         });

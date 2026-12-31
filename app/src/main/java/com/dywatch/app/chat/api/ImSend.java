@@ -354,16 +354,18 @@ public final class ImSend {
             r.decision = str(top, 14);
 
             java.util.List<Pb.Field> body = Pb.nested(Pb.nested(top, 6), CMD_SEND);
+            int innerStatus = 0;
             if (!body.isEmpty()) {
                 r.serverMessageId = num(body, 1);
                 r.newTicket = str(body, 9);
-                int innerStatus = (int) num(body, 3);
+                innerStatus = (int) num(body, 3);
                 String checkMsg = str(body, 6);
                 if (innerStatus != 0 || !checkMsg.isEmpty()) {
-                    r.message = checkMsg.isEmpty() ? r.message : checkMsg;
+                    r.message = !checkMsg.isEmpty() ? checkMsg : ("status " + innerStatus);
                 }
             }
-            r.ok = r.code == 0 && r.decision.isEmpty() && "OK".equalsIgnoreCase(r.message);
+            r.ok = r.code == 0 && innerStatus == 0
+                    && r.decision.isEmpty() && "OK".equalsIgnoreCase(r.message);
             if (r.decision.isEmpty() && !r.ok) {
                 // 业务错误（发错会话/仅互关可发…），不是协议错误——先怀疑目标对象
                 AppLog.i(TAG, "发送未成功（无风控）: code=" + r.code + " msg=" + r.message);

@@ -83,6 +83,26 @@ public class JsSyntaxPatchTest {
         assertEquals(src, r.js);
     }
 
+    @Test
+    public void logicalAssign_preservesPrefixAndWhitespaceExact() {
+        JsSyntaxPatch.Result spaced = JsSyntaxPatch.patch("this._proxy ??= {};");
+        assertEquals(1, spaced.logical);
+        assertEquals("this._proxy = this._proxy ??  {};", spaced.js);
+
+        JsSyntaxPatch.Result tight = JsSyntaxPatch.patch("return a??=1;");
+        assertEquals(1, tight.logical);
+        assertEquals("return a = a ?? 1;", tight.js);
+    }
+
+    @Test
+    public void dotClassAndObjectKey_doNotCorruptReturnOrBreak() {
+        String s1 = "var x = el.class; function f(){ return; }";
+        assertEquals(s1, JsSyntaxPatch.patch(s1).js);
+
+        String s2 = "var o = {class: 1}; function g(){ break; continue; }";
+        assertEquals(s2, JsSyntaxPatch.patch(s2).js);
+    }
+
     // ---- ③ 类字段无初始化 ----
 
     @Test

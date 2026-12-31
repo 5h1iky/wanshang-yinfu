@@ -80,13 +80,13 @@ public final class VideoSaver {
         final WeakReference<Activity> activityRef;
         final String videoUrl;
         final String awemeId;
-        final WeakReference<Callback> callbackRef;
+        final Callback callback;
 
         PendingRequest(Activity act, String videoUrl, String awemeId, Callback cb) {
             this.activityRef = new WeakReference<>(act);
             this.videoUrl = videoUrl;
             this.awemeId = awemeId;
-            this.callbackRef = new WeakReference<>(cb);
+            this.callback = cb;
         }
     }
 
@@ -121,7 +121,7 @@ public final class VideoSaver {
         sPending = null;
         if (pending == null) return;
         Activity act = pending.activityRef.get();
-        Callback cb = pending.callbackRef.get();
+        Callback cb = pending.callback;
         if (act == null || act.isFinishing() || act.isDestroyed() || cb == null) return;
         boolean granted = grantResults.length > 0
                 && grantResults[0] == PackageManager.PERMISSION_GRANTED;

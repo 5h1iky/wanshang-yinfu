@@ -22,6 +22,7 @@ public final class KernelChatPort implements ChatPort {
     @Override
     public void ensureImHome() {
         GeckoKernel.chatStart(mActivity, mListener);
+        GeckoKernel.chat(mActivity, "chatEnsureHome", null, null);
     }
 
     @Override

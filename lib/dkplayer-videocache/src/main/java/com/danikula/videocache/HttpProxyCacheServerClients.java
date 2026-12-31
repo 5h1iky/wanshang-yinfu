@@ -36,23 +36,41 @@ final class HttpProxyCacheServerClients {
     }
 
     public void processRequest(GetRequest request, Socket socket) throws ProxyCacheException, IOException {
-        startProcessRequest();
+        HttpProxyCache cache = startProcessRequest();
         try {
-            clientsCount.incrementAndGet();
-            proxyCache.processRequest(request, socket);
+            cache.processRequest(request, socket);
         } finally {
             finishProcessRequest();
         }
     }
 
-    private synchronized void startProcessRequest() throws ProxyCacheException {
-        proxyCache = proxyCache == null ? newHttpProxyCache() : proxyCache;
+    private synchronized HttpProxyCache startProcessRequest() throws ProxyCacheException {
+        if (proxyCache == null) {
+            proxyCache = newHttpProxyCache();
+        }
+        clientsCount.incrementAndGet();
+        return proxyCache;
     }
 
     private synchronized void finishProcessRequest() {
         if (clientsCount.decrementAndGet() <= 0) {
-            proxyCache.shutdown();
-            proxyCache = null;
+            if (proxyCache != null) {
+                proxyCache.shutdown();
+                proxyCache = null;
+            }
+        }
+    }
+
+    synchronized void reserveClient() {
+        clientsCount.incrementAndGet();
+    }
+
+    synchronized void releaseReservation() {
+        if (clientsCount.decrementAndGet() <= 0) {
+            if (proxyCache != null) {
+                proxyCache.shutdown();
+                proxyCache = null;
+            }
         }
     }
 

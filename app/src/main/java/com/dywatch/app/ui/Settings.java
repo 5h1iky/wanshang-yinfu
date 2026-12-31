@@ -282,8 +282,8 @@ public final class Settings {
                 .putFloat("ui_scale", 1.0f)
                 .putFloat("font_scale", 1.0f)
                 .putInt("shape_mode", SHAPE_AUTO)
-                .putInt("padding_h_percent", 0)
-                .putInt("padding_v_percent", 0)
+                .remove("padding_h_percent")
+                .remove("padding_v_percent")
                 .apply();
     }
 }

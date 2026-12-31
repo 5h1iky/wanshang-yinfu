@@ -193,7 +193,10 @@ public final class DouyinApi {
 
     /** 注入登录会话 Cookie（格式为 "k1=v1; k2=v2"） */
     public void setSessionCookie(String cookieHeader) {
-        mTransport.setSessionCookie(cookieHeader);
+        if (mTransport.setSessionCookie(cookieHeader)) {
+            mCsrfToken = "";
+            mCsrfAt = 0L;
+        }
     }
 
     /** 预热获取设备 ttwid Cookie */
@@ -405,8 +408,9 @@ public final class DouyinApi {
             JsonObject root = rootEl.getAsJsonObject();
             boolean hasMore = DouyinJson.optInt(root, "has_more") == 1;
             long next = DouyinJson.optLong(root, "max_cursor");
-            lastPostsHasMore = hasMore;
-            lastPostsCursor = hasMore ? next : -1;
+            boolean canContinue = hasMore && next > 0 && next != cursor && !list.isEmpty();
+            lastPostsHasMore = canContinue;
+            lastPostsCursor = canContinue ? next : -1;
             if (list.isEmpty()) {
                 int code = DouyinJson.optInt(root, "status_code");
                 if (code != 0) throw new IOException("作品列表 status=" + code);

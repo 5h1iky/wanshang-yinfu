@@ -269,26 +269,22 @@ browser.runtime.onMessage.addListener(function (msg, sender) {
   }
   switch (msg.type) {
     case 'rawSelf':
-      if (port) {
-        try {
-          toNative({ type: 'rawSelf', status: msg.status, len: msg.len });
-        } catch (e) { /* ignore */ }
-      }
+      try {
+        toNative({ type: 'rawSelf', status: msg.status, len: msg.len });
+      } catch (e) { /* ignore */ }
       return Promise.resolve({ ok: true });
     case 'dyInfo':
-      if (port) {
-        try {
-          toNative({
-            type: 'pageInfo', url: msg.url, nodes: msg.nodes, textLen: msg.textLen,
-            loginWall: msg.loginWall, digg: msg.digg,
-            cookieCount: msg.cookieCount, hasSid: msg.hasSid, sidLen: msg.sidLen,
-            loginBtn: msg.loginBtn, avatar: msg.avatar
-          });
-        } catch (e) { /* ignore */ }
-      }
+      try {
+        toNative({
+          type: 'pageInfo', url: msg.url, nodes: msg.nodes, textLen: msg.textLen,
+          loginWall: msg.loginWall, digg: msg.digg,
+          cookieCount: msg.cookieCount, hasSid: msg.hasSid, sidLen: msg.sidLen,
+          loginBtn: msg.loginBtn, avatar: msg.avatar
+        });
+      } catch (e) { /* ignore */ }
       return Promise.resolve({ ok: true });
     case 'dyHook':
-      if (port && msg.hook) {
+      if (msg.hook) {
         try {
           toNative({ type: 'dyHook', hook: msg.hook });
         } catch (e) { /* ignore */ }
@@ -297,17 +293,15 @@ browser.runtime.onMessage.addListener(function (msg, sender) {
     case 'dyReady':
       // 新文档就绪时清空旧页面残留指令，避免跨页误触发
       queue.length = 0;
-      if (port) {
-        try {
-          toNative({
-            type: 'contentReady', url: msg.url, nodes: msg.nodes,
-            textLen: msg.textLen, loginWall: msg.loginWall, digg: msg.digg
-          });
-        } catch (e) { /* ignore */ }
-      }
+      try {
+        toNative({
+          type: 'contentReady', url: msg.url, nodes: msg.nodes,
+          textLen: msg.textLen, loginWall: msg.loginWall, digg: msg.digg
+        });
+      } catch (e) { /* ignore */ }
       return Promise.resolve({ ok: true });
     case 'dyEvent':
-      if (port && msg.payload) {
+      if (msg.payload) {
         try {
           toNative(msg.payload);
         } catch (e) { /* ignore */ }

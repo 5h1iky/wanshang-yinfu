@@ -74,7 +74,6 @@ public final class DyDialog {
         if (w != null) {
             // 去掉系统弹窗那层灰底/白边，只留我们自己的卡片
             w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            w.addFlags(Window.FEATURE_NO_TITLE);
         }
 
         btnPos.setOnClickListener(new View.OnClickListener() {

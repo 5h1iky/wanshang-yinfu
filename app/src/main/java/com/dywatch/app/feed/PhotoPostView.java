@@ -260,6 +260,7 @@ public class PhotoPostView extends FrameLayout {
         mCommentCount.setText(video == null ? "0" : FeedVideo.formatCount(video.commentCount));
 
         if (video == null || video.authorAvatar == null || video.authorAvatar.isEmpty()) {
+            try { Glide.with(getContext()).clear(mAvatar); } catch (Throwable ignored) {}
             mAvatar.setImageResource(R.drawable.ic_avatar);
         } else {
             Glide.with(getContext())
@@ -273,6 +274,14 @@ public class PhotoPostView extends FrameLayout {
         mPager.setAdapter(new SlideAdapter());
         mPager.setCurrentItem(0, false);
         updatePageBadge(0);
+    }
+
+    /** 回收/切回普通视频时释放图文大图适配器与头像请求，避免低内存手表常驻大图 */
+    public void unbind() {
+        mCallbacks = null;
+        mUrls.clear();
+        mPager.setAdapter(null);
+        try { Glide.with(getContext()).clear(mAvatar); } catch (Throwable ignored) {}
     }
 
     public String currentImageUrl() {

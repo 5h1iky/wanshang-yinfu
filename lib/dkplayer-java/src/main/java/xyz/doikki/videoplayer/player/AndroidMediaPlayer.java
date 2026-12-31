@@ -204,7 +204,7 @@ public class AndroidMediaPlayer extends AbstractPlayer implements MediaPlayer.On
             try {
                 mMediaPlayer.setPlaybackParams(mMediaPlayer.getPlaybackParams().setSpeed(speed));
             } catch (Exception e) {
-                mPlayerEventListener.onError();
+                android.util.Log.w("dkplayer", "setSpeed(" + speed + ") ignored: " + e.getClass().getSimpleName());
             }
         }
     }

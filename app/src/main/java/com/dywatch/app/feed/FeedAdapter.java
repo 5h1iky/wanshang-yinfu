@@ -38,10 +38,16 @@ public class FeedAdapter extends PagerAdapter {
     private final List<View> mViewPool = new ArrayList<>();
     private final List<FeedVideo> mVideos;
     private final ActionListener mActionListener;
+    private final int mPreloadOwnerId;
 
     public FeedAdapter(List<FeedVideo> videos, ActionListener listener) {
+        this(videos, listener, 0);
+    }
+
+    public FeedAdapter(List<FeedVideo> videos, ActionListener listener, int preloadOwnerId) {
         this.mVideos = videos;
         this.mActionListener = listener;
+        this.mPreloadOwnerId = preloadOwnerId;
     }
 
     @Override
@@ -111,10 +117,12 @@ public class FeedAdapter extends PagerAdapter {
             return view;
         }
 
+        viewHolder.mPhotoPostView.unbind();
         viewHolder.mPhotoPostView.setVisibility(View.GONE);
         viewHolder.mTikTokView.setVisibility(View.VISIBLE);
         if (item.playUrl != null && !item.playUrl.isEmpty()) {
-            PreloadManager.getInstance(context).addPreloadTask(item.playUrl, position);
+            PreloadManager.getInstance(context).addPreloadTask(
+                    item.playUrl, position, mPreloadOwnerId);
         }
         Glide.with(context)
                 .load(item.coverUrl)
@@ -125,6 +133,7 @@ public class FeedAdapter extends PagerAdapter {
 
         if (viewHolder.mIvAvatar != null) {
             if (item.authorAvatar == null || item.authorAvatar.isEmpty()) {
+                Glide.with(context).clear(viewHolder.mIvAvatar);
                 viewHolder.mIvAvatar.setImageResource(R.drawable.ic_avatar);
             } else {
                 Glide.with(context)
@@ -206,11 +215,18 @@ public class FeedAdapter extends PagerAdapter {
         container.removeView(itemView);
         Object tag = itemView.getTag();
         if (tag instanceof ViewHolder) {
-            FeedVideo item = ((ViewHolder) tag).mItem;
+            ViewHolder vh = (ViewHolder) tag;
+            FeedVideo item = vh.mItem;
             if (item != null && !item.isPhotoPost
                     && item.playUrl != null && !item.playUrl.isEmpty()) {
                 PreloadManager.getInstance(container.getContext()).removePreloadTask(item.playUrl);
             }
+            vh.mPhotoPostView.unbind();
+            try {
+                Glide.with(container.getContext()).clear(vh.mThumb);
+                if (vh.mIvAvatar != null) Glide.with(container.getContext()).clear(vh.mIvAvatar);
+            } catch (Throwable ignored) {}
+            vh.mItem = null;
         }
         mViewPool.add(itemView);
     }

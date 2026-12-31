@@ -30,6 +30,8 @@ public class DyApp extends Application {
         }
         // 会话 cookie 回写 WebView CookieStore（进程重启丢 cookie 的修复，见 LoginManager v2 注释）
         com.dywatch.app.login.LoginManager.restoreToCookieManager(this);
+        // 同步已保存的视频画质偏好，确保冷启动后选片/搜索/主页等页面立即生效
+        com.dywatch.app.net.DouyinApi.sQuality = com.dywatch.app.ui.Settings.qualityMode(this);
         // 仅在可调试构建下开启 WebView 远程调试，release 构建自动关闭
         if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             android.webkit.WebView.setWebContentsDebuggingEnabled(true);

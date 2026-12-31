@@ -36,14 +36,16 @@ final class DouyinTransport {
     private final OkHttpClient mClient;
     private final Signer mSigner;
     private final Map<String, String> mCookies = new LinkedHashMap<>();
-    private String mSessionCookie = "";
+    private volatile String mSessionCookie = "";
 
     DouyinTransport(Signer signer) {
         mSigner = signer;
         mClient = NetClients.guardedHttp();
         String cached = NetClients.cachedTtwid();
         if (!cached.isEmpty()) {
-            mCookies.put("ttwid", cached);
+            synchronized (mCookies) {
+                mCookies.put("ttwid", cached);
+            }
         }
     }
 
@@ -51,22 +53,35 @@ final class DouyinTransport {
         return mSigner;
     }
 
-    void setSessionCookie(String cookieHeader) {
-        mSessionCookie = cookieHeader == null ? "" : cookieHeader;
+    /** 更新会话 Cookie；若会话发生变化则清空旧派生 Cookie，返回是否发生变更 */
+    boolean setSessionCookie(String cookieHeader) {
+        String next = cookieHeader == null ? "" : cookieHeader;
+        synchronized (mCookies) {
+            if (next.equals(mSessionCookie)) return false;
+            mSessionCookie = next;
+            mCookies.clear();
+            String fromSession = extractCookieKey(next, "ttwid");
+            if (!fromSession.isEmpty()) {
+                mCookies.put("ttwid", fromSession);
+            }
+            return true;
+        }
     }
 
     synchronized void ensureTtwid() throws IOException {
-        if (mCookies.containsKey("ttwid")) return;
-        String fromSession = extractCookieKey(mSessionCookie, "ttwid");
-        if (!fromSession.isEmpty()) {
-            mCookies.put("ttwid", fromSession);
-            NetClients.cacheTtwid(fromSession);
-            return;
-        }
-        String cached = NetClients.cachedTtwid();
-        if (!cached.isEmpty()) {
-            mCookies.put("ttwid", cached);
-            return;
+        synchronized (mCookies) {
+            if (mCookies.containsKey("ttwid")) return;
+            String fromSession = extractCookieKey(mSessionCookie, "ttwid");
+            if (!fromSession.isEmpty()) {
+                mCookies.put("ttwid", fromSession);
+                NetClients.cacheTtwid(fromSession);
+                return;
+            }
+            String cached = NetClients.cachedTtwid();
+            if (!cached.isEmpty()) {
+                mCookies.put("ttwid", cached);
+                return;
+            }
         }
         Request req = new Request.Builder()
                 .url("https://live.douyin.com/646454278948")
@@ -75,7 +90,10 @@ final class DouyinTransport {
         try (Response resp = mClient.newCall(req).execute()) {
             absorbCookies(resp);
         }
-        String got = mCookies.get("ttwid");
+        String got;
+        synchronized (mCookies) {
+            got = mCookies.get("ttwid");
+        }
         if (got == null || got.isEmpty()) {
             throw new IOException("ttwid 获取失败");
         }
@@ -94,8 +112,11 @@ final class DouyinTransport {
     }
 
     String fullCookie() {
+        String session = mSessionCookie;
         String base = cookieHeader();
-        return mSessionCookie.isEmpty() ? base : mSessionCookie + "; " + base;
+        if (session.isEmpty()) return base;
+        if (base.isEmpty()) return session;
+        return session + "; " + base;
     }
 
     String cookieValue(String name) {
@@ -400,18 +421,22 @@ final class DouyinTransport {
     }
 
     private void absorbCookies(Response resp) {
-        for (String c : resp.headers("Set-Cookie")) {
-            String kv = c.split(";")[0];
-            int i = kv.indexOf('=');
-            if (i > 0) mCookies.put(kv.substring(0, i).trim(), kv.substring(i + 1).trim());
+        synchronized (mCookies) {
+            for (String c : resp.headers("Set-Cookie")) {
+                String kv = c.split(";")[0];
+                int i = kv.indexOf('=');
+                if (i > 0) mCookies.put(kv.substring(0, i).trim(), kv.substring(i + 1).trim());
+            }
         }
     }
 
     private String cookieHeader() {
         StringBuilder sb = new StringBuilder();
-        for (Map.Entry<String, String> e : mCookies.entrySet()) {
-            if (sb.length() > 0) sb.append("; ");
-            sb.append(e.getKey()).append('=').append(e.getValue());
+        synchronized (mCookies) {
+            for (Map.Entry<String, String> e : mCookies.entrySet()) {
+                if (sb.length() > 0) sb.append("; ");
+                sb.append(e.getKey()).append('=').append(e.getValue());
+            }
         }
         return sb.toString();
     }

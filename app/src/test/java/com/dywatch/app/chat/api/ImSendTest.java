@@ -134,6 +134,21 @@ public class ImSendTest {
     }
 
     @Test
+    public void innerStatusNonZeroWithoutCheckMsgIsNotOk() {
+        byte[] resp = Pb.writer()
+                .varint(1, 100)
+                .varint(3, 0)
+                .string(4, "OK")
+                .bytes(6, Pb.writer()
+                        .bytes(100, Pb.writer().varint(3, 7905).toByteArray())
+                        .toByteArray())
+                .toByteArray();
+        ImSend.Result r = ImSend.parseSendResponse(resp);
+        assertFalse("内层 status != 0 不得误判为成功", r.ok);
+        assertTrue(r.message.contains("7905"));
+    }
+
+    @Test
     public void jsonQuoteEscapes() {
         assertEquals("\"a\\\"b\"", ImSend.jsonQuote("a\"b"));
         assertEquals("\"a\\\\b\"", ImSend.jsonQuote("a\\b"));

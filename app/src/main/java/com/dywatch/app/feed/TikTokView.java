@@ -125,8 +125,10 @@ public class TikTokView extends FrameLayout implements IControlComponent {
 
     @Override
     protected void onDetachedFromWindow() {
-        removeCallbacks(mHideSeekFeedback);
-        if (mSeekFeedback != null) mSeekFeedback.animate().cancel();
+        if (mSeekFeedback != null) {
+            mSeekFeedback.removeCallbacks(mHideSeekFeedback);
+            mSeekFeedback.animate().cancel();
+        }
         super.onDetachedFromWindow();
     }
 
@@ -419,9 +421,25 @@ public class TikTokView extends FrameLayout implements IControlComponent {
         mCleanMode = false;
         mErrorState = false;
         mPausedState = false;
+        mPanelVisible = false;
+        mFromUser = false;
+        mPendingSeek = -1L;
+        mSeekSettleUntil = 0L;
         mLongPressSpeedActive = false;
         if (mErrorCard != null) mErrorCard.setVisibility(GONE);
         if (mBuffering != null) mBuffering.setVisibility(GONE);
+        if (mTopScrim != null) mTopScrim.setVisibility(GONE);
+        if (mTopBar != null) mTopBar.setVisibility(GONE);
+        if (mProgressRow != null) mProgressRow.setVisibility(GONE);
+        if (mSeekFeedback != null) {
+            mSeekFeedback.removeCallbacks(mHideSeekFeedback);
+            mSeekFeedback.animate().cancel();
+            mSeekFeedback.setVisibility(GONE);
+        }
+        if (mSeekBar != null) {
+            mSeekBar.setProgress(0);
+            mSeekBar.setSecondaryProgress(0);
+        }
         if (mMiniProgress != null) {
             mMiniProgress.setProgress(0);
             mMiniProgress.setSecondaryProgress(0);

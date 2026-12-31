@@ -82,14 +82,19 @@ public final class AnnounceStore {
             }
             return;
         }
-        sFetchedThisProcess = true;
         final Context app = ctx.getApplicationContext();
         new Thread(new Runnable() {
             @Override
             public void run() {
                 try {
-                    AnnounceApi.Announcement a = new AnnounceApi().fetch();
-                    save(app, a);
+                    AnnounceApi.FetchResult res = new AnnounceApi().fetchResult();
+                    if (res.status == AnnounceApi.FetchResult.STATUS_OK) {
+                        sFetchedThisProcess = true;
+                        save(app, res.announcement);
+                    } else if (res.status == AnnounceApi.FetchResult.STATUS_EMPTY) {
+                        sFetchedThisProcess = true;
+                        save(app, null);
+                    }
                 } catch (Throwable t) {
                     com.dywatch.app.util.AppLog.i("announce", "拉取异常: " + t.getClass().getSimpleName());
                 }

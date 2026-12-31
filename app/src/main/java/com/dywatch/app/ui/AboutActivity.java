@@ -20,6 +20,8 @@ public class AboutActivity extends UiActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_about);
         setPageTitle("关于");
+        View back = findViewById(R.id.btn_back);
+        if (back != null) back.setOnClickListener(v -> finish());
 
         TextView version = findViewById(R.id.tv_about_version);
         version.setText("v" + versionName());

@@ -200,9 +200,9 @@ public class LiveActivity extends UiActivity {
         String name = stream.name.toUpperCase(Locale.US);
         if (stream.codec.toUpperCase(Locale.US).contains("265")) return 50;
         if (name.contains("SD") || name.contains("540") || name.contains("LD")) return 0;
-        if (name.contains("HD") || name.contains("720")) return 10;
         if (name.contains("FULL") || name.contains("1080") || name.contains("ORIGIN")) return 20;
-        return 5;
+        if (name.contains("HD") || name.contains("720")) return 10;
+        return 15;
     }
 
     private void playCurrent() {
@@ -305,8 +305,9 @@ public class LiveActivity extends UiActivity {
     }
 
     private void toggleRotation() {
-        boolean toLandscape = getRequestedOrientation()
-                != android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE;
+        int cur = getRequestedOrientation();
+        boolean toLandscape = cur != android.content.pm.ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                && cur != android.content.pm.ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE;
         applyFullscreenState(toLandscape);
         AppLog.i("live", "旋转：" + (toLandscape ? "横屏" : "竖屏"));
     }

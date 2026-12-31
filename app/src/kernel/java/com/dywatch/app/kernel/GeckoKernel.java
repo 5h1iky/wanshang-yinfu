@@ -48,12 +48,15 @@ public final class GeckoKernel {
     private static final long SEND_TIMEOUT_MS = 20_000L;
 
     private static GeckoKernel sInst;
+    /** GeckoRuntime 为进程级严格单例，关闭后无法同进程重建，退出登录时仅清存储与会话、保活运行时 */
+    private static GeckoRuntime sRuntime;
     /** 聊天页当前监听者（会话列表页 / 聊天页共用；同一时刻只有一页在前台） */
     private static ChatEngine.Listener sChatListener;
     /** 常驻宿主（主界面）：聊天页销毁时把 GeckoView 挪过去，避免窗口销毁导致页面被挂起 */
     private static java.lang.ref.WeakReference<Activity> sHostActivity;
 
     private final Context mApp;
+    private android.app.Application.ActivityLifecycleCallbacks mLifecycleCb;
     private final Handler mUi = new Handler(Looper.getMainLooper());
     private final Map<String, KernelSeam.Callback> mPending = new HashMap<>();
     private final KernelSendTracker mSendTracker = new KernelSendTracker();
@@ -219,22 +222,22 @@ public final class GeckoKernel {
      */
     private void watchHostActivity() {
         try {
-            ((android.app.Application) mApp).registerActivityLifecycleCallbacks(
-                    new android.app.Application.ActivityLifecycleCallbacks() {
-                        @Override
-                        public void onActivityResumed(Activity activity) {
-                            if ("com.dywatch.app.MainActivity".equals(activity.getClass().getName())) {
-                                sHostActivity = new java.lang.ref.WeakReference<>(activity);
-                            }
-                        }
+            mLifecycleCb = new android.app.Application.ActivityLifecycleCallbacks() {
+                @Override
+                public void onActivityResumed(Activity activity) {
+                    if ("com.dywatch.app.MainActivity".equals(activity.getClass().getName())) {
+                        sHostActivity = new java.lang.ref.WeakReference<>(activity);
+                    }
+                }
 
-                        @Override public void onActivityCreated(Activity activity, android.os.Bundle b) { }
-                        @Override public void onActivityStarted(Activity activity) { }
-                        @Override public void onActivityPaused(Activity activity) { }
-                        @Override public void onActivityStopped(Activity activity) { }
-                        @Override public void onActivitySaveInstanceState(Activity activity, android.os.Bundle b) { }
-                        @Override public void onActivityDestroyed(Activity activity) { }
-                    });
+                @Override public void onActivityCreated(Activity activity, android.os.Bundle b) { }
+                @Override public void onActivityStarted(Activity activity) { }
+                @Override public void onActivityPaused(Activity activity) { }
+                @Override public void onActivityStopped(Activity activity) { }
+                @Override public void onActivitySaveInstanceState(Activity activity, android.os.Bundle b) { }
+                @Override public void onActivityDestroyed(Activity activity) { }
+            };
+            ((android.app.Application) mApp).registerActivityLifecycleCallbacks(mLifecycleCb);
         } catch (Throwable t) {
             AppLog.i(TAG, "注册宿主生命周期失败: " + t);
         }
@@ -423,7 +426,10 @@ public final class GeckoKernel {
                 AppLog.i(TAG, "聊天网络探测：由 background 发只读请求");
                 return;
             }
-            if ("chatNet".equals(kind)) {
+            if ("chatEnsureHome".equals(kind)) {
+                fn = "ensureImHome";
+                args = "[]";
+            } else if ("chatNet".equals(kind)) {
                 fn = "chatNet";
                 args = "[]";
             } else if ("chatProbe".equals(kind)) {
@@ -474,37 +480,30 @@ public final class GeckoKernel {
         }
         sChatListener = null;
         sHostActivity = null;
-        // 内核的用户数据（cookie / localStorage / IndexedDB）落在 filesDir 下，随 App 卸载才清；
-        // 这里显式删掉，避免"退出登录后换个账号，页面还带着上一个人的 local 状态"。
-        if (ctx != null) {
-            try {
-                java.io.File base = ctx.getApplicationContext().getFilesDir();
-                String[] candidates = { "mozilla", "gecko", "geckoview" };
-                for (String name : candidates) {
-                    java.io.File f = new java.io.File(base, name);
-                    if (f.exists()) {
-                        deleteTree(f);
-                        AppLog.i(TAG, "内核数据目录已清除: " + name);
+        // 保留进程级 GeckoRuntime，仅清理站点存储与 Cookie，确保同进程重新登录后内核可正常复用。
+        final GeckoRuntime rt = sRuntime;
+        if (rt != null) {
+            Runnable clearTask = new Runnable() {
+                @Override
+                public void run() {
+                    try {
+                        rt.getStorageController().clearData(
+                                org.mozilla.geckoview.StorageController.ClearFlags.ALL);
+                        AppLog.i(TAG, "内核站点存储已清空");
+                    } catch (Throwable t) {
+                        AppLog.i(TAG, "清内核站点存储失败: " + t.getClass().getSimpleName());
                     }
                 }
-            } catch (Throwable t) {
-                AppLog.i(TAG, "清内核数据目录失败: " + t);
+            };
+            if (Looper.myLooper() == Looper.getMainLooper()) {
+                clearTask.run();
+            } else {
+                new Handler(Looper.getMainLooper()).post(clearTask);
             }
         }
     }
 
-    /** 递归删除（不跟随符号链接；失败不抛） */
-    private static void deleteTree(java.io.File f) {
-        try {
-            java.io.File[] kids = f.listFiles();
-            if (kids != null) for (java.io.File k : kids) deleteTree(k);
-            //noinspection ResultOfMethodCallIgnored
-            f.delete();
-        } catch (Throwable ignored) {
-        }
-    }
-
-    /** 拆掉当前内核实例（主线程以外也能调，内部转主线程） */
+    /** 拆掉当前内核会话与视图（保留进程唯一 GeckoRuntime 以便换号重登后复用） */
     private void teardown() {
         mStarted = false;
         mCookiesDone = false;
@@ -514,6 +513,12 @@ public final class GeckoKernel {
         if (mInitLoad != null) {
             mUi.removeCallbacks(mInitLoad);
             mInitLoad = null;
+        }
+        if (mLifecycleCb != null) {
+            try {
+                ((android.app.Application) mApp).unregisterActivityLifecycleCallbacks(mLifecycleCb);
+            } catch (Throwable ignored) {}
+            mLifecycleCb = null;
         }
         cancelPendingSend();
         try {
@@ -531,7 +536,6 @@ public final class GeckoKernel {
         mPending.clear();
         final GeckoView view = mView;
         final GeckoSession session = mSession;
-        final GeckoRuntime runtime = mRuntime;
         mView = null;
         mSession = null;
         mRuntime = null;
@@ -553,11 +557,6 @@ public final class GeckoKernel {
                 } catch (Throwable t) {
                     AppLog.i(TAG, "关内核会话失败: " + t.getClass().getSimpleName());
                 }
-                try {
-                    if (runtime != null) runtime.shutdown();
-                } catch (Throwable t) {
-                    AppLog.i(TAG, "关内核运行时失败: " + t.getClass().getSimpleName());
-                }
             }
         };
         if (Looper.myLooper() == Looper.getMainLooper()) {
@@ -571,7 +570,10 @@ public final class GeckoKernel {
         if (mStarted) return true;
         mStarted = true;
         try {
-            mRuntime = GeckoRuntime.create(mApp);
+            if (sRuntime == null) {
+                sRuntime = GeckoRuntime.create(mApp);
+            }
+            mRuntime = sRuntime;
             // ⚠️ 必须伪装桌面 UA：桥的 DOM 选择器是按**桌面版**抖音页校准的（WebView 线同样如此）。
             //    Gecko 默认移动 UA 会把 /video/<id> 重定向到 m.douyin.com/share/video/...，
             //    移动端页面不包含桌面版 [data-e2e=video-player-digg] 交互锚点。

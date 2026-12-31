@@ -128,9 +128,17 @@ public class SyncToWatchActivity extends UiActivity {
     }
 
     private void launchPhoneLogin() {
+        cancelCredPrewarmer();
         Intent it = new Intent(this, LoginActivity.class);
         it.putExtra(LoginActivity.EXTRA_RETURN_ONLY, true);
         startActivityForResult(it, REQ_PHONE_LOGIN);
+    }
+
+    private void cancelCredPrewarmer() {
+        if (mCredPrewarmer != null) {
+            mCredPrewarmer.destroy();
+            mCredPrewarmer = null;
+        }
     }
 
     private boolean ensurePhoneLoggedIn() {
@@ -377,6 +385,9 @@ public class SyncToWatchActivity extends UiActivity {
     protected void onActivityResult(int requestCode, int resultCode, Intent data) {
         super.onActivityResult(requestCode, resultCode, data);
         if (requestCode == REQ_PHONE_LOGIN) {
+            if (resultCode == RESULT_OK) {
+                cancelCredPrewarmer();
+            }
             refreshLoginState();
             if (resultCode == RESULT_OK) {
                 UiToast.show(this, "手机已登录，现在可以扫码或输配对码同步给手表");

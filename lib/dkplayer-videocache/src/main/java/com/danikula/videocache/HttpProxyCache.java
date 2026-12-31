@@ -47,10 +47,11 @@ class HttpProxyCache extends ProxyCache {
             out.flush();
             return;
         }
+        boolean sendPartial = request.partial && lengthKnown;
         String responseHeaders = newResponseHeaders(request, length, lengthKnown);
         out.write(responseHeaders.getBytes("UTF-8"));
 
-        long offset = request.rangeOffset;
+        long offset = sendPartial ? request.rangeOffset : 0L;
         if (isUseCache(request)) {
             responseWithCache(out, offset);
         } else {

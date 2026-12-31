@@ -210,6 +210,10 @@ public final class LanCookieServer {
     }
 
     public void stop(String reason) {
+        stopExcept(reason, null);
+    }
+
+    private void stopExcept(String reason, Socket keepCurrent) {
         boolean wasRunning = mRunning.getAndSet(false);
         ServerSocket ss = mServerSocket;
         mServerSocket = null;
@@ -219,10 +223,13 @@ public final class LanCookieServer {
         ExecutorService pool = mPool;
         mPool = null;
         if (pool != null) {
-            pool.shutdownNow();
+            if (keepCurrent == null) pool.shutdownNow();
+            else pool.shutdown();
         }
         for (Socket s : mActiveSockets) {
-            closeQuietly(s);
+            if (s != keepCurrent) {
+                closeQuietly(s);
+            }
         }
         mActiveSockets.clear();
         if (wasRunning) {
@@ -285,7 +292,7 @@ public final class LanCookieServer {
             }
 
             if ("POST".equals(req.method) && "/api/sync".equals(req.path)) {
-                handleAppSync(in, out, req, deadlineNs);
+                handleAppSync(socket, in, out, req, deadlineNs);
                 return;
             }
 
@@ -293,7 +300,7 @@ public final class LanCookieServer {
                 int bad = mBadAttempts.incrementAndGet();
                 sendText(out, 403, "text/plain; charset=utf-8", "配对令牌无效或已过期，请重新扫码");
                 if (bad >= MAX_BAD_TOKEN_ATTEMPTS) {
-                    stop("异常请求过多，已自动关闭");
+                    stopExcept("异常请求过多，已自动关闭", socket);
                 }
                 return;
             }
@@ -317,8 +324,27 @@ public final class LanCookieServer {
         } catch (IOException ignored) {
             // 客户端超时或提前断开连接，静默忽略
         } finally {
+            drainBeforeClose(socket);
             mActiveSockets.remove(socket);
             closeQuietly(socket);
+        }
+    }
+
+    /** 发送早退错误响应后先半关闭写端并短暂排空少量残留输入，避免内核发送 TCP RST 导致客户端误报断连 */
+    private static void drainBeforeClose(Socket socket) {
+        if (socket == null || socket.isClosed()) return;
+        try {
+            if (!socket.isOutputShutdown()) socket.shutdownOutput();
+            socket.setSoTimeout(120);
+            InputStream in = socket.getInputStream();
+            byte[] trash = new byte[2048];
+            int drained = 0;
+            while (drained < MAX_BODY_BYTES) {
+                int n = in.read(trash);
+                if (n < 0) break;
+                drained += n;
+            }
+        } catch (IOException ignored) {
         }
     }
 
@@ -395,7 +421,8 @@ public final class LanCookieServer {
     }
 
     /** 手机端「腕上音符」直连同步接口：支持二维码 Token 或 6 位配对码（严格 5 次错误锁定） */
-    private void handleAppSync(InputStream in, OutputStream out, HttpRequest req, long deadlineNs)
+    private void handleAppSync(Socket socket, InputStream in, OutputStream out,
+                               HttpRequest req, long deadlineNs)
             throws IOException {
         String headerToken = req.headers.get("x-pair-token");
         String headerPin = req.headers.get("x-pair-pin");
@@ -404,7 +431,7 @@ public final class LanCookieServer {
                 int bad = mBadAttempts.incrementAndGet();
                 sendJson(out, 403, errorJson("配对二维码已失效，请在手表刷新后重扫"));
                 if (bad >= MAX_BAD_TOKEN_ATTEMPTS) {
-                    stop("异常请求过多，已自动关闭");
+                    stopExcept("异常请求过多，已自动关闭", socket);
                 }
                 return;
             }
@@ -415,7 +442,7 @@ public final class LanCookieServer {
                 int left = Math.max(0, MAX_BAD_PIN_ATTEMPTS - badPin);
                 if (left == 0) {
                     sendJson(out, 403, errorJson("配对码错误次数过多，手表已关闭配对通道"));
-                    stop("配对码错误次数过多，已自动关闭");
+                    stopExcept("配对码错误次数过多，已自动关闭", socket);
                 } else {
                     sendJson(out, 403, errorJson("配对码不正确（还剩 " + left + " 次机会）"));
                 }

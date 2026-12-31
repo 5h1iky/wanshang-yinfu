@@ -279,8 +279,11 @@ public class MineActivity extends UiActivity {
     }
 
     private synchronized DouyinApi ensureApi() throws Exception {
-        if (mApi != null) return mApi;
-        mApi = NetClients.createDouyinApi(this);
+        if (mApi == null) {
+            mApi = NetClients.createDouyinApi(this);
+        } else {
+            mApi.setSessionCookie(LoginManager.getCookies(getApplicationContext()));
+        }
         return mApi;
     }
 

@@ -92,6 +92,7 @@ public class SearchActivity extends UiActivity {
                     mGeneration++;
                     mLoading = false;
                     mHasMore = false;
+                    mShowingResults = false;
                     Loading.show(SearchActivity.this, false);
                     renderIdleState();
                 } else if (mTab == VIDEO && !trimmed.equals(mKeyword)) {
@@ -133,6 +134,7 @@ public class SearchActivity extends UiActivity {
         });
         mList.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override public void onScrolled(RecyclerView rv, int dx, int dy) {
+                if (dy <= 0 || !mShowingResults) return;
                 if (mHasMore && mLayout.findLastVisibleItemPosition() >= mAdapter.getItemCount() - 3) {
                     load(false);
                 }
@@ -152,6 +154,7 @@ public class SearchActivity extends UiActivity {
         mGeneration++;
         mLoading = false;
         mHasMore = false;
+        mShowingResults = false;
         mVideos.clear();
         mUsers.clear();
         mLives.clear();
@@ -190,6 +193,7 @@ public class SearchActivity extends UiActivity {
         mGeneration++;
         mLoading = false;
         mHasMore = false;
+        mShowingResults = false;
         mSearchId = "";
         mOffset = 0;
         mVideos.clear();
@@ -206,8 +210,13 @@ public class SearchActivity extends UiActivity {
         }
     }
 
+    private boolean mShowingResults;
+    private boolean mHotFailed;
+
     private void scheduleSuggest(final String query) {
         cancelSuggest();
+        mShowingResults = false;
+        mHasMore = false;
         final int gen = ++mSuggestGen;
         mSuggestTask = () -> fetchSuggestions(query, gen);
         mHandler.postDelayed(mSuggestTask, SUGGEST_DEBOUNCE_MS);
@@ -248,7 +257,7 @@ public class SearchActivity extends UiActivity {
     }
 
     private void loadHotSearchIfNeeded() {
-        if (mHotLoaded || mHotLoading || isFinishing() || isDestroyed()) return;
+        if (mHotLoaded || mHotLoading || mHotFailed || isFinishing() || isDestroyed()) return;
         mHotLoading = true;
         new Thread(() -> {
             try {
@@ -256,6 +265,7 @@ public class SearchActivity extends UiActivity {
                 runOnUiThread(() -> {
                     mHotLoading = false;
                     mHotLoaded = true;
+                    mHotFailed = false;
                     if (isFinishing() || isDestroyed()) return;
                     mHotWords.clear();
                     mHotWords.addAll(list);
@@ -266,7 +276,15 @@ public class SearchActivity extends UiActivity {
                 });
             } catch (Exception e) {
                 AppLog.i("search", "热搜榜读取失败: " + e.getClass().getSimpleName());
-                runOnUiThread(() -> mHotLoading = false);
+                runOnUiThread(() -> {
+                    mHotLoading = false;
+                    mHotFailed = true;
+                    if (isFinishing() || isDestroyed()) return;
+                    if (mKeyword.isEmpty() && mTab == VIDEO) {
+                        String now = mInput.getText() == null ? "" : mInput.getText().toString().trim();
+                        if (now.isEmpty()) renderIdleState();
+                    }
+                });
             }
         }, "search-hot").start();
     }
@@ -278,6 +296,7 @@ public class SearchActivity extends UiActivity {
             hint("先输入搜索关键词");
             return;
         }
+        mShowingResults = true;
         mInput.clearFocus();
         mClearHistory.setVisibility(View.GONE);
         mKeyword = keyword;
@@ -439,7 +458,8 @@ public class SearchActivity extends UiActivity {
         mClearHistory.setVisibility(history.isEmpty() ? View.GONE : View.VISIBLE);
         if (mTab == VIDEO) {
             hint(mHotWords.isEmpty()
-                    ? (history.isEmpty() ? "输入关键词搜索视频" : "点历史词搜索 · 正在加载热搜…")
+                    ? (history.isEmpty() ? "输入关键词搜索视频"
+                            : (mHotFailed ? "点历史词搜索 · 热搜暂不可用" : "点历史词搜索 · 正在加载热搜…"))
                     : "点下方热搜直接搜视频 · 输入字自动联想");
         } else if (mTab == USER) {
             hint(history.isEmpty() ? "输入昵称或抖音号查找用户" : "点历史词查用户 · 历史仅保存在本机");
@@ -451,6 +471,8 @@ public class SearchActivity extends UiActivity {
     private synchronized DouyinApi ensureApi() throws Exception {
         if (mApi == null) {
             mApi = NetClients.createDouyinApi(this);
+        } else {
+            mApi.setSessionCookie(com.dywatch.app.login.LoginManager.getCookies(getApplicationContext()));
         }
         return mApi;
     }

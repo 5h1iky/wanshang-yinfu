@@ -150,7 +150,6 @@ public final class LoginMethodDialog {
         Window w = dlg.getWindow();
         if (w != null) {
             w.setBackgroundDrawable(new ColorDrawable(Color.TRANSPARENT));
-            w.addFlags(Window.FEATURE_NO_TITLE);
         }
 
         boolean phoneFull = UiScale.isPhoneHost(act)

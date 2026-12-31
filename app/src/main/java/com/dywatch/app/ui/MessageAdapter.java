@@ -135,6 +135,8 @@ public class MessageAdapter extends RecyclerView.Adapter<MessageAdapter.Holder> 
             h.text.setBackgroundResource(0);
             Fonts.scale(h.text, R.dimen.t_body);
             if (shareCard) {
+                h.text.setOnLongClickListener(null);
+                h.text.setLongClickable(false);
                 h.text.setOnClickListener(new View.OnClickListener() {
                     @Override
                     public void onClick(View v) {

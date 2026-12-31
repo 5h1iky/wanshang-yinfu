@@ -127,19 +127,18 @@ public final class CookiePasteParser {
 
     private static void parseHeaderOrLines(String text, Map<String, String> out) {
         String normalized = text.replace("\r\n", "\n").replace('\r', '\n');
-        // 若用户复制了整段 HTTP 请求头，优先抓取 "cookie:" 那一行
+        // 若用户复制了整段 HTTP 请求头（含 HTTP/2 多行 cookie:），合并解析全部 "cookie:" 行
         String[] lines = normalized.split("\n");
-        String explicitCookieLine = null;
+        boolean foundExplicitCookie = false;
         for (String line : lines) {
             String trimmed = line.trim();
             if (trimmed.regionMatches(true, 0, "cookie:", 0, 7)) {
-                explicitCookieLine = trimmed.substring(7).trim();
-                break;
+                foundExplicitCookie = true;
+                parseSemicolonList(trimmed.substring(7).trim(), out);
             }
         }
-        if (explicitCookieLine != null) {
-            parseSemicolonList(explicitCookieLine, out);
-            if (!out.isEmpty()) return;
+        if (foundExplicitCookie && !out.isEmpty()) {
+            return;
         }
         for (String line : lines) {
             String trimmed = line.trim();

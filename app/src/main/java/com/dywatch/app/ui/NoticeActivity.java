@@ -49,6 +49,7 @@ public class NoticeActivity extends UiActivity {
         CollapsibleSubHeader.attach(mList, findViewById(R.id.notice_sub_header));
         mList.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override public void onScrolled(RecyclerView rv, int dx, int dy) {
+                if (dy <= 0) return;
                 LinearLayoutManager lm = (LinearLayoutManager) rv.getLayoutManager();
                 if (mCursor > 0 && !mLoading && lm != null
                         && lm.findLastVisibleItemPosition() >= mAdapter.getItemCount() - 3) {
@@ -154,7 +155,11 @@ public class NoticeActivity extends UiActivity {
                     : item.group == 3 ? "赞了你："
                     : item.group == 601 ? "提到了你："
                     : item.group == 401 ? "" : "";
-            String summary = action + item.text
+            String bodyText = item.text == null ? "" : item.text;
+            String actionPrefix = action.endsWith("：")
+                    ? action.substring(0, action.length() - 1) : action;
+            boolean dupAction = !actionPrefix.isEmpty() && bodyText.startsWith(actionPrefix);
+            String summary = (dupAction ? bodyText : (action + bodyText))
                     + (item.awemeId.isEmpty() && item.secUid.isEmpty() ? "" : " ›");
             rows.add(new MediaRowAdapter.Item(title, item.time, summary, item.imageUrl, item,
                     MediaRowAdapter.KIND_USER));
@@ -184,6 +189,10 @@ public class NoticeActivity extends UiActivity {
                         mOpenGuard.release();
                         if (isFinishing() || isDestroyed()) return;
                         Loading.show(this, false);
+                        if (video == null) {
+                            hint("该作品已失效或暂不支持播放");
+                            return;
+                        }
                         Intent it = new Intent(this, FeedActivity.class);
                         it.putExtra(FeedListTransfer.EXTRA_TRANSFER_TOKEN,
                                 FeedListTransfer.put(java.util.Collections.singletonList(video)));
@@ -210,6 +219,8 @@ public class NoticeActivity extends UiActivity {
     private synchronized DouyinApi ensureApi() throws Exception {
         if (mApi == null) {
             mApi = NetClients.createDouyinApi(this);
+        } else {
+            mApi.setSessionCookie(LoginManager.getCookies(getApplicationContext()));
         }
         return mApi;
     }

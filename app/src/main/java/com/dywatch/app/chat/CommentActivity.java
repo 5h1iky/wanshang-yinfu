@@ -265,7 +265,7 @@ public class CommentActivity extends UiActivity implements ChatEngine.Listener {
                 mList.postDelayed(new Runnable() {
                     @Override
                     public void run() {
-                        if (isFinishing()) return;
+                        if (!alive() || mAtEnd) return;
                         if (mApiMode) {
                             mApiLoading = false;
                             fetchCommentsFromApi(0, false);
@@ -393,9 +393,7 @@ public class CommentActivity extends UiActivity implements ChatEngine.Listener {
                             if (append) {
                                 onCommentsMore(list, !hasMore);
                             } else {
-                                onComments(list);
-                                mAtEnd = !hasMore;
-                                render();
+                                onCommentsInternal(list, !hasMore);
                             }
                             mApiMode = true;
                         }
@@ -489,12 +487,13 @@ public class CommentActivity extends UiActivity implements ChatEngine.Listener {
 
     @Override
     public void onEngineReady() {
-        // 直连接口是主路；引擎只负责写操作，不要再抓一遍 DOM 或覆盖当前提示。
-        if (mApiMode) return;
+        // 直连接口是主路；引擎只负责写操作，不要再抓一遍 DOM 或覆盖当前已加载列表。
+        if (mApiMode || !mAll.isEmpty()) return;
         // getInstance 同步回调时 mEngine 未赋值 → post 队尾
         mHint.post(new Runnable() {
             @Override
             public void run() {
+                if (!alive() || mApiMode || !mAll.isEmpty()) return;
                 mHint.setText("通道就绪，拉取评论…");
                 if (mEngine != null) mEngine.fetchComments(mAwemeId);
             }
@@ -503,11 +502,15 @@ public class CommentActivity extends UiActivity implements ChatEngine.Listener {
 
     @Override
     public void onComments(List<Comment> list) {
+        onCommentsInternal(list, false);
+    }
+
+    private void onCommentsInternal(List<Comment> list, boolean atEnd) {
         if (!alive()) return;
         // 首批/刷新：整批替换并按 cid 去重
         mAll.clear();
         mKnownCids.clear();
-        mAtEnd = false;
+        mAtEnd = atEnd;
         mLoadingMore = false;
         mAdapter.clear();
         java.util.List<RowAdapter.Item> items = new java.util.ArrayList<>();

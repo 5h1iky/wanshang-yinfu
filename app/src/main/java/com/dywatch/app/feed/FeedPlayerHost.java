@@ -55,8 +55,14 @@ final class FeedPlayerHost {
     private boolean mPausedForBackground;
     private float mBaseSpeed = 1.0f;
     private boolean mLongPressBoost;
+    private boolean mSpeedAppliedNonDefault;
+    private final int mPreloadOwnerId = System.identityHashCode(this);
     private FeedVideo mCurrentVideo;
     private FeedAdapter.ViewHolder mCurrentHolder;
+
+    int preloadOwnerId() {
+        return mPreloadOwnerId;
+    }
 
     FeedPlayerHost(FeedActivity activity, Handler mainHandler, Host host) {
         mActivity = activity;
@@ -191,6 +197,13 @@ final class FeedPlayerHost {
         if (pager.getCurrentItem() != position) return;
 
         final FeedVideo pending = list.get(position);
+        if (pending == null) return;
+        // 同一条目已在播放或准备中时不再重复 release/start，避免列表刷新打断播放
+        if (position == mCurPos && pending == mCurrentVideo && mVideoView != null
+                && mVideoView.getCurrentPlayState() != VideoView.STATE_IDLE
+                && mVideoView.getCurrentPlayState() != VideoView.STATE_ERROR) {
+            return;
+        }
         if (!pending.isPhotoPost && pending.playUrl.isEmpty() && !pending.awemeId.isEmpty()) {
             mHost.onNeedResolveDetail(position, pending.awemeId);
             return;
@@ -231,8 +244,12 @@ final class FeedPlayerHost {
         mPlayToken++;
         mPausedForBackground = false;
         mLongPressBoost = false;
+        mSpeedAppliedNonDefault = false;
         mCurrentVideo = video;
         mCurrentHolder = holder;
+        if (video.isPhotoPost && isFullscreen()) {
+            exitFullscreen();
+        }
         mVideoView.release();
         if (mVideoView.getParent() instanceof ViewGroup) {
             ((ViewGroup) mVideoView.getParent()).removeView(mVideoView);
@@ -373,10 +390,14 @@ final class FeedPlayerHost {
 
     private void applySpeedIfPlaying() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || mVideoView == null) return;
+        if (mCurrentVideo != null && mCurrentVideo.isPhotoPost) return;
         if (!mVideoView.isPlaying()) return;
         float target = mLongPressBoost ? 2.0f : mBaseSpeed;
+        boolean nonDefault = Math.abs(target - 1.0f) >= 0.05f;
+        if (!nonDefault && !mSpeedAppliedNonDefault) return;
         try {
             mVideoView.setSpeed(target);
+            mSpeedAppliedNonDefault = nonDefault;
         } catch (Throwable ignored) {}
     }
 
@@ -405,9 +426,8 @@ final class FeedPlayerHost {
         ProxyVideoCacheManager.noteProxyPlaybackFailure();
         try {
             mVideoView.release();
-            String retryUrl = mPreloadManager == null ? rawUrl : mPreloadManager.getPlayUrl(rawUrl);
-            mPlayingViaProxy = !retryUrl.equals(rawUrl);
-            mVideoView.setUrl(retryUrl, DouyinApi.playHeaders());
+            mPlayingViaProxy = false;
+            mVideoView.setUrl(rawUrl, DouyinApi.playHeaders());
             if (resumePosition > 0) {
                 mVideoView.skipPositionWhenPlay((int) Math.min(Integer.MAX_VALUE, resumePosition));
             }
@@ -439,7 +459,8 @@ final class FeedPlayerHost {
 
     private void toggleRotation() {
         int cur = mActivity.getRequestedOrientation();
-        boolean toLandscape = cur != ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE;
+        boolean toLandscape = cur != ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
+                && cur != ActivityInfo.SCREEN_ORIENTATION_REVERSE_LANDSCAPE;
         mActivity.setRequestedOrientation(toLandscape
                 ? ActivityInfo.SCREEN_ORIENTATION_LANDSCAPE
                 : ActivityInfo.SCREEN_ORIENTATION_PORTRAIT);
@@ -469,7 +490,7 @@ final class FeedPlayerHost {
     void onDestroy() {
         mPlayToken++;
         if (mVideoView != null) mVideoView.release();
-        if (mPreloadManager != null) mPreloadManager.removeAllPreloadTask();
+        if (mPreloadManager != null) mPreloadManager.removePreloadTasksForOwner(mPreloadOwnerId);
     }
 
     private void pauseForBackground() {

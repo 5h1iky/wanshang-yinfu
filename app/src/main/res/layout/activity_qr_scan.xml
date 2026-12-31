@@ -11,19 +11,12 @@
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
 
-    <!-- 中央取景框 -->
-    <FrameLayout
+    <!-- 中央取景框（透明底仅描边，避免遮挡实时预览画面） -->
+    <View
         android:layout_width="240dp"
         android:layout_height="240dp"
         android:layout_gravity="center"
-        android:background="@drawable/bg_player_accent_pill"
-        android:alpha="0.28" />
-
-    <View
-        android:layout_width="236dp"
-        android:layout_height="236dp"
-        android:layout_gravity="center"
-        android:background="@drawable/bg_tab_pill" />
+        android:background="@drawable/bg_qr_frame" />
 
     <!-- 顶部操作栏 -->
     <LinearLayout

@@ -330,11 +330,11 @@ public class ReplyActivity extends UiActivity {
         mLoading = false;
         Loading.show(this, false);
         int count = page == null ? 0 : page.size();
-        mHasMore = more && count > 0;
+        int added = appendUnique(page == null ? new ArrayList<Comment>() : page);
+        mHasMore = more && added > 0 && mAll.size() < MAX_REPLIES;
         mCursor = next > 0 ? next : cursor + count;
-        appendUnique(page == null ? new ArrayList<Comment>() : page);
         AppLog.i("chat", "回复直连 " + count
-                + " 条 cursor=" + cursor + " next=" + mCursor
+                + " 条 新增=" + added + " cursor=" + cursor + " next=" + mCursor
                 + " more=" + mHasMore + " total=" + mAll.size());
         updateListState();
     }
@@ -342,24 +342,25 @@ public class ReplyActivity extends UiActivity {
     private void onReplyLoadError(Exception e) {
         mLoading = false;
         Loading.show(this, false);
-        // 一级评论自带首条回复预览；接口受限时保留已有回复，避免把已有内容清空。
+        mHasMore = false;
+        mLoadFailed = true;
+        // 一级评论自带首条回复预览；接口受限时保留已有回复，同时保留底部重试入口。
         if (!mAll.isEmpty()) {
-            mHasMore = false;
             updateListState();
-            hint("已显示现有回复；更多回复暂不可用");
+            hint("已显示现有回复；更多回复加载失败，可点底部重试");
         } else {
-            mHasMore = false;
-            mLoadFailed = true;
             updateListState();
             hint("回复加载失败：" + DouyinApi.friendlyMessage(e));
         }
     }
 
-    private void appendUnique(List<Comment> page) {
+    private int appendUnique(List<Comment> page) {
         List<RowAdapter.Item> items = new ArrayList<>();
+        int added = 0;
         for (Comment c : page) {
             if (c == null || TextUtils.isEmpty(c.cid) || !mKnownReplyIds.add(c.cid)) continue;
             mAll.add(c);
+            added++;
             items.add(new RowAdapter.Item(
                     replyTitle(c),
                     meta(c),
@@ -376,6 +377,7 @@ public class ReplyActivity extends UiActivity {
             }
         }
         mAdapter.append(items);
+        return added;
     }
 
     private String replyTitle(Comment c) {

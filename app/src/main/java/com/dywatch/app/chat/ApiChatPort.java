@@ -223,11 +223,20 @@ final class ApiChatPort implements ChatPort {
         }
     }
 
+    private volatile String mPendingConvKey;
+    private volatile String mPendingConvName;
+    private volatile boolean mOpeningConv;
+
     @Override
     public void fetchMessages() {
         final String convId = mConvId;
         if (convId == null || convId.isEmpty()) {
-            // 还没进会话：给一个空结果，让 UI 别一直转圈
+            // 首次进入会话偶发网络失败时，随 5 秒轮询自动重连，避免页面永久转圈
+            String key = mPendingConvKey;
+            String name = mPendingConvName;
+            if (!mOpeningConv && ((key != null && !key.isEmpty()) || (name != null && !name.isEmpty()))) {
+                openConversation(key, name);
+            }
             return;
         }
         mIo.execute(new Runnable() {
@@ -269,6 +278,9 @@ final class ApiChatPort implements ChatPort {
     /** 按稳定 conversation_id 精确打开会话，名称仅作唯一精确匹配兜底，禁止模糊前缀匹配 */
     @Override
     public void openConversation(final String key, final String name) {
+        mPendingConvKey = key;
+        mPendingConvName = name;
+        mOpeningConv = true;
         final long seq = ++mConvSeq;
         mIo.execute(new Runnable() {
             @Override
@@ -301,6 +313,8 @@ final class ApiChatPort implements ChatPort {
                     }
                 } catch (Throwable t) {
                     if (seq == mConvSeq) postError("打开会话: " + friendly(t));
+                } finally {
+                    if (seq == mConvSeq) mOpeningConv = false;
                 }
             }
         });

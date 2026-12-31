@@ -71,12 +71,8 @@ final class DouyinJson {
     static long firstLong(JsonObject o, String... keys) {
         if (o == null) return 0;
         for (String key : keys) {
-            JsonElement e = o.get(key);
-            if (e != null && !e.isJsonNull()) {
-                try {
-                    return e.getAsLong();
-                } catch (Exception ignored) {}
-            }
+            long val = optLong(o, key);
+            if (val > 0) return val;
         }
         return 0;
     }

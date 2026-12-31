@@ -33,8 +33,8 @@ import com.dywatch.app.ui.UiActivity;
 final class FeedMoreDialog {
 
     interface Listener {
-        void onToggleLike();
-        void onToggleCollect();
+        void onToggleLike(Runnable refreshUi);
+        void onToggleCollect(Runnable refreshUi);
         void onSaveMedia();
         void onRelated();
         void onOpenMix();
@@ -108,18 +108,32 @@ final class FeedMoreDialog {
                 video.collected ? "已收藏" : "收藏",
                 video.collectCount > 0 ? FeedVideo.formatCount(video.collectCount) : "",
                 R.drawable.ic_star, video.collected);
+        final Runnable refreshLike = new Runnable() {
+            @Override
+            public void run() {
+                if (!dlg.isShowing() || act.isFinishing() || act.isDestroyed()) return;
+                refreshTile(act, likeTile,
+                        video.liked ? "已点赞" : "点赞",
+                        FeedVideo.formatCount(video.diggCount), video.liked);
+            }
+        };
+        final Runnable refreshCollect = new Runnable() {
+            @Override
+            public void run() {
+                if (!dlg.isShowing() || act.isFinishing() || act.isDestroyed()) return;
+                refreshTile(act, collectTile,
+                        video.collected ? "已收藏" : "收藏",
+                        video.collectCount > 0 ? FeedVideo.formatCount(video.collectCount) : "",
+                        video.collected);
+            }
+        };
         likeTile.box.setOnClickListener(v -> {
-            if (listener != null) listener.onToggleLike();
-            refreshTile(act, likeTile,
-                    video.liked ? "已点赞" : "点赞",
-                    FeedVideo.formatCount(video.diggCount), video.liked);
+            if (listener != null) listener.onToggleLike(refreshLike);
+            refreshLike.run();
         });
         collectTile.box.setOnClickListener(v -> {
-            if (listener != null) listener.onToggleCollect();
-            refreshTile(act, collectTile,
-                    video.collected ? "已收藏" : "收藏",
-                    video.collectCount > 0 ? FeedVideo.formatCount(video.collectCount) : "",
-                    video.collected);
+            if (listener != null) listener.onToggleCollect(refreshCollect);
+            refreshCollect.run();
         });
         addPair(row1, likeTile.box, collectTile.box, tileH, gap);
         root.addView(row1);

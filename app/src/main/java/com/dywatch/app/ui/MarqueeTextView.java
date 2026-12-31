@@ -27,6 +27,17 @@ public class MarqueeTextView extends AppCompatTextView implements Runnable {
     private final android.graphics.Rect mVisibleRect = new android.graphics.Rect();
     /** 已离开视口（用于"只记一次状态变化"的日志取证） */
     private boolean mOffscreen;
+    private final Runnable mResetTask = new Runnable() {
+        @Override
+        public void run() {
+            if (!mRunning) return;
+            mOffset = 0f;
+            mTailShown = false;
+            invalidate();
+            removeCallbacks(MarqueeTextView.this);
+            MarqueeTextView.this.postDelayed(MarqueeTextView.this, START_DELAY);
+        }
+    };
 
     /** 视图移出可见区域时的低频检测间隔（2Hz），避免离屏页持续高频重绘耗电 */
     private static final int OFFSCREEN_CHECK_DELAY = 500;
@@ -78,12 +89,29 @@ public class MarqueeTextView extends AppCompatTextView implements Runnable {
     }
 
     @Override
+    protected void onTextChanged(CharSequence text, int start, int lengthBefore, int lengthAfter) {
+        super.onTextChanged(text, start, lengthBefore, lengthAfter);
+        removeCallbacks(this);
+        removeCallbacks(mResetTask);
+        recalc();
+        if (mNeedScroll && isAttachedToWindow() && getWindowVisibility() == VISIBLE) {
+            mRunning = true;
+            postDelayed(this, START_DELAY);
+        } else if (!mNeedScroll) {
+            mRunning = false;
+        }
+        invalidate();
+    }
+
+    @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
         if (w != oldw) {
             recalc();
-            if (mRunning) {
-                removeCallbacks(this);
+            removeCallbacks(this);
+            removeCallbacks(mResetTask);
+            if (mNeedScroll && getWindowVisibility() == VISIBLE) {
+                mRunning = true;
                 postDelayed(this, START_DELAY);
             }
         }
@@ -113,12 +141,15 @@ public class MarqueeTextView extends AppCompatTextView implements Runnable {
         if (mRunning) return;
         mRunning = true;
         mOffset = 0f;
+        removeCallbacks(this);
+        removeCallbacks(mResetTask);
         postDelayed(this, START_DELAY);
     }
 
     private void stop() {
         mRunning = false;
         removeCallbacks(this);
+        removeCallbacks(mResetTask);
         mOffset = 0f;
         mTailShown = false;
         invalidate();
@@ -155,17 +186,8 @@ public class MarqueeTextView extends AppCompatTextView implements Runnable {
                     + " textW=" + (int) textWidth() + " avail=" + availWidth());
             invalidate();
             removeCallbacks(this);
-            postDelayed(new Runnable() {
-                @Override
-                public void run() {
-                    if (!mRunning) return;
-                    mOffset = 0f;
-                    mTailShown = false;
-                    invalidate();
-                    removeCallbacks(this);
-                    MarqueeTextView.this.postDelayed(MarqueeTextView.this, START_DELAY);
-                }
-            }, END_DELAY);
+            removeCallbacks(mResetTask);
+            postDelayed(mResetTask, END_DELAY);
             return;
         }
         invalidate();

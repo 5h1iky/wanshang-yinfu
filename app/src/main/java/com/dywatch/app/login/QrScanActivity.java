@@ -143,9 +143,10 @@ public class QrScanActivity extends UiActivity implements SurfaceHolder.Callback
 
     private void openCamera() {
         if (mCamera != null || !mSurfaceReady || isFinishing() || isDestroyed()) return;
+        Camera cam = null;
         try {
-            Camera cam = Camera.open(Camera.CameraInfo.CAMERA_FACING_BACK);
-            if (cam == null) cam = Camera.open();
+            int cameraId = findBackCameraId();
+            cam = cameraId >= 0 ? Camera.open(cameraId) : Camera.open();
             if (cam == null) {
                 UiToast.show(this, "未检测到可用后置摄像头");
                 finish();
@@ -169,7 +170,7 @@ public class QrScanActivity extends UiActivity implements SurfaceHolder.Callback
                 cam.setParameters(params);
             } catch (RuntimeException ignored) {
             }
-            cam.setDisplayOrientation(90);
+            cam.setDisplayOrientation(computeDisplayOrientation(cameraId));
             cam.setPreviewDisplay(mSurface.getHolder());
             final Camera.Size activeSize = cam.getParameters().getPreviewSize();
             cam.setPreviewCallback(new Camera.PreviewCallback() {
@@ -203,9 +204,41 @@ public class QrScanActivity extends UiActivity implements SurfaceHolder.Callback
             cam.startPreview();
             mCamera = cam;
         } catch (Throwable t) {
+            if (cam != null && mCamera == null) {
+                try { cam.release(); } catch (Throwable ignored) {}
+            }
             AppLog.i(TAG, "打开摄像头失败: " + t.getClass().getSimpleName());
             UiToast.show(this, "无法打开摄像头，请改用 6 位配对码同步");
             finish();
+        }
+    }
+
+    private int findBackCameraId() {
+        int count = Camera.getNumberOfCameras();
+        Camera.CameraInfo info = new Camera.CameraInfo();
+        for (int i = 0; i < count; i++) {
+            Camera.getCameraInfo(i, info);
+            if (info.facing == Camera.CameraInfo.CAMERA_FACING_BACK) return i;
+        }
+        return count > 0 ? 0 : -1;
+    }
+
+    private int computeDisplayOrientation(int cameraId) {
+        if (cameraId < 0) return 90;
+        try {
+            Camera.CameraInfo info = new Camera.CameraInfo();
+            Camera.getCameraInfo(cameraId, info);
+            int rotation = getWindowManager().getDefaultDisplay().getRotation();
+            int degrees = 0;
+            if (rotation == android.view.Surface.ROTATION_90) degrees = 90;
+            else if (rotation == android.view.Surface.ROTATION_180) degrees = 180;
+            else if (rotation == android.view.Surface.ROTATION_270) degrees = 270;
+            if (info.facing == Camera.CameraInfo.CAMERA_FACING_FRONT) {
+                return (360 - ((info.orientation + degrees) % 360)) % 360;
+            }
+            return (info.orientation - degrees + 360) % 360;
+        } catch (Throwable ignored) {
+            return 90;
         }
     }
 
@@ -278,10 +311,25 @@ public class QrScanActivity extends UiActivity implements SurfaceHolder.Callback
     }
 
     private void triggerAutoFocus() {
-        Camera cam = mCamera;
+        final Camera cam = mCamera;
         if (cam == null) return;
         try {
-            cam.autoFocus(null);
+            cam.cancelAutoFocus();
+            cam.autoFocus(new Camera.AutoFocusCallback() {
+                @Override
+                public void onAutoFocus(boolean success, final Camera camera) {
+                    if (mSurface != null) {
+                        mSurface.postDelayed(new Runnable() {
+                            @Override
+                            public void run() {
+                                if (mCamera == camera) {
+                                    try { camera.cancelAutoFocus(); } catch (Throwable ignored) {}
+                                }
+                            }
+                        }, 1200L);
+                    }
+                }
+            });
         } catch (Throwable ignored) {
         }
     }
@@ -313,6 +361,10 @@ public class QrScanActivity extends UiActivity implements SurfaceHolder.Callback
         Camera cam = mCamera;
         mCamera = null;
         mTorchOn = false;
+        if (mTorchBtn != null) {
+            mTorchBtn.setText("补光");
+            mTorchBtn.setTextColor(ContextCompat.getColor(this, R.color.text_secondary));
+        }
         if (cam != null) {
             try { cam.setPreviewCallback(null); } catch (Throwable ignored) {}
             try { cam.stopPreview(); } catch (Throwable ignored) {}

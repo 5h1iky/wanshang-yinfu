@@ -31,7 +31,9 @@ public final class CacheManager {
 
     /** 旧内核 / 系统 WebView 的网页缓存大小（不含封面图、视频缓存）。 */
     public static long browserCacheSize(Context c) {
-        return size(geckoCacheDir(c)) + size(webViewCacheDir(c));
+        return size(geckoCacheDir(c))
+                + size(webViewCacheDir(c))
+                + size(new File(c.getCacheDir(), "gecko_temp"));
     }
 
     /** 只清网页/旧内核 HTTP cache，不碰登录 profile、Cookie 与视频缓存。 */
@@ -40,7 +42,7 @@ public final class CacheManager {
         delete(geckoCacheDir(c));
         delete(webViewCacheDir(c));
         delete(new File(c.getCacheDir(), "gecko_temp"));
-        return before;
+        return Math.max(0L, before - browserCacheSize(c));
     }
 
     /** 清理旧 kernel 变体遗留的 Gecko 缓存；webview 变体启动时调用。 */

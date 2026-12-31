@@ -56,6 +56,7 @@ public final class FullscreenGestureHelper {
     /** 本次手势里发生过缩放/平移 → 不许再当单击 */
     private boolean mScaled;
     private boolean mLongPressing;
+    private float mDownX, mDownY;
     private float mLastX, mLastY;
     private boolean mDragging;
 
@@ -126,14 +127,28 @@ public final class FullscreenGestureHelper {
             case MotionEvent.ACTION_DOWN:
                 mScaled = false;
                 mDragging = false;
-                mLastX = e.getX();
-                mLastY = e.getY();
+                mDownX = e.getX();
+                mDownY = e.getY();
+                mLastX = mDownX;
+                mLastY = mDownY;
                 break;
             case MotionEvent.ACTION_POINTER_DOWN:
                 mDragging = false;      // 第二根手指落下 → 交给缩放，别当平移
                 if (mLongPressing) {
                     mLongPressing = false;
                     if (mLongPressListener != null) mLongPressListener.onLongPressSpeed(false);
+                }
+                break;
+            case MotionEvent.ACTION_POINTER_UP:
+                // 抬起一根手指后重置剩余触点基准，防止下一次 MOVE 瞬间跳变
+                mDragging = false;
+                if (e.getPointerCount() >= 2) {
+                    int upIdx = e.getActionIndex();
+                    int remainIdx = upIdx == 0 ? 1 : 0;
+                    mDownX = e.getX(remainIdx);
+                    mDownY = e.getY(remainIdx);
+                    mLastX = mDownX;
+                    mLastY = mDownY;
                 }
                 break;
             case MotionEvent.ACTION_UP:
@@ -146,15 +161,22 @@ public final class FullscreenGestureHelper {
                 break;
             case MotionEvent.ACTION_MOVE:
                 if (e.getPointerCount() == 1 && isZoomed() && !mScaleDetector.isInProgress()) {
-                    float dx = e.getX() - mLastX;
-                    float dy = e.getY() - mLastY;
-                    if (mDragging || Math.abs(dx) > mTouchSlop || Math.abs(dy) > mTouchSlop) {
-                        mDragging = true;
-                        pan(dx, dy);
+                    float x = e.getX();
+                    float y = e.getY();
+                    if (!mDragging) {
+                        if (Math.abs(x - mDownX) > mTouchSlop || Math.abs(y - mDownY) > mTouchSlop) {
+                            mDragging = true;
+                            mScaled = true;
+                            pan(x - mLastX, y - mLastY);
+                            mLastX = x;
+                            mLastY = y;
+                        }
+                    } else {
+                        pan(x - mLastX, y - mLastY);
                         mScaled = true;
+                        mLastX = x;
+                        mLastY = y;
                     }
-                    mLastX = e.getX();
-                    mLastY = e.getY();
                 }
                 break;
             default:
@@ -172,6 +194,12 @@ public final class FullscreenGestureHelper {
         if (!isZoomed()) {
             mTx = 0;
             mTy = 0;
+        } else {
+            View t = target();
+            if (t != null) {
+                mTx = clampTranslation(mTx, t.getWidth(), mScale);
+                mTy = clampTranslation(mTy, t.getHeight(), mScale);
+            }
         }
         applyTransform();
     }

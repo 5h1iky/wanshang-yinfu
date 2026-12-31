@@ -176,10 +176,7 @@ final class FallbackChatPort implements ChatPort {
 
     @Override
     public void fetchMessages() {
-        if (mUsingKernel && mCurrentConv != null) {
-            List<ChatMessage> cached = readMsgCache(mCurrentConv);
-            if (cached != null && !cached.isEmpty()) mOuter.onMessages(cached);
-        }
+        // 缓存已在 openConversation 首次秒显一次，定时轮询只拉实时数据，避免反复重放旧缓存导致闪烁或吞掉新发消息
         active().fetchMessages();
     }
 

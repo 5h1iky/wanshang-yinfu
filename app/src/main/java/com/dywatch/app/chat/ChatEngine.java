@@ -286,15 +286,32 @@ public class ChatEngine {
 
             @Override
             protected boolean onWebRenderProcessGone(WebView view, boolean didCrash) {
+                final String reason = "渲染进程被系统回收（手表内存不足），已重置引擎，请重进本页";
+                mReady = false;
+                mDocToken = "";
+                mBridgeKey = "";
+                detachFromView();
+                mHost = null;
+                SendListener pendingSend = mSendListener;
+                clearPendingSend();
+                if (pendingSend != null) {
+                    try { pendingSend.onSendResult(false, reason, ""); } catch (Throwable ignored) {}
+                }
+                java.util.List<ActionListener> cbs = new java.util.ArrayList<>(mActionCallbacks.values());
+                mActionCallbacks.clear();
+                for (ActionListener cb : cbs) {
+                    if (cb != null) {
+                        try { cb.onActionResult("render_gone", false, reason); } catch (Throwable ignored) {}
+                    }
+                }
+                mPendingJs.clear();
                 WebViewBaseline.safeDestroy(view, TAG, BRIDGE_NAME);
                 mWebView = null;
-                mReady = false;
-                mBridgeKey = "";
                 synchronized (ChatEngine.class) {
                     if (sInstance == ChatEngine.this) sInstance = null;
                 }
                 if (mListener != null) {
-                    mListener.onEngineError("渲染进程被系统回收（手表内存不足），已重置引擎，请重进本页");
+                    mListener.onEngineError(reason);
                 }
                 return true;
             }

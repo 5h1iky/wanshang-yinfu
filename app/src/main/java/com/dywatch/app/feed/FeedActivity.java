@@ -137,14 +137,22 @@ public class FeedActivity extends UiActivity implements FeedAdapter.ActionListen
         initViewPager();
         mPlayerHost.init();
 
-        Serializable source = getIntent().getSerializableExtra(EXTRA_VIDEO_SOURCE);
+        Serializable source = savedInstanceState != null
+                ? savedInstanceState.getSerializable("state_video_source")
+                : getIntent().getSerializableExtra(EXTRA_VIDEO_SOURCE);
         if (source instanceof VideoSource) {
             mCurrentSource = (VideoSource) source;
             mLoader.setSource(mCurrentSource);
         }
 
-        List<FeedVideo> preset = FeedListTransfer.take(
-                getIntent().getIntExtra(FeedListTransfer.EXTRA_TRANSFER_TOKEN, 0));
+        int transferToken = savedInstanceState != null
+                ? savedInstanceState.getInt("state_transfer_token", 0)
+                : getIntent().getIntExtra(FeedListTransfer.EXTRA_TRANSFER_TOKEN, 0);
+        int startExtra = savedInstanceState != null
+                ? savedInstanceState.getInt("state_cur_index", 0)
+                : getIntent().getIntExtra(EXTRA_START_INDEX, 0);
+
+        List<FeedVideo> preset = FeedListTransfer.take(transferToken);
         if (preset == null) {
             @SuppressWarnings("unchecked")
             Serializable extra = getIntent().getSerializableExtra(EXTRA_VIDEO_LIST);
@@ -154,11 +162,13 @@ public class FeedActivity extends UiActivity implements FeedAdapter.ActionListen
         }
         if (preset != null && !preset.isEmpty()) {
             mLoader.initPreset(preset);
-            int start = Math.max(0, Math.min(
-                    getIntent().getIntExtra(EXTRA_START_INDEX, 0), preset.size() - 1));
+            int start = Math.max(0, Math.min(startExtra, preset.size() - 1));
             mViewPager.setCurrentItem(start, false);
             AppLog.i("feed", "预置列表播放 " + preset.size() + " 条，从 #" + start + " 开始");
             mPlayerHost.startPlay(start, mLoader.items(), mViewPager);
+            if (mLoader.canPaginate() && start >= preset.size() - 2) {
+                mLoader.loadMore(false);
+            }
             return;
         }
 
@@ -176,23 +186,27 @@ public class FeedActivity extends UiActivity implements FeedAdapter.ActionListen
     private void initViewPager() {
         mViewPager = findViewById(R.id.vvp);
         mViewPager.setOffscreenPageLimit(1);
-        mAdapter = new FeedAdapter(mLoader.items(), this);
+        mAdapter = new FeedAdapter(mLoader.items(), this, mPlayerHost.preloadOwnerId());
         mViewPager.setAdapter(mAdapter);
         mViewPager.setOverScrollMode(View.OVER_SCROLL_NEVER);
         mViewPager.setOnPageChangeListener(new ViewPager.SimpleOnPageChangeListener() {
 
-            private int mCurItem;
+            private float mLastScrollPos = -1f;
             private boolean mIsReverseScroll;
 
             @Override
             public void onPageScrolled(int position, float positionOffset, int positionOffsetPixels) {
-                if (position == mCurItem) return;
-                mIsReverseScroll = position < mCurItem;
+                float cur = position + positionOffset;
+                if (mLastScrollPos >= 0f && Math.abs(cur - mLastScrollPos) > 0.001f) {
+                    mIsReverseScroll = cur < mLastScrollPos;
+                }
+                mLastScrollPos = cur;
             }
 
             @Override
             public void onPageSelected(final int position) {
                 if (position == mPlayerHost.currentPosition()) return;
+                clearHint();
                 final int generation = mLifecycle.capture();
                 final int playToken = mPlayerHost.currentPlayToken();
                 mMainHandler.post(new Runnable() {
@@ -212,8 +226,8 @@ public class FeedActivity extends UiActivity implements FeedAdapter.ActionListen
 
             @Override
             public void onPageScrollStateChanged(int state) {
-                if (state == VerticalViewPager.SCROLL_STATE_DRAGGING && mViewPager != null) {
-                    mCurItem = mViewPager.getCurrentItem();
+                if (state == VerticalViewPager.SCROLL_STATE_IDLE && mViewPager != null) {
+                    mLastScrollPos = mViewPager.getCurrentItem();
                 }
                 mPlayerHost.onScrollStateChanged(state, mIsReverseScroll);
             }
@@ -333,13 +347,13 @@ public class FeedActivity extends UiActivity implements FeedAdapter.ActionListen
         if (video == null || !isAlive()) return;
         FeedMoreDialog.show(this, video, new FeedMoreDialog.Listener() {
             @Override
-            public void onToggleLike() {
-                mInteractions.onLike(video, holder);
+            public void onToggleLike(Runnable refreshUi) {
+                mInteractions.onLike(video, holder, refreshUi);
             }
 
             @Override
-            public void onToggleCollect() {
-                mInteractions.onCollect(video, holder);
+            public void onToggleCollect(Runnable refreshUi) {
+                mInteractions.onCollect(video, holder, refreshUi);
             }
 
             @Override
@@ -387,10 +401,15 @@ public class FeedActivity extends UiActivity implements FeedAdapter.ActionListen
             return;
         }
         UiToast.show(this, "开始保存视频…");
+        final boolean[] milestones = new boolean[2];
         com.dywatch.app.ui.VideoSaver.save(this, video.playUrl, video.awemeId,
                 new com.dywatch.app.ui.VideoSaver.Callback() {
                     @Override public void onProgress(int percent) {
-                        if (percent == 30 || percent == 70) {
+                        if (!milestones[0] && percent >= 30 && percent < 70) {
+                            milestones[0] = true;
+                            UiToast.show(FeedActivity.this, "视频保存中 " + percent + "%…");
+                        } else if (!milestones[1] && percent >= 70 && percent < 100) {
+                            milestones[1] = true;
                             UiToast.show(FeedActivity.this, "视频保存中 " + percent + "%…");
                         }
                     }
@@ -505,8 +524,25 @@ public class FeedActivity extends UiActivity implements FeedAdapter.ActionListen
     }
 
     @Override
+    protected void onSaveInstanceState(@androidx.annotation.NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        if (mLoader != null && !mLoader.items().isEmpty()) {
+            outState.putInt("state_transfer_token", FeedListTransfer.put(mLoader.items()));
+            outState.putInt("state_cur_index",
+                    mViewPager != null ? mViewPager.getCurrentItem() : 0);
+        }
+        if (mCurrentSource != null) {
+            outState.putSerializable("state_video_source", mCurrentSource);
+        }
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
+        if (mPlayerHost != null && mPlayerHost.isFullscreen()) {
+            getWindow().getDecorView().getRootView().setPadding(0, 0, 0, 0);
+            if (getOverlayHost() != null) getOverlayHost().setPadding(0, 0, 0, 0);
+        }
         if (mPlayerHost != null) mPlayerHost.onResume();
         if (mInteractions != null) mInteractions.onResume();
     }

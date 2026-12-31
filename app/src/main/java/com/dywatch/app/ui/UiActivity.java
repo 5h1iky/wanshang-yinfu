@@ -9,6 +9,7 @@ package com.dywatch.app.ui;
 
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.Configuration;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -18,6 +19,9 @@ import android.widget.FrameLayout;
 import android.widget.TextView;
 
 import androidx.appcompat.app.AppCompatActivity;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.recyclerview.widget.RecyclerView;
 
 import com.dywatch.app.R;
@@ -31,9 +35,11 @@ public class UiActivity extends AppCompatActivity {
     public static final int TRANSITION_FADE = 2;
 
     private WatchPreviewSpec.Metrics mPreviewMetrics;
+    private WatchPreviewHelper.WrapResult mPreviewWrap;
     private FrameLayout mViewportContainer;
     private SwipeBackLayout mSwipeBack;
     private QuickNavOverlay mQuickNav;
+    private int mSysInsetL, mSysInsetT, mSysInsetR, mSysInsetB;
     private float mCreatedScale;
     private int mCreatedPreviewPreset;
     private float mCreatedFontScale;
@@ -92,9 +98,12 @@ public class UiActivity extends AppCompatActivity {
 
         if (isWatchPreviewActive()) {
             WatchPreviewHelper.WrapResult wrapped = WatchPreviewHelper.wrap(this, content, mPreviewMetrics);
+            mPreviewWrap = wrapped;
             mViewportContainer = wrapped.viewport;
             super.setContentView(wrapped.rootView);
+            attachSystemInsets(wrapped.rootView);
         } else {
+            mPreviewWrap = null;
             FrameLayout root = new FrameLayout(this);
             root.setLayoutParams(new ViewGroup.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT,
@@ -104,10 +113,37 @@ public class UiActivity extends AppCompatActivity {
                     ViewGroup.LayoutParams.MATCH_PARENT));
             mViewportContainer = root;
             super.setContentView(root);
+            attachSystemInsets(root);
         }
 
         applyPageInsets();
         wireHeaderQuickNav();
+    }
+
+    /** 适配 Android 15–16（targetSdk 36）强制 Edge-to-Edge，防止状态栏/挖孔/导航条遮挡页头与底栏 */
+    private void attachSystemInsets(View host) {
+        if (host == null) return;
+        ViewCompat.setOnApplyWindowInsetsListener(host, (v, insets) -> {
+            Insets bars = insets.getInsets(
+                    WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.displayCutout());
+            mSysInsetL = bars.left;
+            mSysInsetT = bars.top;
+            mSysInsetR = bars.right;
+            mSysInsetB = bars.bottom;
+            applyPageInsets();
+            return insets;
+        });
+        ViewCompat.requestApplyInsets(host);
+    }
+
+    @Override
+    public void onConfigurationChanged(@androidx.annotation.NonNull Configuration newConfig) {
+        super.onConfigurationChanged(newConfig);
+        if (mPreviewWrap != null) {
+            boolean landscape = newConfig.orientation == Configuration.ORIENTATION_LANDSCAPE;
+            mPreviewWrap.setLandscapeFullscreen(landscape);
+            applyPageInsets();
+        }
     }
 
     /** 子类覆写：当前页的转场风格（默认标准推入；视频/直播页返回 TRANSITION_MEDIA）。 */
@@ -256,6 +292,13 @@ public class UiActivity extends AppCompatActivity {
 
         if (isWatchPreviewActive() && mViewportContainer != null) {
             getWindow().getDecorView().getRootView().setPadding(0, 0, 0, 0);
+            if (mPreviewWrap != null) {
+                mPreviewWrap.applySystemInsets(mSysInsetL, mSysInsetT, mSysInsetR, mSysInsetB);
+                if (mPreviewWrap.isLandscapeFullscreen()) {
+                    mViewportContainer.setPadding(0, 0, 0, 0);
+                    return;
+                }
+            }
             int w = mPreviewMetrics.boxWidthPx;
             int h = mPreviewMetrics.boxHeightPx;
             int effH = ph == 0 && isWatchPreviewRound() ? 7 : ph;
@@ -268,19 +311,28 @@ public class UiActivity extends AppCompatActivity {
             return;
         }
 
-        View root = getWindow().getDecorView().getRootView();
-        if (ph == 0 && pv == 0) {
-            root.setPadding(0, 0, 0, 0);
-            applyRoundHeaderInset(round, getResources().getDisplayMetrics().widthPixels);
-            return;
+        View decorRoot = getWindow().getDecorView().getRootView();
+        decorRoot.setPadding(0, 0, 0, 0);
+        int side = 0;
+        int vert = 0;
+        int bottom = 0;
+        int viewportW = getResources().getDisplayMetrics().widthPixels;
+        if (ph != 0 || pv != 0) {
+            android.util.DisplayMetrics m = new android.util.DisplayMetrics();
+            getWindowManager().getDefaultDisplay().getRealMetrics(m);
+            viewportW = m.widthPixels;
+            side = m.widthPixels * ph / 100;
+            vert = m.heightPixels * pv / 100;
+            bottom = round ? vert + m.heightPixels * 3 / 100 : vert;
         }
-        android.util.DisplayMetrics m = new android.util.DisplayMetrics();
-        getWindowManager().getDefaultDisplay().getRealMetrics(m);
-        int side = m.widthPixels * ph / 100;
-        int vert = m.heightPixels * pv / 100;
-        int bottom = round ? vert + m.heightPixels * 3 / 100 : vert;
-        root.setPadding(side, vert, side, bottom);
-        applyRoundHeaderInset(round, m.widthPixels);
+        if (mViewportContainer != null) {
+            mViewportContainer.setPadding(
+                    mSysInsetL + side,
+                    mSysInsetT + vert,
+                    mSysInsetR + side,
+                    mSysInsetB + bottom);
+        }
+        applyRoundHeaderInset(round, viewportW);
     }
 
     /** 圆表顶部弦宽较窄：额外给单行页头两侧留出安全内缩，确保返回箭头与时钟完整落在圆内。 */

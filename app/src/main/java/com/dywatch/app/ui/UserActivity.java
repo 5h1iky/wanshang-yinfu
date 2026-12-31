@@ -184,7 +184,7 @@ public class UserActivity extends UiActivity {
                         mVideos.add(v);
                     }
                     mPostsCursor = next;
-                    mPostsHasMore = more && next >= 0;
+                    mPostsHasMore = more && next > 0;
                     Loading.show(UserActivity.this, false);
                     renderPosts();
                 });
@@ -247,7 +247,7 @@ public class UserActivity extends UiActivity {
                     mLoadingPosts = false;
                     if (isFinishing() || isDestroyed()) return;
                     mPostsCursor = next;
-                    mPostsHasMore = more && next >= 0;
+                    mPostsHasMore = more && next > 0;
                     List<MediaRowAdapter.Item> addedRows = new ArrayList<>();
                     for (FeedVideo v : posts) {
                         if (v == null) continue;
@@ -321,6 +321,7 @@ public class UserActivity extends UiActivity {
             @Override
             public void onScrolled(@androidx.annotation.NonNull androidx.recyclerview.widget.RecyclerView rv,
                                    int dx, int dy) {
+                if (dy <= 0) return;
                 androidx.recyclerview.widget.LinearLayoutManager lm =
                         (androidx.recyclerview.widget.LinearLayoutManager) mList.getLayoutManager();
                 if (lm == null || mList.getAdapter() == null) return;
@@ -353,6 +354,8 @@ public class UserActivity extends UiActivity {
     private synchronized DouyinApi ensureApi() throws Exception {
         if (mApi == null) {
             mApi = NetClients.createDouyinApi(this);
+        } else {
+            mApi.setSessionCookie(com.dywatch.app.login.LoginManager.getCookies(getApplicationContext()));
         }
         return mApi;
     }

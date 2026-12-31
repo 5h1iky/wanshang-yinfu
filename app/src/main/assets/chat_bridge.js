@@ -574,13 +574,25 @@
         }
         clearInterval(boxTimer);
         if (replyTarget) {
-          var pick = self.__findReplyTarget(replyTarget);
-          if (!pick.ok) {
+          var targetTries = 0;
+          var tryPick = function () {
+            targetTries++;
+            var pick = self.__findReplyTarget(replyTarget);
+            if (pick.ok) {
+              fireClick(pick.btn);
+              fireClick(b);
+              self.__doSendCommentEdit(text, reqId, replyTarget);
+              return;
+            }
+            if (targetTries < 16) {
+              setTimeout(tryPick, 400);
+              return;
+            }
             post({ type: 'action', action: 'sendCommentReply', ok: false, reqId: reqId,
                    detail: pick.detail });
-            return;
-          }
-          fireClick(pick.btn);
+          };
+          tryPick();
+          return;
         }
         fireClick(b);
         self.__doSendCommentEdit(text, reqId, replyTarget);
@@ -798,6 +810,7 @@
       if (a.kind === 'like') ChatBridge.likeVideo(a.awemeId, a.payload, a.reqId);
       else if (a.kind === 'collect') ChatBridge.collectVideo(a.awemeId, a.payload, a.reqId);
       else if (a.kind === 'comments') ChatBridge.fetchComments(a.awemeId);
+      else if (a.kind === 'commentsMore') ChatBridge.loadMoreComments(a.awemeId);
       else if (a.kind === 'sendComment') ChatBridge.sendComment(a.awemeId, a.payload, a.reqId);
       else if (a.kind === 'sendCommentReply') ChatBridge.sendCommentReply(a.awemeId,
         a.payload.text, a.payload.commentId, a.payload.replyToReplyId,

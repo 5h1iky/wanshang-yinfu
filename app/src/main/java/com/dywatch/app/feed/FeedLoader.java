@@ -137,10 +137,14 @@ final class FeedLoader {
                                     break;
                                 }
                             }
-                            int added = applyNewItems(list, first || hasStale);
+                            boolean replace = first || hasStale;
+                            int added = applyNewItems(list, replace);
                             AppLog.i(TAG, "新增 " + added + "/" + list.size()
                                     + " 条（共 " + mVideoList.size() + "）");
-                            mHost.onListChanged(true);
+                            // 仅在首屏/整批替换生效时重新起播当前项，避免后台预翻页打断正在播放的视频
+                            if (replace && added > 0) {
+                                mHost.onListChanged(true);
+                            }
                             if (list.isEmpty()) {
                                 mEmptyPages = 0;
                                 mHost.showHint("没有更多了");
@@ -216,11 +220,12 @@ final class FeedLoader {
                                 if (!duplicate) fresh.add(v);
                             }
                             mVideoList.addAll(fresh);
-                            mHost.onListChanged(true);
+                            mHost.onListChanged(false);
                             AppLog.i(TAG, "来源流续拉 +" + fresh.size() + "（本页 " + page.size()
                                     + " 条），共 " + mVideoList.size() + "，hasMore=" + mSource.hasMore);
                             if (!fresh.isEmpty()) {
                                 mEmptyPages = 0;
+                                mHost.clearHint();
                                 return;
                             }
                             if (!mSource.hasMore) {

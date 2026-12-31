@@ -188,12 +188,18 @@ public class ConvListActivity extends UiActivity implements ChatEngine.Listener 
             } else {
                 mEngine.fetchConversations();
             }
+            if (mHint != null && !mListSettled) {
+                mHint.removeCallbacks(mTick);
+                mHint.postDelayed(mTick, TICK_MS);
+            }
         }
     }
 
     @Override
     protected void onPause() {
         super.onPause();
+        // 离开会话列表（例如进入聊天页）时停掉心跳，避免后台断网重连触发 reloadIm 打断前台会话
+        if (mHint != null) mHint.removeCallbacks(mTick);
         if (mEngine != null) mEngine.detach(this);
     }
 
@@ -372,6 +378,10 @@ public class ConvListActivity extends UiActivity implements ChatEngine.Listener 
                     }
                 }
             }, 3000);
+        } else if (mEngine != null && mEngine.isConvListAuthoritative()) {
+            // 原生直连通道重试耗尽后直接展示真实报错，不再空等 180 秒并误判为登录过期
+            mTerminalShown = true;
+            terminalHint("拉取会话失败：" + err);
         }
     }
 

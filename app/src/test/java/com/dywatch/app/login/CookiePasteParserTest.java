@@ -87,4 +87,17 @@ public class CookiePasteParserTest {
         assertTrue(nonAscii.ok);
         assertEquals("sessionid=abc123; ttwid=t9", nonAscii.cookieHeader);
     }
+
+    @Test
+    public void parsesMultipleHttp2CookieHeaderLines() {
+        String raw = "Host: www.douyin.com\n"
+                + "cookie: ttwid=t1; msToken=m1\n"
+                + "cookie: sessionid=s999; odin_tt=o1\n";
+        CookiePasteParser.ParseResult r = CookiePasteParser.parse(raw);
+        assertTrue(r.ok);
+        assertTrue(r.hasSessionId);
+        assertEquals(4, r.keyCount);
+        assertTrue(r.cookieHeader.contains("sessionid=s999"));
+        assertTrue(r.cookieHeader.contains("ttwid=t1"));
+    }
 }

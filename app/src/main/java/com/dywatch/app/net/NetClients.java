@@ -75,10 +75,12 @@ public final class NetClients {
         }
     }
 
-    /** 创建复用共享 Signer 与共享连接池的 {@link DouyinApi} 实例，并同步当前会话 Cookie */
+    /** 创建复用共享 Signer 与共享连接池的 {@link DouyinApi} 实例，并同步当前会话 Cookie 与画质设置 */
     public static DouyinApi createDouyinApi(Context ctx) throws IOException {
-        DouyinApi api = new DouyinApi(sharedSigner(ctx));
-        api.setSessionCookie(LoginManager.getCookies(ctx.getApplicationContext()));
+        Context app = ctx.getApplicationContext();
+        DouyinApi.sQuality = com.dywatch.app.ui.Settings.qualityMode(app);
+        DouyinApi api = new DouyinApi(sharedSigner(app));
+        api.setSessionCookie(LoginManager.getCookies(app));
         return api;
     }
 

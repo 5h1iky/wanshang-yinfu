@@ -418,7 +418,7 @@ public class LoginActivity extends UiActivity {
                             return;
                         }
                         if (fallback && mWebView != null
-                                && WebOriginPolicy.isAllowedBridgeUrl(mWebView.getUrl())) {
+                                && isSameOriginHome(mWebView.getUrl())) {
                             AppLog.i(TAG, "原生校验未通过，尝试页内校验兜底");
                             mWebView.evaluateJavascript(buildVerifyJs(verifyToken), null);
                             return;
@@ -452,7 +452,7 @@ public class LoginActivity extends UiActivity {
             finish();
             return;
         }
-        if (r.startsWith("ERR|")) {
+        if (r.startsWith("ERR|") && !isNonNetworkJsError(r)) {
             setHint("暂时无法验证，请检查网络，稍后自动重试");
         } else if (++mVerifyFails >= 3) {
             if (mWebView != null) {
@@ -463,6 +463,23 @@ public class LoginActivity extends UiActivity {
             setHint("正在确认登录状态…");
         }
         schedulePoll(2500);
+    }
+
+    /** 仅当前页与 profile/self 同源（www.douyin.com）时才允许走页内 fetch 兜底，避免 sso 跨域报错 */
+    private static boolean isSameOriginHome(String url) {
+        if (url == null || url.isEmpty()) return false;
+        try {
+            android.net.Uri u = android.net.Uri.parse(url);
+            return "https".equalsIgnoreCase(u.getScheme())
+                    && "www.douyin.com".equalsIgnoreCase(u.getHost());
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    private static boolean isNonNetworkJsError(String r) {
+        return r.contains("TypeError") || r.contains("ReferenceError")
+                || r.contains("SyntaxError") || r.contains("SecurityError");
     }
 
     private final Runnable mCookiePoll = new Runnable() {

@@ -201,7 +201,34 @@ public final class AnnounceApi {
         return true;
     }
 
-    public Announcement fetch() {
+    public static final class FetchResult {
+        public static final int STATUS_OK = 0;
+        public static final int STATUS_EMPTY = 1;
+        public static final int STATUS_FAILED = 2;
+
+        public final int status;
+        public final Announcement announcement;
+
+        private FetchResult(int status, Announcement announcement) {
+            this.status = status;
+            this.announcement = announcement;
+        }
+
+        public static FetchResult ok(Announcement a) {
+            return new FetchResult(STATUS_OK, a);
+        }
+
+        public static FetchResult empty() {
+            return new FetchResult(STATUS_EMPTY, null);
+        }
+
+        public static FetchResult failed() {
+            return new FetchResult(STATUS_FAILED, null);
+        }
+    }
+
+    /** 区分「拉到有效公告」「权威无公告（204/404/禁用/过期）」「网络或响应异常」三态 */
+    public FetchResult fetchResult() {
         long now = System.currentTimeMillis();
         for (Endpoint ep : ENDPOINTS) {
             try {
@@ -213,11 +240,11 @@ public final class AnnounceApi {
                 try (Response resp = CLIENT.newCall(req).execute()) {
                     if (resp.code() == 204) {
                         AppLog.i("announce", "无公告（204）via " + ep.name);
-                        return null;
+                        return FetchResult.empty();
                     }
                     if (resp.code() == 404 && ep.kind == KIND_GH_CONTENTS) {
                         AppLog.i("announce", "无公告（404）via " + ep.name);
-                        return null;
+                        return FetchResult.empty();
                     }
                     if (resp.code() != 200 || resp.body() == null) {
                         AppLog.i("announce", "端点 " + ep.name + " 返回 " + resp.code() + "，尝试下一个");
@@ -228,12 +255,21 @@ public final class AnnounceApi {
                         AppLog.i("announce", "端点 " + ep.name + " 响应超限，尝试下一个");
                         continue;
                     }
-                    Announcement a = (ep.kind == KIND_GH_CONTENTS)
-                            ? parseGithubContents(body, now)
-                            : parse(body, now);
-                    AppLog.i("announce", (a == null ? "无有效公告" : "拉取到公告 id=" + a.id)
-                            + " via " + ep.name);
-                    return a;
+                    String payloadJson = extractPayloadJson(body, ep.kind);
+                    if (payloadJson == null) {
+                        AppLog.i("announce", "端点 " + ep.name + " 返回非预期内容，尝试下一个");
+                        continue;
+                    }
+                    Announcement a = parse(payloadJson, now);
+                    if (a != null) {
+                        AppLog.i("announce", "拉取到公告 id=" + a.id + " via " + ep.name);
+                        return FetchResult.ok(a);
+                    }
+                    if (isValidJsonObject(payloadJson)) {
+                        AppLog.i("announce", "无有效公告 via " + ep.name);
+                        return FetchResult.empty();
+                    }
+                    AppLog.i("announce", "端点 " + ep.name + " 内容格式异常，尝试下一个");
                 }
             } catch (IOException e) {
                 AppLog.i("announce", "端点不可达 via " + ep.name
@@ -241,7 +277,38 @@ public final class AnnounceApi {
             }
         }
         AppLog.i("announce", "全部公告端点不可达，静默跳过");
-        return null;
+        return FetchResult.failed();
+    }
+
+    private static String extractPayloadJson(String body, int kind) {
+        if (body == null || body.trim().isEmpty()) return null;
+        if (kind != KIND_GH_CONTENTS) {
+            return isValidJsonObject(body) ? body : null;
+        }
+        try {
+            JsonElement el = JsonParser.parseString(body);
+            if (el == null || !el.isJsonObject()) return null;
+            JsonObject o = el.getAsJsonObject();
+            String b64 = opt(o, "content");
+            if (b64.isEmpty()) return body;
+            String decoded = new String(decodeBase64(b64), StandardCharsets.UTF_8);
+            return isValidJsonObject(decoded) ? decoded : null;
+        } catch (Throwable t) {
+            return null;
+        }
+    }
+
+    private static boolean isValidJsonObject(String json) {
+        try {
+            JsonElement el = JsonParser.parseString(json);
+            return el != null && el.isJsonObject();
+        } catch (Exception e) {
+            return false;
+        }
+    }
+
+    public Announcement fetch() {
+        return fetchResult().announcement;
     }
 
     private static String readLimited(ResponseBody body, int maxBytes) throws IOException {
