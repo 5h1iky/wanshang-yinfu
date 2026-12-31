@@ -12,12 +12,14 @@ import java.util.List;
 public final class VideoSource implements Serializable {
     private static final long serialVersionUID = 1L;
     public static final int NONE = 0, USER = 1, COLLECTION = 2, ALL_COLLECTIONS = 3,
-            SEARCH = 4, LIKES = 5, RECOMMEND = 6;
+            SEARCH = 4, LIKES = 5, RECOMMEND = 6, FOLLOW = 7, CHANNEL = 8,
+            RELATED = 9, MIX = 10;
 
     public int type = NONE;
     public String key = "";
     public String keyword = "";
     public String searchId = "";
+    public String label = "";
     public long cursor;
     public boolean hasMore;
 
@@ -42,7 +44,29 @@ public final class VideoSource implements Serializable {
         return of(LIKES, "", cursor, hasMore);
     }
     public static VideoSource recommend(long cursor, boolean hasMore) {
-        return of(RECOMMEND, "", cursor, hasMore);
+        VideoSource s = of(RECOMMEND, "", cursor, hasMore);
+        s.label = "推荐";
+        return s;
+    }
+    public static VideoSource follow(long cursor, boolean hasMore) {
+        VideoSource s = of(FOLLOW, "", cursor, hasMore);
+        s.label = "关注";
+        return s;
+    }
+    public static VideoSource channel(String tagId, String name, boolean hasMore) {
+        VideoSource s = of(CHANNEL, tagId, 0, hasMore);
+        s.label = name == null ? "频道" : name;
+        return s;
+    }
+    public static VideoSource related(String awemeId, boolean hasMore) {
+        VideoSource s = of(RELATED, awemeId, 0, hasMore);
+        s.label = "相似推荐";
+        return s;
+    }
+    public static VideoSource mix(String mixId, String mixName, long cursor, boolean hasMore) {
+        VideoSource s = of(MIX, mixId, cursor, hasMore);
+        s.label = (mixName == null || mixName.isEmpty()) ? "合集" : mixName;
+        return s;
     }
     private static VideoSource of(int type, String key, long cursor, boolean hasMore) {
         VideoSource s = new VideoSource();
@@ -104,6 +128,27 @@ public final class VideoSource implements Serializable {
                 list = api.fetchFeed(10);
                 hasMore = !list.isEmpty();
                 cursor = api.getRefreshIndex();
+                break;
+            case FOLLOW:
+                page = api.fetchFollowFeed(cursor);
+                list = page.items();
+                hasMore = page.hasMore();
+                cursor = page.cursor();
+                break;
+            case CHANNEL:
+                list = api.fetchChannelFeed(key, 10);
+                hasMore = !list.isEmpty();
+                cursor = api.getRefreshIndex();
+                break;
+            case RELATED:
+                list = api.fetchRelatedVideos(key, 12);
+                hasMore = false;
+                break;
+            case MIX:
+                page = api.fetchMixEpisodes(key, cursor);
+                list = page.items();
+                hasMore = page.hasMore();
+                cursor = page.cursor();
                 break;
             default:
                 hasMore = false;

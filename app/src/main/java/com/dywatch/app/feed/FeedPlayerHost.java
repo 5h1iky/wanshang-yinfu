@@ -191,11 +191,11 @@ final class FeedPlayerHost {
         if (pager.getCurrentItem() != position) return;
 
         final FeedVideo pending = list.get(position);
-        if (pending.playUrl.isEmpty() && !pending.awemeId.isEmpty()) {
+        if (!pending.isPhotoPost && pending.playUrl.isEmpty() && !pending.awemeId.isEmpty()) {
             mHost.onNeedResolveDetail(position, pending.awemeId);
             return;
         }
-        if (pending.playUrl.isEmpty()) {
+        if (!pending.isPhotoPost && pending.playUrl.isEmpty()) {
             mHost.showHint("这条视频没有可用播放地址");
             return;
         }
@@ -244,6 +244,33 @@ final class FeedPlayerHost {
             HistoryStore.mark(mActivity, video.awemeId, video.title, video.coverUrl);
         }
 
+        // 图文作品动态暂禁全局右滑返回以放行左右横滑翻图，切回普通视频时自动恢复
+        mActivity.setRuntimeSwipeBackEnabled(!video.isPhotoPost);
+
+        if (video.isPhotoPost) {
+            mCurTikTokView = null;
+            String bgmUrl = (video.musicUrl != null && !video.musicUrl.isEmpty())
+                    ? video.musicUrl : video.playUrl;
+            if (bgmUrl != null && !bgmUrl.isEmpty()) {
+                mPlayingRawUrl = bgmUrl;
+                mPlayingViaProxy = false;
+                mProxyFallbackTried = true;
+                mVideoView.setUrl(bgmUrl, DouyinApi.playHeaders());
+                holder.mPlayerContainer.addView(mVideoView, 0);
+                mVideoView.start();
+                if (!mActivityVisible) {
+                    mPausedForBackground = true;
+                    mVideoView.pause();
+                }
+            } else {
+                mPlayingRawUrl = "";
+                mPlayingViaProxy = false;
+            }
+            mCurPos = position;
+            AppLog.i(TAG, "图文展示 #" + position + " 张数=" + video.imageUrls.size());
+            return;
+        }
+
         String playUrl = mPreloadManager.getPlayUrl(video.playUrl);
         mPlayingRawUrl = video.playUrl;
         mPlayingViaProxy = !playUrl.equals(video.playUrl);
@@ -252,6 +279,7 @@ final class FeedPlayerHost {
         mVideoView.setUrl(playUrl, DouyinApi.playHeaders());
         holder.mTikTokView.resetTransientState();
         holder.mTikTokView.setSpeedLabel(mBaseSpeed);
+        holder.mTikTokView.setSourceBadge(mActivity.sourceBadgeFor(video, position));
         if (mFullscreenView != null) {
             mFullscreenView.resetZoom();
             mFullscreenView.setTitle(video.title);

@@ -11,20 +11,22 @@ import android.webkit.CookieManager;
 import android.webkit.ValueCallback;
 import android.webkit.WebSettings;
 import android.webkit.WebView;
+import android.widget.ProgressBar;
+import android.widget.TextView;
 
 import com.dywatch.app.R;
 import com.dywatch.app.feed.FeedActivity;
 import com.dywatch.app.net.DouyinApi;
 import com.dywatch.app.net.NetClients;
-import com.dywatch.app.ui.Loading;
+import com.dywatch.app.ui.Settings;
 import com.dywatch.app.ui.UiActivity;
+import com.dywatch.app.ui.UiScale;
+import com.dywatch.app.ui.WatchPreviewSpec;
 import com.dywatch.app.util.AppLog;
 import com.dywatch.app.web.BridgeToken;
 import com.dywatch.app.web.SecureWebViewClient;
 import com.dywatch.app.web.WebOriginPolicy;
 import com.dywatch.app.web.WebViewBaseline;
-
-import org.json.JSONObject;
 
 import java.net.SocketTimeoutException;
 import java.net.UnknownHostException;
@@ -40,6 +42,8 @@ import java.net.UnknownHostException;
 public class LoginActivity extends UiActivity {
 
     private static final String TAG = "login";
+    /** 传入 true 时登录成功仅返回 RESULT_OK，供「手机同步登录手表」引导页无缝衔接 */
+    public static final String EXTRA_RETURN_ONLY = "return_only";
     private static final String BRIDGE_NAME = "FitBridge";
     private static final String WARM_URL = "https://www.douyin.com/";
     private static final String LOGIN_URL =
@@ -49,19 +53,87 @@ public class LoginActivity extends UiActivity {
     private static final String HOME_URL = "https://www.douyin.com/";
 
     private WebView mWebView;
+    private View mPrepareMask;
+    private TextView mStageText;
+    private ProgressBar mStageProgress;
+    private View mShowWebBtn;
     private final Handler mHandler = new Handler(Looper.getMainLooper());
     private final LoginVerifyGate mVerifyGate = new LoginVerifyGate();
     private volatile String mFitToken = "";
     private Runnable mVerifyTimeout;
+    private final Runnable mRevealEscapeTask = new Runnable() {
+        @Override
+        public void run() {
+            if (mDone || isFinishing() || isDestroyed()) return;
+            if (mPrepareMask != null && mPrepareMask.getVisibility() == View.VISIBLE
+                    && mShowWebBtn != null) {
+                mShowWebBtn.setVisibility(View.VISIBLE);
+            }
+        }
+    };
+    private final Runnable mForceHideMaskTask = new Runnable() {
+        @Override
+        public void run() {
+            if (mDone || isFinishing() || isDestroyed()) return;
+            hidePrepareMask("已超时自动揭幕");
+        }
+    };
     private boolean mDone;
     private boolean mWarmed;
     private boolean mResumed;
+    private boolean mReturnOnly;
+    private boolean mWatchQrMode;
     private int mVerifyFails;
 
-    /** 纯函数判定：预热完成且检测到 sessionid 即允许触发会话验真（不要求 WebView 必须跳回 www.douyin.com） */
-    static boolean shouldStartVerify(boolean warmed, String cookies) {
-        return warmed && cookies != null && cookies.contains("sessionid=");
+    @Override
+    protected boolean enableSwipeBack() {
+        return false;
     }
+
+    /** 判断 Cookie 串中是否存在非空 sessionid 键 */
+    static boolean hasSessionIdCookie(String cookies) {
+        if (cookies == null || cookies.isEmpty()) return false;
+        for (String part : cookies.split(";")) {
+            int eq = part.indexOf('=');
+            if (eq <= 0) continue;
+            if ("sessionid".equals(part.substring(0, eq).trim())) {
+                if (!part.substring(eq + 1).trim().isEmpty()) return true;
+            }
+        }
+        return false;
+    }
+
+    /** 纯函数判定：预热完成且检测到有效 sessionid 即允许触发会话验真 */
+    static boolean shouldStartVerify(boolean warmed, String cookies) {
+        return warmed && hasSessionIdCookie(cookies);
+    }
+
+    /** 纯函数判定：预热完成且尚未进入登录验真/拿到 sessionid 时，应对当前登录页执行二维码全屏放大 */
+    static boolean shouldRunFitQr(boolean warmed, boolean verifyInFlight, String cookies) {
+        return warmed && !verifyInFlight && !hasSessionIdCookie(cookies);
+    }
+
+    /** 纯函数判定：仅真实手表或开启手表预览框时启用二维码全屏放大，手机全屏直接展示完整网页登录 */
+    static boolean shouldUseWatchQrOverlay(boolean isPhoneHost, boolean watchPreviewActive) {
+        return !isPhoneHost || watchPreviewActive;
+    }
+
+    /** 手机全屏模式仅解锁自由缩放与滚动，不覆盖白底二维码遮罩，便于直接输验证码/密码/扫码 */
+    private static final String PHONE_ENABLE_PAN_JS =
+            "(function(){try{"
+                    + "var vp=document.querySelector('meta[name=\"viewport\"]');"
+                    + "if(vp){vp.setAttribute('content','width=device-width,initial-scale=1,"
+                    + "minimum-scale=0.5,maximum-scale=3,user-scalable=yes');}"
+                    + "if(!document.getElementById('dywatch-pan-fix')){"
+                    + "var st=document.createElement('style');st.id='dywatch-pan-fix';"
+                    + "st.textContent='html,body{overflow:auto!important;height:auto!important;"
+                    + "min-height:100%!important;touch-action:pan-x pan-y pinch-zoom!important;}';"
+                    + "(document.head||document.documentElement).appendChild(st);}"
+                    + "}catch(x){}})();";
+
+    private static final String REMOVE_QR_OVERLAY_JS =
+            "(function(){var w=document.getElementById('dywatch-qr-wrap');"
+                    + "if(w&&w.parentNode)w.parentNode.removeChild(w);})();";
 
     private void schedulePoll(long delayMs) {
         mHandler.removeCallbacks(mCookiePoll);
@@ -70,58 +142,152 @@ public class LoginActivity extends UiActivity {
         }
     }
 
-    /** 轮询查找动态生成的二维码并将其放大居中显示，适配手表小屏扫码 */
-    private static String buildFitQrJs(String token) {
-        String quotedToken = JSONObject.quote(token);
+    /** 纯 Java 转义 JS 字符串字面量，避免单测依赖 Android org.json stub */
+    static String quoteJsString(String s) {
+        if (s == null) return "\"\"";
+        StringBuilder sb = new StringBuilder(s.length() + 4);
+        sb.append('"');
+        for (int i = 0; i < s.length(); i++) {
+            char c = s.charAt(i);
+            switch (c) {
+                case '\\': sb.append("\\\\"); break;
+                case '"': sb.append("\\\""); break;
+                case '\n': sb.append("\\n"); break;
+                case '\r': sb.append("\\r"); break;
+                case '\t': sb.append("\\t"); break;
+                case '\u2028': sb.append("\\u2028"); break;
+                case '\u2029': sb.append("\\u2029"); break;
+                default:
+                    if (c < 0x20) {
+                        sb.append(String.format(java.util.Locale.US, "\\u%04x", (int) c));
+                    } else {
+                        sb.append(c);
+                    }
+            }
+        }
+        sb.append('"');
+        return sb.toString();
+    }
+
+    /** 轮询查找动态生成的二维码并将其放大居中显示，扫码或弹出安全验证时自动撤除遮罩 */
+    static String buildFitQrJs(String token) {
+        String quotedToken = quoteJsString(token);
         return "(function(){try{"
                 + "var tok=" + quotedToken + ";"
+                + "if(window.__dyQrTimer){clearInterval(window.__dyQrTimer);window.__dyQrTimer=0;}"
+                + "window.__dyQrManualOff=false;"
                 + "var vw=document.documentElement.clientWidth;"
                 + "var sw=document.documentElement.scrollWidth;"
                 + "var bw=document.body?document.body.scrollWidth:0;"
                 + "var wide=Math.max(sw,bw,vw);"
                 + "var scale=Math.min(1,vw/wide);"
-                + "function findQr(){var cands=document.querySelectorAll('img,canvas,div,span');"
-                + "var best=null,ba=0;"
-                + "for(var i=0;i<cands.length;i++){var e=cands[i];var r=e.getBoundingClientRect();"
-                + "var a=r.width*r.height;if(a<=ba)continue;"
-                + "var sq=Math.abs(r.width-r.height)/Math.max(r.width,1);"
-                + "if(sq>=0.4||r.width<50)continue;"
-                + "if(e.tagName==='IMG'||e.tagName==='CANVAS'){best=e;ba=a;continue;}"
-                + "var bg=getComputedStyle(e).backgroundImage||'';"
-                + "if(bg&&bg.indexOf('url(')===0){best=e;ba=a;}}"
-                + "return best;}"
+                + "function isQrBox(r){return r&&r.width>=50&&r.height>=50"
+                + "&&Math.abs(r.width-r.height)/Math.max(r.width,1)<0.4;}"
+                + "function isVisibleBox(e,minSz){if(!e)return false;"
+                + "var cs=getComputedStyle(e);"
+                + "if(cs.display==='none'||cs.visibility==='hidden'||parseFloat(cs.opacity)===0)return false;"
+                + "var r=e.getBoundingClientRect();return r&&r.width>=minSz&&r.height>=minSz;}"
+                + "function hasVerifyUi(){"
+                + "var v=document.getElementById('uc-second-verify');"
+                + "if(isVisibleBox(v,40))return true;"
+                + "var list=document.querySelectorAll("
+                + "'[id*=\"second-verify\"],[id*=\"second_verify\"],[id*=\"captcha\"],"
+                + "[class*=\"captcha\"],iframe[src*=\"verify\"],iframe[src*=\"captcha\"]');"
+                + "for(var i=0;i<list.length;i++){if(isVisibleBox(list[i],60))return true;}"
+                + "return false;}"
+                + "function hasScanConfirmUi(){"
+                + "var d=document.getElementById('douyin_login_comp_scan_code_avatar_desc_id');"
+                + "return isVisibleBox(d,10);}"
                 + "function srcOf(e){if(!e)return '';"
                 + "if(e.tagName==='CANVAS'&&e.toDataURL){try{return e.toDataURL();}catch(x){return '';}}"
                 + "if(e.tagName==='IMG')return e.src||'';"
                 + "var bg=getComputedStyle(e).backgroundImage||'';"
                 + "var m=bg.match(/url\\(\"?'?([^\"')]+)/);return m?m[1]:'';}"
-                + "var tries=0,timer=setInterval(function(){"
-                + "tries++;var best=findQr();var src=srcOf(best);"
-                + "if(src){clearInterval(timer);"
+                + "function pickLargest(list,needBg){var best=null,ba=0;"
+                + "for(var i=0;i<list.length;i++){var e=list[i];"
+                + "if(e.id==='dywatch-qr-img'||e.id==='dywatch-qr-wrap')continue;"
+                + "var r=e.getBoundingClientRect();"
+                + "if(!isQrBox(r))continue;"
+                + "var a=r.width*r.height;if(a<=ba)continue;"
+                + "if(needBg){var bg=getComputedStyle(e).backgroundImage||'';"
+                + "if(!bg||bg.indexOf('url(')!==0)continue;}"
+                + "if(!srcOf(e))continue;"
+                + "best=e;ba=a;}"
+                + "return best;}"
+                + "function findQr(){"
+                + "var direct=document.querySelectorAll("
+                + "'img[aria-label*=\"二维码\"],img[alt*=\"二维码\"],"
+                + "#animate_qrcode_container img,#douyin_login_comp_scan_code img,"
+                + "img[src^=\"data:image/\"]');"
+                + "var e=pickLargest(direct,false);if(e)return e;"
+                + "e=pickLargest(document.querySelectorAll('img,canvas'),false);if(e)return e;"
+                + "return pickLargest(document.querySelectorAll('div,span'),true);}"
+                + "function removeWrap(){var w=document.getElementById('dywatch-qr-wrap');"
+                + "if(w&&w.parentNode)w.parentNode.removeChild(w);}"
+                + "function enableFreePan(){"
+                + "try{var vp=document.querySelector('meta[name=\"viewport\"]');"
+                + "if(vp){vp.setAttribute('content','width=device-width,initial-scale=1,"
+                + "minimum-scale=0.5,maximum-scale=3,user-scalable=yes');}"
+                + "if(!document.getElementById('dywatch-pan-fix')){"
+                + "var st=document.createElement('style');st.id='dywatch-pan-fix';"
+                + "st.textContent='html,body{overflow:auto!important;height:auto!important;"
+                + "min-height:100%!important;touch-action:pan-x pan-y pinch-zoom!important;}';"
+                + "(document.head||document.documentElement).appendChild(st);}}catch(x){}}"
+                + "function showWrap(src){"
                 + "document.documentElement.style.zoom='1';"
-                + "var wrap=document.createElement('div');"
+                + "var wrap=document.getElementById('dywatch-qr-wrap');"
+                + "if(!wrap){wrap=document.createElement('div');"
+                + "wrap.id='dywatch-qr-wrap';"
                 + "wrap.style.cssText='position:fixed;left:0;top:0;right:0;bottom:0;background:#fff;"
-                + "z-index:2147483647;display:flex;align-items:center;justify-content:center;';"
-                + "var im=new Image();im.src=src;"
-                + "im.style.cssText='width:84vw;height:84vw;max-width:82vh;max-height:82vh;';"
-                + "wrap.appendChild(im);"
-                + "wrap.onclick=function(){location.reload();};"
-                + "document.body.appendChild(wrap);"
-                + "if(window.FitBridge){FitBridge.report(tok,'vw='+vw+' s='+scale.toFixed(2)"
-                + "+' qr=Y overlay=Y tries='+tries);}"
+                + "z-index:2147483647;display:flex;flex-direction:column;align-items:center;"
+                + "justify-content:center;';"
+                + "var im=new Image();im.id='dywatch-qr-img';"
+                + "im.style.cssText='width:82vw;height:82vw;max-width:74vh;max-height:74vh;';"
+                + "im.onclick=function(ev){if(ev&&ev.stopPropagation)ev.stopPropagation();location.reload();};"
+                + "var raw=document.createElement('div');"
+                + "raw.textContent='查看原页面 / 验证界面';"
+                + "raw.style.cssText='margin-top:12px;padding:6px 14px;border-radius:16px;background:#f0f0f0;"
+                + "color:#555;font-size:13px;';"
+                + "raw.onclick=function(ev){if(ev&&ev.stopPropagation)ev.stopPropagation();"
+                + "window.__dyQrManualOff=true;removeWrap();enableFreePan();"
+                + "if(window.FitBridge){FitBridge.report(tok,'state=manual_raw');}};"
+                + "wrap.appendChild(im);wrap.appendChild(raw);"
+                + "document.body.appendChild(wrap);}"
+                + "var imgEl=document.getElementById('dywatch-qr-img');"
+                + "if(imgEl&&imgEl.src!==src)imgEl.src=src;}"
+                + "var tries=0,miss=0,phase='init',curSrc='',timer=setInterval(function(){"
+                + "if(window.__dyQrManualOff)return;"
+                + "if(hasVerifyUi()){removeWrap();enableFreePan();miss=0;"
+                + "if(phase!=='verify'){phase='verify';"
+                + "document.documentElement.style.zoom='1';"
+                + "if(window.FitBridge){FitBridge.report(tok,'state=verify');}}"
                 + "return;}"
-                + "if(tries>=27){"
-                + "clearInterval(timer);"
+                + "if(hasScanConfirmUi()){removeWrap();enableFreePan();miss=0;"
+                + "if(phase!=='scanned'){phase='scanned';"
+                + "if(window.FitBridge){FitBridge.report(tok,'state=scanned');}}"
+                + "return;}"
+                + "var best=findQr();var src=srcOf(best);"
+                + "if(src){miss=0;showWrap(src);"
+                + "if(phase!=='overlay'||src!==curSrc){curSrc=src;phase='overlay';"
+                + "if(window.FitBridge){FitBridge.report(tok,'vw='+vw+' s='+scale.toFixed(2)"
+                + "+' qr=Y overlay=Y tries='+(tries+1));}}"
+                + "return;}"
+                + "if(phase==='overlay'){miss++;"
+                + "if(miss>=2){removeWrap();enableFreePan();phase='hidden';"
+                + "if(window.FitBridge){FitBridge.report(tok,'state=qr_gone');}}"
+                + "return;}"
+                + "if(phase==='init'){tries++;"
+                + "if(tries>=50){clearInterval(timer);window.__dyQrTimer=0;enableFreePan();"
                 + "if(scale<0.999){document.documentElement.style.zoom=Math.floor(scale*100)+'%';}"
                 + "if(window.FitBridge){FitBridge.report(tok,'vw='+vw+' s='+scale.toFixed(2)"
-                + "+' qr=N overlay=N tries='+tries);}}"
-                + "},300);"
+                + "+' qr=N overlay=N tries='+tries);}}}"
+                + "},350);window.__dyQrTimer=timer;"
                 + "}catch(e){if(window.FitBridge){FitBridge.report(" + quotedToken + ",'ERR '+e);}}})();";
     }
 
     /** 页内兜底校验：当原生校验未通过且页面在抖音域时再试一次同域 fetch */
-    private static String buildVerifyJs(String token) {
-        String quotedToken = JSONObject.quote(token);
+    static String buildVerifyJs(String token) {
+        String quotedToken = quoteJsString(token);
         return "(function(){try{"
                 + "var tok=" + quotedToken + ";"
                 + "fetch('https://www.douyin.com/aweme/v1/web/user/profile/self/"
@@ -169,6 +335,10 @@ public class LoginActivity extends UiActivity {
             AppLog.i(TAG, "页面适配: " + info);
             final boolean hasOverlay = info != null && info.contains("overlay=Y");
             final boolean gaveUp = info != null && info.contains("overlay=N");
+            final boolean needVerify = info != null && info.contains("state=verify");
+            final boolean scanned = info != null
+                    && (info.contains("state=scanned") || info.contains("state=qr_gone"));
+            final boolean manualRaw = info != null && info.contains("state=manual_raw");
             runOnUiThread(new Runnable() {
                 @Override
                 public void run() {
@@ -176,10 +346,21 @@ public class LoginActivity extends UiActivity {
                             || mVerifyGate.isInFlight() || mVerifyFails > 0) {
                         return;
                     }
-                    if (hasOverlay) {
+                    if (needVerify) {
+                        hidePrepareMask("弹出二次安全验证");
+                        setHint("抖音要求二次安全验证，可自由滑动缩放完成验证");
+                    } else if (scanned) {
+                        hidePrepareMask("已扫码待确认");
+                        setHint("已扫码：请在手机确认登录，或按页面提示完成验证");
+                    } else if (manualRaw) {
+                        hidePrepareMask("手动切原页");
+                        setHint("已切换原页面，可自由滑动或双指缩放操作");
+                    } else if (hasOverlay) {
+                        hidePrepareMask("二维码全屏就绪");
                         setHint("请用手机抖音「扫一扫」登录（点二维码可刷新）");
                     } else if (gaveUp) {
-                        setHint("请用手机抖音「扫一扫」登录；若二维码太小，可点页面刷新重试");
+                        hidePrepareMask("未检出二维码回退原页");
+                        setHint("请用手机抖音「扫一扫」登录（可自由滑动缩放页面）");
                     }
                 }
             });
@@ -260,17 +441,23 @@ public class LoginActivity extends UiActivity {
                 CookieManager.getInstance().flush();
             } catch (Throwable ignored) {}
             String latest = CookieManager.getInstance().getCookie(HOME_URL);
-            String finalCookies = (latest != null && latest.contains("sessionid="))
-                    ? latest : verifiedCookies;
+            String finalCookies = hasSessionIdCookie(latest) ? latest : verifiedCookies;
             LoginManager.applyWebLoginSession(LoginActivity.this, finalCookies);
             AppLog.i(TAG, "会话校验通过，登录完成");
-            startActivity(new android.content.Intent(LoginActivity.this, FeedActivity.class));
+            if (mReturnOnly) {
+                setResult(RESULT_OK);
+            } else {
+                startActivity(new android.content.Intent(LoginActivity.this, FeedActivity.class));
+            }
             finish();
             return;
         }
         if (r.startsWith("ERR|")) {
             setHint("暂时无法验证，请检查网络，稍后自动重试");
-        } else if (++mVerifyFails >= 5) {
+        } else if (++mVerifyFails >= 3) {
+            if (mWebView != null) {
+                mWebView.evaluateJavascript(REMOVE_QR_OVERLAY_JS, null);
+            }
             setHint("登录尚未完成，请按页面提示验证或刷新二维码重扫");
         } else {
             setHint("正在确认登录状态…");
@@ -302,15 +489,34 @@ public class LoginActivity extends UiActivity {
     protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_login);
-        setPageTitle("登录");
+        mReturnOnly = getIntent().getBooleanExtra(EXTRA_RETURN_ONLY, false);
+        boolean previewOn = Settings.watchPreviewPreset(this) != WatchPreviewSpec.PRESET_OFF;
+        mWatchQrMode = shouldUseWatchQrOverlay(UiScale.isPhoneHost(this), previewOn);
+        setPageTitle(mWatchQrMode ? "登录" : "登录抖音");
 
         mWebView = findViewById(R.id.login_webview);
+        mPrepareMask = findViewById(R.id.login_prepare_mask);
+        mStageText = findViewById(R.id.tv_login_stage);
+        mStageProgress = findViewById(R.id.pb_login_progress);
+        mShowWebBtn = findViewById(R.id.btn_login_show_web);
+        if (mShowWebBtn != null) {
+            mShowWebBtn.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    hidePrepareMask("用户手动查看网页");
+                }
+            });
+        }
         mWebView.addJavascriptInterface(new FitBridge(), BRIDGE_NAME);
         WebSettings s = mWebView.getSettings();
         WebViewBaseline.hardenSettings(s);
-        // 宽视口确保加载桌面扫码流，而非移动端手机号登录页
+        // 宽视口确保加载桌面扫码流，并允许验证弹窗期自由双指缩放与四向拖拽
         s.setUseWideViewPort(true);
         s.setLoadWithOverviewMode(true);
+        s.setSupportZoom(true);
+        s.setBuiltInZoomControls(true);
+        s.setDisplayZoomControls(false);
+        s.setMediaPlaybackRequiresUserGesture(true);
         s.setUserAgentString(DouyinApi.UA);
 
         CookieManager cm = CookieManager.getInstance();
@@ -322,22 +528,31 @@ public class LoginActivity extends UiActivity {
             protected void onTrustedPageFinished(WebView view, String url) {
                 if (mDone || isFinishing() || isDestroyed() || view != mWebView) return;
                 AppLog.i(TAG, "页面加载完成 host=" + WebOriginPolicy.safeHost(url));
-                Loading.show(LoginActivity.this, false);
-                if (!mWarmed && url.contains("douyin.com") && !url.contains("sso.")) {
+                if (!mWarmed) {
                     mWarmed = true;
-                    setHint("正在打开登录页…");
-                    mWebView.loadUrl(LOGIN_URL);
-                    return;
+                    if (url.contains("douyin.com")
+                            && !url.contains("sso.") && !url.contains("/login_page")) {
+                        updatePrepareStage(mWatchQrMode ? "正在获取登录二维码…" : "正在打开抖音登录页…", 60);
+                        mWebView.loadUrl(LOGIN_URL);
+                        return;
+                    }
                 }
-                if (url.contains("sso.")) {
-                    mFitToken = BridgeToken.generate();
-                    if (!mVerifyGate.isInFlight()) {
-                        setHint("请用手机抖音「扫一扫」登录（页面上的二维码）");
+                String cookies = CookieManager.getInstance().getCookie(HOME_URL);
+                if (shouldRunFitQr(mWarmed, mVerifyGate.isInFlight(), cookies)) {
+                    if (mWatchQrMode) {
+                        updatePrepareStage("正在适配手表屏幕…", 85);
+                        mFitToken = BridgeToken.generate();
                         view.evaluateJavascript(buildFitQrJs(mFitToken), null);
+                    } else {
+                        view.evaluateJavascript(PHONE_ENABLE_PAN_JS, null);
+                        hidePrepareMask("手机大屏直接展示官方登录页");
+                        setHint(mReturnOnly
+                                ? "请完成抖音登录（验证码 / 密码 / 扫码均可），成功后自动返回同步"
+                                : "请完成抖音登录（支持验证码 / 密码 / 扫码），完成后自动进入");
                     }
                     schedulePoll(1000);
                 } else {
-                    // 扫码确认后已跳回主站：立即检查新会话，不再叠加二维码放大层
+                    hidePrepareMask("已有待验会话");
                     schedulePoll(200);
                 }
             }
@@ -345,29 +560,33 @@ public class LoginActivity extends UiActivity {
             @Override
             protected void onNonBridgePageFinished(WebView view, String url) {
                 if (mDone || isFinishing() || isDestroyed() || view != mWebView) return;
-                Loading.show(LoginActivity.this, false);
+                hidePrepareMask("风控验证页直接展示");
+                setHint("请按页面提示完成安全验证（可自由滑动缩放）");
                 schedulePoll(1500);
             }
 
             @Override
             protected boolean onWebRenderProcessGone(WebView view, boolean didCrash) {
                 mHandler.removeCallbacks(mCookiePoll);
+                mHandler.removeCallbacks(mRevealEscapeTask);
+                mHandler.removeCallbacks(mForceHideMaskTask);
                 cancelVerifyTimeout();
                 mVerifyGate.reset();
                 mFitToken = "";
                 WebViewBaseline.safeDestroy(view, TAG, BRIDGE_NAME);
                 mWebView = null;
-                Loading.show(LoginActivity.this, false);
+                hidePrepareMask("渲染进程回收");
                 setHint("登录页面被系统回收，请返回后重新进入");
                 return true;
             }
         });
 
-        setHint("正在准备登录…");
-        Loading.show(this, true);
+        updatePrepareStage("正在连接抖音…", 25);
+        mHandler.postDelayed(mRevealEscapeTask, 6_000L);
+        mHandler.postDelayed(mForceHideMaskTask, 12_000L);
         // 仅当 WebView 内残留旧 sessionid 时先清理，避免旧会话抢先通过校验或干扰扫码页
         String existingCookies = cm.getCookie(HOME_URL);
-        if (existingCookies != null && existingCookies.contains("sessionid=")) {
+        if (hasSessionIdCookie(existingCookies)) {
             try {
                 android.webkit.WebStorage.getInstance().deleteAllData();
             } catch (Throwable ignored) {}
@@ -375,9 +594,14 @@ public class LoginActivity extends UiActivity {
                 @Override
                 public void onReceiveValue(Boolean ignored) {
                     try { cm.flush(); } catch (Throwable ignored2) {}
-                    if (!mDone && !isFinishing() && !isDestroyed() && mWebView != null) {
-                        mWebView.loadUrl(WARM_URL);
-                    }
+                    runOnUiThread(new Runnable() {
+                        @Override
+                        public void run() {
+                            if (!mDone && !isFinishing() && !isDestroyed() && mWebView != null) {
+                                mWebView.loadUrl(WARM_URL);
+                            }
+                        }
+                    });
                 }
             });
         } else {
@@ -392,9 +616,38 @@ public class LoginActivity extends UiActivity {
         });
     }
 
+    private void updatePrepareStage(String stage, int progress) {
+        if (mStageText != null) mStageText.setText(stage);
+        if (mStageProgress != null) mStageProgress.setProgress(progress);
+    }
+
+    private void hidePrepareMask(String reason) {
+        mHandler.removeCallbacks(mRevealEscapeTask);
+        mHandler.removeCallbacks(mForceHideMaskTask);
+        if (mPrepareMask == null || mPrepareMask.getVisibility() != View.VISIBLE) return;
+        AppLog.i(TAG, "隐藏登录预热遮罩: " + reason);
+        if (mStageProgress != null) mStageProgress.setProgress(100);
+        if (Settings.animationsEnabled(this)) {
+            mPrepareMask.animate().alpha(0f).setDuration(180).withEndAction(new Runnable() {
+                @Override
+                public void run() {
+                    if (mPrepareMask != null) {
+                        mPrepareMask.setVisibility(View.GONE);
+                        mPrepareMask.setAlpha(1f);
+                    }
+                }
+            }).start();
+        } else {
+            mPrepareMask.setVisibility(View.GONE);
+        }
+    }
+
     private void setHint(String text) {
-        android.widget.TextView hint = findViewById(R.id.tv_login_hint);
-        if (hint != null) hint.setText(text);
+        TextView hint = findViewById(R.id.tv_login_hint);
+        if (hint != null) {
+            hint.setText(text);
+            hint.setVisibility(View.VISIBLE);
+        }
     }
 
     @Override
@@ -416,6 +669,8 @@ public class LoginActivity extends UiActivity {
     protected void onDestroy() {
         mDone = true;
         mFitToken = "";
+        mHandler.removeCallbacks(mRevealEscapeTask);
+        mHandler.removeCallbacks(mForceHideMaskTask);
         cancelVerifyTimeout();
         mVerifyGate.reset();
         super.onDestroy();

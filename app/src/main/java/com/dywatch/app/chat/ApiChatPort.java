@@ -295,6 +295,10 @@ final class ApiChatPort implements ChatPort {
                     mMsgs.addAll(hit.recent);
                     AppLog.i(TAG, "进入会话 short=" + hit.shortId + " recent=" + hit.recent.size());
                     postMessages(toUi(hit.recent, init.selfUid));
+                    // 进聊天页即在后台预提取发送凭证，避免用户点发送时干等 10~20 秒
+                    if (!ImCreds.load(mActivity).fresh()) {
+                        extractCredsThen(null);
+                    }
                 } catch (Throwable t) {
                     if (seq == mConvSeq) postError("打开会话: " + friendly(t));
                 }
@@ -496,7 +500,8 @@ final class ApiChatPort implements ChatPort {
         mMain.post(new Runnable() {
             @Override
             public void run() {
-                mCredWaiters.add(then);
+                if (mDestroyed) return;
+                if (then != null) mCredWaiters.add(then);
                 if (mExtracting != null) return;   // 已在提取，等它完成
                 AppLog.i(TAG, "开始提取发送凭证（临时 WebView）");
                 final CredExtractor ex = new CredExtractor(mActivity);

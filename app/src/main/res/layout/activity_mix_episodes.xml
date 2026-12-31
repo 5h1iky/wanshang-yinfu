@@ -1,0 +1,67 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 作者合集选集页：紧凑页头 + 可收起「▶ 从第 1 集连播」胶囊 + 按集序排列列表 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg_base"
+    android:orientation="vertical">
+
+    <include layout="@layout/include_header" />
+
+    <LinearLayout
+        android:id="@+id/mix_sub_header"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:paddingStart="@dimen/s3"
+        android:paddingEnd="@dimen/s3"
+        android:paddingTop="3dp"
+        android:paddingBottom="6dp">
+
+        <Button
+            android:id="@+id/btn_mix_play_first"
+            android:layout_width="match_parent"
+            android:layout_height="34dp"
+            android:background="@drawable/bg_player_accent_pill"
+            android:minWidth="0dp"
+            android:minHeight="34dp"
+            android:stateListAnimator="@null"
+            android:text="▶ 从第 1 集顺序连播"
+            android:textAllCaps="false"
+            android:textColor="@color/accent"
+            android:textSize="@dimen/t_caption"
+            android:textStyle="bold"
+            app:backgroundTint="@null" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/tv_mix_hint"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:background="@color/scrim"
+        android:paddingStart="@dimen/s4"
+        android:paddingEnd="@dimen/s4"
+        android:paddingTop="@dimen/s2"
+        android:paddingBottom="@dimen/s2"
+        android:textColor="@color/text_secondary"
+        android:textSize="@dimen/t_caption"
+        android:visibility="gone" />
+
+    <FrameLayout
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1">
+
+        <com.dywatch.app.ui.RotaryRecyclerView
+            android:id="@+id/rv_mix_episodes"
+            android:layout_width="match_parent"
+            android:layout_height="match_parent"
+            android:clipToPadding="false"
+            android:padding="@dimen/s3"
+            android:scrollbars="none" />
+
+        <include layout="@layout/include_loading" />
+    </FrameLayout>
+
+</LinearLayout>

@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 局域网扫码传 Cookie 配对浮窗：适应手表小屏，支持二维码展示、倒计时与自动关闭 -->
+<!-- 手表端手机同步登录浮窗：同时提供配对二维码与 6 位数字配对码，兼容 App 一键同步与网页粘贴 -->
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
@@ -25,7 +25,7 @@
                 android:layout_height="wrap_content"
                 android:layout_weight="1"
                 android:singleLine="true"
-                android:text="局域网传 Cookie"
+                android:text="手机同步登录"
                 android:textColor="@color/text_primary"
                 android:textSize="@dimen/t_lede"
                 android:textStyle="bold" />
@@ -55,8 +55,8 @@
 
             <ImageView
                 android:id="@+id/iv_lan_qr"
-                android:layout_width="168dp"
-                android:layout_height="168dp"
+                android:layout_width="160dp"
+                android:layout_height="160dp"
                 android:contentDescription="局域网配对二维码"
                 android:scaleType="fitCenter" />
 
@@ -69,10 +69,26 @@
         </FrameLayout>
 
         <TextView
+            android:id="@+id/tv_lan_pin"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/s2"
+            android:background="@drawable/bg_player_accent_pill"
+            android:paddingStart="12dp"
+            android:paddingEnd="12dp"
+            android:paddingTop="4dp"
+            android:paddingBottom="4dp"
+            android:text="配对码  ------"
+            android:textColor="@color/accent"
+            android:textSize="@dimen/t_body"
+            android:textStyle="bold"
+            android:visibility="gone" />
+
+        <TextView
             android:id="@+id/tv_lan_status"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginTop="@dimen/s3"
+            android:layout_marginTop="@dimen/s2"
             android:gravity="center"
             android:lineSpacingMultiplier="1.25"
             android:text="正在启动局域网接收通道…"
@@ -86,7 +102,7 @@
             android:layout_marginTop="4dp"
             android:gravity="center"
             android:lineSpacingMultiplier="1.2"
-            android:text="手机与手表连同一 Wi-Fi，扫码后粘贴导入"
+            android:text="手机打开「腕上音符 → 同步登录到手表」扫码或输配对码"
             android:textColor="@color/text_muted"
             android:textSize="11sp" />
 

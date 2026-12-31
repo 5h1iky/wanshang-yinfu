@@ -19,7 +19,10 @@ import androidx.core.content.ContextCompat;
 import com.dywatch.app.R;
 import com.dywatch.app.ui.PressScale;
 import com.dywatch.app.ui.Rows;
+import com.dywatch.app.ui.Settings;
 import com.dywatch.app.ui.UiActivity;
+import com.dywatch.app.ui.UiScale;
+import com.dywatch.app.ui.WatchPreviewSpec;
 
 /**
  * 可扩展登录方式选择浮窗。
@@ -49,10 +52,10 @@ public final class LoginMethodDialog {
         void run(Activity act, Runnable onLoginSuccess);
     }
 
-    private static final Option[] OPTIONS = {
+    private static final Option[] WATCH_OPTIONS = {
             new Option(
                     "网页扫码登录",
-                    "手机抖音扫一扫 · 适合较新系统内核",
+                    "手机抖音扫一扫 · 自动放大二维码适配手表",
                     true,
                     "默认",
                     new Action() {
@@ -61,10 +64,53 @@ public final class LoginMethodDialog {
                         }
                     }),
             new Option(
-                    "局域网扫码传 Cookie",
-                    "免依赖网页内核 · 手机扫码后粘贴导入",
+                    "手机同步登录",
+                    "手机装「腕上音符」扫码或输配对码一键同步",
                     true,
-                    "免内核",
+                    "推荐",
+                    new Action() {
+                        @Override public void run(Activity act, Runnable onLoginSuccess) {
+                            LanCookieLoginDialog.show(act, onLoginSuccess);
+                        }
+                    }),
+            new Option(
+                    "粘贴 Cookie 登录",
+                    "本机直接粘贴导入 · 无需网页内核",
+                    false,
+                    "备用",
+                    new Action() {
+                        @Override public void run(Activity act, Runnable onLoginSuccess) {
+                            CookieLoginDialog.show(act, onLoginSuccess);
+                        }
+                    }),
+    };
+
+    private static final Option[] PHONE_OPTIONS = {
+            new Option(
+                    "网页登录抖音",
+                    "手机大屏直接登录 · 支持验证码 / 密码 / 扫码",
+                    true,
+                    "默认",
+                    new Action() {
+                        @Override public void run(Activity act, Runnable onLoginSuccess) {
+                            act.startActivity(new Intent(act, LoginActivity.class));
+                        }
+                    }),
+            new Option(
+                    "同步登录到手表",
+                    "手机先登录，再扫码或输配对码一键传给手表",
+                    true,
+                    "配对",
+                    new Action() {
+                        @Override public void run(Activity act, Runnable onLoginSuccess) {
+                            act.startActivity(new Intent(act, SyncToWatchActivity.class));
+                        }
+                    }),
+            new Option(
+                    "接收其他设备同步",
+                    "本机显示二维码与配对码，接收局域网同步",
+                    false,
+                    "接收",
                     new Action() {
                         @Override public void run(Activity act, Runnable onLoginSuccess) {
                             LanCookieLoginDialog.show(act, onLoginSuccess);
@@ -107,8 +153,11 @@ public final class LoginMethodDialog {
             w.addFlags(Window.FEATURE_NO_TITLE);
         }
 
-        for (int i = 0; i < OPTIONS.length; i++) {
-            final Option opt = OPTIONS[i];
+        boolean phoneFull = UiScale.isPhoneHost(act)
+                && Settings.watchPreviewPreset(act) == WatchPreviewSpec.PRESET_OFF;
+        Option[] options = phoneFull ? PHONE_OPTIONS : WATCH_OPTIONS;
+        for (int i = 0; i < options.length; i++) {
+            final Option opt = options[i];
             View card = buildOptionCard(act, opt);
             LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(
                     ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);

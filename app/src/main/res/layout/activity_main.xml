@@ -166,6 +166,45 @@
                 android:textSize="@dimen/t_caption" />
         </LinearLayout>
 
+        <!-- 手机全屏专属快捷入口：引导手机先登录再一键同步给手表（手表端与预览模式自动隐藏） -->
+        <LinearLayout
+            android:id="@+id/btn_sync_watch"
+            android:layout_width="match_parent"
+            android:layout_height="@dimen/ctrl_min"
+            android:layout_marginTop="@dimen/s3"
+            android:background="@drawable/bg_settings_row"
+            android:clickable="true"
+            android:focusable="true"
+            android:gravity="center_vertical"
+            android:orientation="horizontal"
+            android:paddingStart="@dimen/s4"
+            android:paddingEnd="@dimen/s4"
+            android:visibility="gone">
+
+            <ImageView
+                android:layout_width="20dp"
+                android:layout_height="20dp"
+                android:contentDescription="@null"
+                android:src="@drawable/ic_share"
+                app:tint="@color/accent" />
+
+            <TextView
+                android:layout_width="0dp"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/s3"
+                android:layout_weight="1"
+                android:text="同步登录到手表"
+                android:textColor="@color/text_primary"
+                android:textSize="@dimen/t_body" />
+
+            <TextView
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:text="扫码 / 配对码"
+                android:textColor="@color/accent"
+                android:textSize="@dimen/t_caption" />
+        </LinearLayout>
+
         <!-- 底部退出入口：使用 TextView 避免 Material3 Button 覆盖自定义深色背景 -->
         <TextView
             android:id="@+id/btn_exit"

@@ -363,15 +363,6 @@ public final class ImApi {
             m.encryptedMedia = parsed.encryptedMedia;
             m.shareAwemeId = parsed.shareAwemeId;
             m.shareAuthor = parsed.shareAuthor;
-            if (m.type != ImMediaParser.TYPE_TEXT && m.type != ImMediaParser.TYPE_READ_RECEIPT
-                    && (!parsed.schemaKeys.isEmpty() || !m.imageUrls.isEmpty() || m.encryptedMedia)) {
-                AppLog.i(TAG, "非文本消息 type=" + m.type
-                        + " img=" + m.imageUrls.size()
-                        + " sticker=" + m.isSticker
-                        + " enc=" + m.encryptedMedia
-                        + " share=" + (!m.shareAwemeId.isEmpty())
-                        + " keys=[" + parsed.schemaKeys + "]");
-            }
             return m;
         } catch (RuntimeException e) {
             return null;

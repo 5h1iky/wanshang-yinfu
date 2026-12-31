@@ -35,7 +35,7 @@ public final class JsPatchInterceptor {
     private final JsPatchCache mCache;
     private volatile boolean mApplied;
 
-    JsPatchInterceptor(Context ctx) {
+    public JsPatchInterceptor(Context ctx) {
         boolean enabled = false;
         JsPatchCache cache = null;
         try {
@@ -94,7 +94,7 @@ public final class JsPatchInterceptor {
     }
 
     /** 拦截私信模块脚本并返回改写后的响应；不命中或失败时返回 null 交由系统加载 */
-    WebResourceResponse intercept(WebResourceRequest req) {
+    public WebResourceResponse intercept(WebResourceRequest req) {
         if (!mEnabled || req == null) return null;
         String url = req.getUrl() == null ? null : req.getUrl().toString();
         if (url == null || !isPatchTarget(url)) return null;

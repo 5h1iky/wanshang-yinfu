@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!-- 手表全屏视频页 item（demo 的 16:9 列表式改为全屏，竖屏视频由 TikTokRenderView 居中裁剪） -->
+<!-- 手表全屏视频/图文页 item：底层视频播放器 + 常规视频控制层 + 图文浏览层 -->
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
@@ -14,5 +14,11 @@
         android:id="@+id/tiktok_view"
         android:layout_width="match_parent"
         android:layout_height="match_parent" />
+
+    <com.dywatch.app.feed.PhotoPostView
+        android:id="@+id/photo_post_view"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:visibility="gone" />
 
 </FrameLayout>

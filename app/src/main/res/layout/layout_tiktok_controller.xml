@@ -52,6 +52,22 @@
             android:scaleType="centerInside"
             android:src="@drawable/arrow_back" />
 
+        <TextView
+            android:id="@+id/tv_feed_source_badge"
+            android:layout_width="wrap_content"
+            android:layout_height="26dp"
+            android:layout_marginStart="@dimen/s2"
+            android:background="@drawable/bg_player_glass_pill"
+            android:ellipsize="end"
+            android:gravity="center"
+            android:maxWidth="110dp"
+            android:paddingStart="8dp"
+            android:paddingEnd="8dp"
+            android:singleLine="true"
+            android:textColor="@color/text_secondary"
+            android:textSize="@dimen/t_caption"
+            android:visibility="gone" />
+
         <View
             android:layout_width="0dp"
             android:layout_height="1dp"
@@ -170,7 +186,7 @@
             android:src="@drawable/ic_player_play_selector" />
     </FrameLayout>
 
-    <!-- 右侧操作栏 -->
+    <!-- 右侧极简 3 项操作栏：头像 / 评论 / ⋯（点赞、收藏、保存、相似推荐与分享收纳于 ⋯ 抽屉） -->
     <LinearLayout
         android:id="@+id/ll_actions"
         android:layout_width="wrap_content"
@@ -187,34 +203,6 @@
             android:layout_marginBottom="@dimen/feed_action_gap"
             android:contentDescription="@null"
             android:src="@drawable/ic_avatar" />
-
-        <LinearLayout
-            android:id="@+id/btn_like"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="@dimen/feed_action_gap"
-            android:background="?android:attr/selectableItemBackgroundBorderless"
-            android:gravity="center_horizontal"
-            android:orientation="vertical"
-            android:padding="@dimen/s2">
-
-            <ImageView
-                android:id="@+id/iv_like"
-                android:layout_width="@dimen/feed_action_icon"
-                android:layout_height="@dimen/feed_action_icon"
-                android:contentDescription="点赞"
-                android:src="@drawable/ic_heart" />
-
-            <TextView
-                android:id="@+id/tv_like_count"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:shadowColor="@color/on_video_shadow"
-                android:shadowRadius="3"
-                android:textColor="@color/on_video_text"
-                android:textSize="@dimen/feed_count_text"
-                tools:text="1.2万" />
-        </LinearLayout>
 
         <LinearLayout
             android:id="@+id/btn_comment"
@@ -244,59 +232,15 @@
                 tools:text="328" />
         </LinearLayout>
 
-        <LinearLayout
-            android:id="@+id/btn_collect"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="@dimen/feed_action_gap"
-            android:background="?android:attr/selectableItemBackgroundBorderless"
-            android:gravity="center_horizontal"
-            android:orientation="vertical"
-            android:padding="@dimen/s2">
-
-            <ImageView
-                android:id="@+id/iv_collect"
-                android:layout_width="@dimen/feed_action_icon"
-                android:layout_height="@dimen/feed_action_icon"
-                android:contentDescription="收藏"
-                android:src="@drawable/ic_star" />
-
-            <TextView
-                android:id="@+id/tv_collect_count"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:shadowColor="@color/on_video_shadow"
-                android:shadowRadius="3"
-                android:textColor="@color/on_video_text"
-                android:textSize="@dimen/feed_count_text"
-                tools:text="收藏" />
-        </LinearLayout>
-
-        <LinearLayout
-            android:id="@+id/btn_share"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:background="?android:attr/selectableItemBackgroundBorderless"
-            android:gravity="center_horizontal"
-            android:orientation="vertical"
-            android:padding="@dimen/s2">
-
-            <ImageView
-                android:id="@+id/iv_share"
-                android:layout_width="@dimen/feed_action_icon"
-                android:layout_height="@dimen/feed_action_icon"
-                android:contentDescription="分享"
-                android:src="@drawable/ic_share" />
-
-            <TextView
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:shadowColor="@color/on_video_shadow"
-                android:shadowRadius="3"
-                android:text="分享"
-                android:textColor="@color/on_video_text"
-                android:textSize="@dimen/feed_count_text" />
-        </LinearLayout>
+        <ImageView
+            android:id="@+id/btn_more"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
+            android:background="@drawable/bg_player_glass_circle"
+            android:contentDescription="更多操作"
+            android:padding="6dp"
+            android:scaleType="centerInside"
+            android:src="@drawable/ic_more_dots" />
     </LinearLayout>
 
     <!-- 底部标题：置于渐变暗罩之上，避免贴底裁切 -->

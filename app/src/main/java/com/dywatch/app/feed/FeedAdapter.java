@@ -1,9 +1,6 @@
 package com.dywatch.app.feed;
 
-// 源自 DKVideoPlayer demo 的 Tiktok2Adapter（Apache-2.0，Copyright Doikki）——
-// 按本项目数据模型改写：视图复用池 + 预加载任务绑定保留，Glide 封面加载保留；
-// 新增：操作栏绑定（赞/评/藏计数 + 互动状态）与互动回调。
-// License: Apache-2.0（见 lib/LICENSE-DKVideoPlayer.txt）
+// Based on DKVideoPlayer Tiktok2Adapter (Apache-2.0, Copyright Doikki; see lib/LICENSE-DKVideoPlayer.txt).
 
 import android.content.Context;
 import android.view.LayoutInflater;
@@ -24,23 +21,21 @@ import com.dywatch.app.cache.PreloadManager;
 import java.util.ArrayList;
 import java.util.List;
 
+/** 视频与图文统一全屏适配器：右侧操作栏精简为头像 / 评论 / ⋯。 */
 public class FeedAdapter extends PagerAdapter {
 
-    /** 互动回调（点赞/评论/收藏/分享/进作者主页） */
     public interface ActionListener {
         void onLike(FeedVideo video, ViewHolder holder);
+        void onDoubleTapLike(FeedVideo video, ViewHolder holder);
         void onComment(FeedVideo video);
         void onCollect(FeedVideo video, ViewHolder holder);
         void onShare(FeedVideo video);
-        /** 点作者头像 → 进主页（只读，走原生 API） */
+        void onMore(FeedVideo video, ViewHolder holder);
         void onAvatar(FeedVideo video);
-        /** 播放面板里的返回键：退全屏或退出播放页 */
         void onBack();
     }
 
-    /** View 缓存池：从 ViewPager 移除的 item 存这里复用（沿用 demo 方案） */
     private final List<View> mViewPool = new ArrayList<>();
-
     private final List<FeedVideo> mVideos;
     private final ActionListener mActionListener;
 
@@ -54,7 +49,6 @@ public class FeedAdapter extends PagerAdapter {
         return mVideos == null ? 0 : mVideos.size();
     }
 
-    /** 按条目身份返回新位置或 POSITION_NONE，确保数据变更后视图标题与播放器严格一致 */
     @Override
     public int getItemPosition(@NonNull Object object) {
         View view = (View) object;
@@ -74,12 +68,10 @@ public class FeedAdapter extends PagerAdapter {
     @Override
     public Object instantiateItem(@NonNull ViewGroup container, int position) {
         Context context = container.getContext();
-        // 边界护栏：数据变更与 populate 竞态时 position 可能瞬时越界
         final int pos = Math.min(position, Math.max(0, mVideos.size() - 1));
         View view = null;
-        if (mViewPool.size() > 0) {
-            view = mViewPool.get(0);
-            mViewPool.remove(0);
+        if (!mViewPool.isEmpty()) {
+            view = mViewPool.remove(0);
         }
 
         final ViewHolder viewHolder;
@@ -91,17 +83,46 @@ public class FeedAdapter extends PagerAdapter {
         }
 
         final FeedVideo item = mVideos.get(pos);
-        // 复用视图可能残留上一页的播放器容器内容 → 清掉（防串页）
         viewHolder.mPlayerContainer.removeAllViews();
-        // 开始预加载
-        PreloadManager.getInstance(context).addPreloadTask(item.playUrl, position);
+        viewHolder.mPosition = pos;
+        viewHolder.mItem = item;
+
+        if (item.isPhotoPost) {
+            viewHolder.mTikTokView.setVisibility(View.GONE);
+            viewHolder.mPhotoPostView.setVisibility(View.VISIBLE);
+            viewHolder.mPhotoPostView.bind(item, new PhotoPostView.Callbacks() {
+                @Override public void onBack() {
+                    if (mActionListener != null) mActionListener.onBack();
+                }
+                @Override public void onAvatar() {
+                    if (mActionListener != null) mActionListener.onAvatar(item);
+                }
+                @Override public void onComment() {
+                    if (mActionListener != null) mActionListener.onComment(item);
+                }
+                @Override public void onMore() {
+                    if (mActionListener != null) mActionListener.onMore(item, viewHolder);
+                }
+                @Override public void onDoubleTapLike() {
+                    if (mActionListener != null) mActionListener.onDoubleTapLike(item, viewHolder);
+                }
+            });
+            container.addView(view);
+            return view;
+        }
+
+        viewHolder.mPhotoPostView.setVisibility(View.GONE);
+        viewHolder.mTikTokView.setVisibility(View.VISIBLE);
+        if (item.playUrl != null && !item.playUrl.isEmpty()) {
+            PreloadManager.getInstance(context).addPreloadTask(item.playUrl, position);
+        }
         Glide.with(context)
                 .load(item.coverUrl)
                 .format(DecodeFormat.PREFER_RGB_565)
                 .placeholder(android.R.color.black)
                 .listener(imageLog("封面", item.awemeId))
                 .into(viewHolder.mThumb);
-        // 加载作者圆形头像（直链无需附加 Referer）
+
         if (viewHolder.mIvAvatar != null) {
             if (item.authorAvatar == null || item.authorAvatar.isEmpty()) {
                 viewHolder.mIvAvatar.setImageResource(R.drawable.ic_avatar);
@@ -115,90 +136,43 @@ public class FeedAdapter extends PagerAdapter {
                         .into(viewHolder.mIvAvatar);
             }
         }
-        // 标题带作者名（抖音本体口径）：@昵称 + 标题。作者名缺失时退回纯标题。
         viewHolder.mTitle.setText(item.authorName == null || item.authorName.isEmpty()
                 ? item.title : "@" + item.authorName + "  " + item.title);
-        // 视频标题属于正文阅读面，跟随字号缩放设置
         com.dywatch.app.ui.Fonts.scale(viewHolder.mTitle, R.dimen.t_lede);
-        viewHolder.mPosition = pos;
-        viewHolder.mItem = item;
-        // 返回键在播放面板里（与暂停键/进度条同层），显隐由 TikTokView 跟随面板。
+
         viewHolder.mTikTokView.setOnBackClickListener(() -> {
             if (mActionListener != null) mActionListener.onBack();
         });
+        viewHolder.mTikTokView.setOnDoubleTapLikeListener(() -> {
+            if (mActionListener != null) mActionListener.onDoubleTapLike(item, viewHolder);
+        });
         bindActions(viewHolder, item);
-        // 每次绑定重设监听（闭包引用当前条目，防复用串页）
-        viewHolder.mBtnLike.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (mActionListener != null) mActionListener.onLike(item, viewHolder);
-            }
+
+        viewHolder.mBtnComment.setOnClickListener(v -> {
+            if (mActionListener != null) mActionListener.onComment(item);
         });
-        viewHolder.mBtnComment.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (mActionListener != null) mActionListener.onComment(item);
-            }
-        });
-        viewHolder.mBtnCollect.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (mActionListener != null) mActionListener.onCollect(item, viewHolder);
-            }
-        });
-        viewHolder.mBtnShare.setOnClickListener(new View.OnClickListener() {
-            @Override
-            public void onClick(View v) {
-                if (mActionListener != null) mActionListener.onShare(item);
-            }
-        });
-        // 点头像进作者主页（只读接口，风控宽松）
+        if (viewHolder.mBtnMore != null) {
+            viewHolder.mBtnMore.setOnClickListener(v -> {
+                if (mActionListener != null) mActionListener.onMore(item, viewHolder);
+            });
+        }
         if (viewHolder.mIvAvatar != null) {
-            viewHolder.mIvAvatar.setOnClickListener(new View.OnClickListener() {
-                @Override
-                public void onClick(View v) {
-                    if (mActionListener != null) mActionListener.onAvatar(item);
-                }
+            viewHolder.mIvAvatar.setOnClickListener(v -> {
+                if (mActionListener != null) mActionListener.onAvatar(item);
             });
         }
         container.addView(view);
         return view;
     }
 
-    /** 绑定操作栏数据与互动状态（互动回调后可局部刷新复用） */
+    /** 局部刷新评论计数（点赞/收藏状态收纳在 ⋯ 抽屉内实时读取 FeedVideo） */
     public static void bindActions(ViewHolder h, FeedVideo v) {
-        h.mTvLikeCount.setText(FeedVideo.formatCount(v.diggCount));
-        h.mTvCommentCount.setText(FeedVideo.formatCount(v.commentCount));
-        h.mTvCollectCount.setText(v.collected ? "已藏" : "收藏");
-        // 激活态使用品牌点缀色并显式恢复满不透明度，未激活态清滤镜并置半透明
-        bindActivation(h.mIvLike, v.liked);
-        bindActivation(h.mIvCollect, v.collected);
-    }
-
-    /** 激活 = 品牌点缀色染色；未激活 = 清除滤镜 + 降透明度 */
-    private static void bindActivation(ImageView iv, boolean active) {
-        if (iv == null) return;
-        if (active) {
-            // 恢复满不透明度，防止复用未激活视图时残留半透明状态
-            iv.setImageAlpha(255);
-            iv.setColorFilter(androidx.core.content.ContextCompat
-                    .getColor(iv.getContext(), R.color.accent));
-        } else {
-            iv.setColorFilter(null);
-            iv.setImageAlpha(STATE_OFF_ALPHA);
+        if (h == null || v == null) return;
+        if (h.mTvCommentCount != null) {
+            h.mTvCommentCount.setText(FeedVideo.formatCount(v.commentCount));
         }
     }
 
-    /** 未激活 icon 的透明度（45% 白：与激活态的实色点缀形成明显但仍柔和的亮度差） */
-    private static final int STATE_OFF_ALPHA = 115;
-
-    /**
-     * 图片加载的成功/失败回调，只为了**能在日志里取证**。
-     *
-     * 为什么必须记：封面与头像这两个字段历史上都是坏的（封面被拼成播放端点、头像压根没解析），
-     * 而"没有报错"并不等于"加载成功"——Glide 加载失败是静默的，界面上看起来只是"没图"。
-     * 不落日志就只剩截图一条证据，而截图对本项目是二等证据（见交接文档）。
-     */
     private static com.bumptech.glide.request.RequestListener<android.graphics.drawable.Drawable>
     imageLog(final String what, final String awemeId) {
         return new com.bumptech.glide.request.RequestListener<android.graphics.drawable.Drawable>() {
@@ -210,7 +184,7 @@ public class FeedAdapter extends PagerAdapter {
                                         boolean isFirstResource) {
                 com.dywatch.app.util.AppLog.i("feed", what + "加载失败 aweme=" + awemeId
                         + " err=" + (e == null ? "?" : e.getClass().getSimpleName()));
-                return false;   // 交回 Glide 继续走 error 占位图
+                return false;
             }
 
             @Override
@@ -230,11 +204,11 @@ public class FeedAdapter extends PagerAdapter {
     public void destroyItem(@NonNull ViewGroup container, int position, @NonNull Object object) {
         View itemView = (View) object;
         container.removeView(itemView);
-        // 销毁回调的 position 可能为数据变更前的旧索引，统一从视图 tag 取条目对象
         Object tag = itemView.getTag();
         if (tag instanceof ViewHolder) {
             FeedVideo item = ((ViewHolder) tag).mItem;
-            if (item != null) {
+            if (item != null && !item.isPhotoPost
+                    && item.playUrl != null && !item.playUrl.isEmpty()) {
                 PreloadManager.getInstance(container.getContext()).removePreloadTask(item.playUrl);
             }
         }
@@ -242,35 +216,27 @@ public class FeedAdapter extends PagerAdapter {
     }
 
     public static class ViewHolder {
-
         public int mPosition;
-        /** 当前绑定的数据条目（getItemPosition 按它追踪位置，防数据错位） */
         public FeedVideo mItem;
         public TextView mTitle;
         public ImageView mThumb;
         public TikTokView mTikTokView;
+        public PhotoPostView mPhotoPostView;
         public FrameLayout mPlayerContainer;
-        public View mBtnLike, mBtnComment, mBtnCollect, mBtnShare;
-        public ImageView mIvLike, mIvCollect;
-        /** 作者头像（点了进主页） */
+        public View mBtnComment, mBtnMore;
         public ImageView mIvAvatar;
-        public TextView mTvLikeCount, mTvCommentCount, mTvCollectCount;
+        public TextView mTvCommentCount;
 
         ViewHolder(View itemView) {
             mTikTokView = itemView.findViewById(R.id.tiktok_view);
+            mPhotoPostView = itemView.findViewById(R.id.photo_post_view);
             mTitle = mTikTokView.findViewById(R.id.tv_title);
             mThumb = mTikTokView.findViewById(R.id.iv_thumb);
             mPlayerContainer = itemView.findViewById(R.id.container);
-            mBtnLike = mTikTokView.findViewById(R.id.btn_like);
             mBtnComment = mTikTokView.findViewById(R.id.btn_comment);
-            mBtnCollect = mTikTokView.findViewById(R.id.btn_collect);
-            mBtnShare = mTikTokView.findViewById(R.id.btn_share);
-            mIvLike = mTikTokView.findViewById(R.id.iv_like);
-            mIvCollect = mTikTokView.findViewById(R.id.iv_collect);
+            mBtnMore = mTikTokView.findViewById(R.id.btn_more);
             mIvAvatar = mTikTokView.findViewById(R.id.iv_avatar);
-            mTvLikeCount = mTikTokView.findViewById(R.id.tv_like_count);
             mTvCommentCount = mTikTokView.findViewById(R.id.tv_comment_count);
-            mTvCollectCount = mTikTokView.findViewById(R.id.tv_collect_count);
             itemView.setTag(this);
         }
     }

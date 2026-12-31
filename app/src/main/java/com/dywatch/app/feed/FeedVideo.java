@@ -29,6 +29,15 @@ public class FeedVideo implements java.io.Serializable {
     /** 本地互动状态（乐观更新；服务端确认后保持，失败回滚） */
     public boolean liked;
     public boolean collected;
+    /** 图文作品字段（aweme_type=68 或无视频流但含图集时为 true） */
+    public boolean isPhotoPost;
+    public final java.util.ArrayList<String> imageUrls = new java.util.ArrayList<>();
+    public String musicUrl = "";
+    /** 所属作者合集信息（无合集时为空） */
+    public String mixId = "";
+    public String mixName = "";
+    public int mixEpisode;
+    public int mixTotal;
 
     public FeedVideo(String title, String playUrl, String coverUrl) {
         this(title, playUrl, coverUrl, "", "", 0, 0, 0);

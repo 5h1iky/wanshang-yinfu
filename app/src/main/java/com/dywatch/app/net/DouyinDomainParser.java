@@ -379,7 +379,10 @@ final class DouyinDomainParser {
      */
     static String pickCompatibleImageUrl(JsonObject urlObj) {
         if (urlObj == null) return "";
-        JsonArray list = DouyinJson.arrOf(urlObj, "url_list");
+        return pickCompatibleImageUrlFromArray(DouyinJson.arrOf(urlObj, "url_list"));
+    }
+
+    static String pickCompatibleImageUrlFromArray(JsonArray list) {
         if (list == null || list.size() == 0) return "";
         String best = "";
         int bestScore = -1;
@@ -474,5 +477,96 @@ final class DouyinDomainParser {
         info.awemeCount = DouyinJson.optLong(u, "aweme_count");
         info.avatarUrl = DouyinJson.imageUrl(u, "avatar_thumb");
         return info;
+    }
+
+    /** 解析关注动态流（兼容 data[].aweme 与 aweme_list[] 两种结构） */
+    static List<FeedVideo> parseFollowFeed(JsonObject root) {
+        List<FeedVideo> out = new ArrayList<>();
+        if (root == null) return out;
+        JsonArray data = DouyinJson.arrOf(root, "data");
+        if (data != null) {
+            for (JsonElement el : data) {
+                if (!el.isJsonObject()) continue;
+                JsonObject wrapper = el.getAsJsonObject();
+                JsonObject item = DouyinJson.objOf(wrapper, "aweme");
+                if (item == null && wrapper.has("aweme_id")) item = wrapper;
+                if (item != null) {
+                    FeedVideo v = DouyinFeedParser.itemToVideo(item);
+                    if (v != null) out.add(v);
+                }
+            }
+            if (!out.isEmpty()) return out;
+        }
+        return DouyinFeedParser.parseFeed(root.toString());
+    }
+
+    /** 解析抖音实时热搜榜（截取前 15 条精简热词） */
+    static List<DouyinApi.HotSearchItem> parseHotSearch(JsonObject root) {
+        List<DouyinApi.HotSearchItem> out = new ArrayList<>();
+        if (root == null) return out;
+        JsonArray arr = null;
+        JsonObject data = DouyinJson.objOf(root, "data");
+        if (data != null) arr = DouyinJson.arrOf(data, "word_list");
+        if (arr == null) arr = DouyinJson.arrOf(root, "word_list");
+        if (arr == null) return out;
+        int rank = 0;
+        for (JsonElement el : arr) {
+            if (!el.isJsonObject()) continue;
+            JsonObject o = el.getAsJsonObject();
+            String word = DouyinJson.optString(o, "word").trim();
+            if (word.isEmpty()) continue;
+            rank++;
+            DouyinApi.HotSearchItem item = new DouyinApi.HotSearchItem();
+            item.word = word;
+            item.hotValue = DouyinJson.optLong(o, "hot_value");
+            item.label = DouyinJson.optInt(o, "label");
+            item.position = rank;
+            out.add(item);
+            if (out.size() >= 15) break;
+        }
+        return out;
+    }
+
+    /** 解析搜索输入联想词（最多返回 5 条去重词条） */
+    static List<String> parseSearchSuggest(JsonObject root) {
+        List<String> out = new ArrayList<>();
+        if (root == null) return out;
+        JsonArray arr = DouyinJson.arrOf(root, "sug_list");
+        if (arr == null) return out;
+        for (JsonElement el : arr) {
+            if (!el.isJsonObject()) continue;
+            String content = DouyinJson.optString(el.getAsJsonObject(), "content").trim();
+            if (!content.isEmpty() && !out.contains(content)) {
+                out.add(content);
+                if (out.size() >= 5) break;
+            }
+        }
+        return out;
+    }
+
+    /** 解析作者主页合集列表 */
+    static List<DouyinApi.MixInfo> parseMixList(JsonObject root) {
+        List<DouyinApi.MixInfo> out = new ArrayList<>();
+        if (root == null) return out;
+        JsonArray arr = DouyinJson.arrOf(root, "mix_infos");
+        if (arr == null) arr = DouyinJson.arrOf(root, "mix_list");
+        if (arr == null) return out;
+        for (JsonElement el : arr) {
+            if (!el.isJsonObject()) continue;
+            JsonObject o = el.getAsJsonObject();
+            DouyinApi.MixInfo info = new DouyinApi.MixInfo();
+            info.mixId = DouyinJson.firstString(o, "mix_id", "id");
+            info.mixName = DouyinJson.firstString(o, "mix_name", "name");
+            info.desc = DouyinJson.optString(o, "desc");
+            info.coverUrl = pickCompatibleImageUrl(DouyinJson.objOf(o, "cover_url"));
+            JsonObject statis = DouyinJson.objOf(o, "statis");
+            if (statis != null) {
+                info.episodeCount = (int) DouyinJson.firstLong(statis,
+                        "updated_to_episode", "has_updated_episode", "current_episode");
+                info.playCount = DouyinJson.firstLong(statis, "play_vv", "collect_vv");
+            }
+            if (!info.mixId.isEmpty() && !info.mixName.isEmpty()) out.add(info);
+        }
+        return out;
     }
 }

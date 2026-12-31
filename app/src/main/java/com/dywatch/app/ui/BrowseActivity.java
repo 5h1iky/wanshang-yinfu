@@ -13,30 +13,41 @@ import com.dywatch.app.feed.FeedActivity;
 import com.dywatch.app.feed.FeedListTransfer;
 import com.dywatch.app.feed.FeedVideo;
 import com.dywatch.app.feed.VideoSource;
+import com.dywatch.app.login.LoginManager;
+import com.dywatch.app.login.LoginMethodDialog;
 import com.dywatch.app.net.DouyinApi;
 import com.dywatch.app.net.NetClients;
+import com.dywatch.app.net.PageResult;
 import com.dywatch.app.util.AppLog;
 
 import java.util.ArrayList;
 import java.util.List;
 
 /**
- * 首页“刷视频”选片页。
+ * 首页「刷视频」选片页。
  *
- * 参考系（哔哩终端）的首页不是一进来就自动播：先展示封面和标题，用户点具体
- * 一条才进全屏视频流。这里沿用同一套 MediaRowAdapter/VideoRows 卡片，进入
- * FeedActivity 时把当前推荐流游标一起带过去，保证上下滑仍按推荐流续拉。
+ * 顶栏维持紧凑 4 格（内容源胶囊 ▾ / 搜索 / 直播 / ▶ 连播）：
+ * 点击首位胶囊展开 2 列大磁贴抽屉，可在「综合推荐 / 关注动态 / 各频道分区」间无缝切换。
  */
 public class BrowseActivity extends UiActivity {
+
+    private static final int MODE_RECOMMEND = 0;
+    private static final int MODE_FOLLOW = 1;
+    private static final int MODE_CHANNEL = 2;
+
     private final List<FeedVideo> mVideos = new ArrayList<>();
     private MediaRowAdapter mAdapter;
     private RecyclerView mList;
     private TextView mHint;
+    private TextView mSourceBtn;
     private DouyinApi mApi;
     private boolean mLoading, mHasMore = true;
     private int mGeneration;
-    /** 推荐接口一页可能只有 6 条，首屏填不满时自动补一次（最多一次，避免无限翻页）。 */
     private int mAutoFillPages;
+    private int mMode = MODE_RECOMMEND;
+    private long mFollowCursor;
+    private String mChannelTagId = "";
+    private String mChannelName = "";
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -46,19 +57,19 @@ public class BrowseActivity extends UiActivity {
 
         mList = findViewById(R.id.rv_browse);
         mHint = findViewById(R.id.tv_browse_hint);
+        mSourceBtn = findViewById(R.id.btn_browse_recommend);
         mList.setLayoutManager(new LinearLayoutManager(this));
-        // 低端机/手表：卡片高度固定，关掉按内容反复测量；缓存一屏多的 item。
         mList.setHasFixedSize(true);
         mList.setItemViewCacheSize(8);
-        mList.setItemAnimator(null); // 低端机/手表：列表只做追加，不需要动画开销
+        mList.setItemAnimator(null);
         mAdapter = new MediaRowAdapter(payload -> {
             if (payload instanceof Integer) openAt((Integer) payload);
         });
         mList.setAdapter(mAdapter);
 
         findViewById(R.id.btn_back).setOnClickListener(v -> finish());
-        findViewById(R.id.btn_browse_recommend).setSelected(true);
-        findViewById(R.id.btn_browse_recommend).setOnClickListener(v -> refreshRecommend());
+        PressScale.attach(mSourceBtn);
+        mSourceBtn.setOnClickListener(v -> openSourcePicker());
         findViewById(R.id.btn_browse_search).setOnClickListener(v -> {
             Intent it = new Intent(this, SearchActivity.class);
             it.putExtra(SearchActivity.EXTRA_INITIAL_TAB, SearchActivity.VIDEO);
@@ -84,7 +95,6 @@ public class BrowseActivity extends UiActivity {
 
         mList.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override public void onScrolled(RecyclerView rv, int dx, int dy) {
-                // 只有用户向下滑才续拉；首屏布局完成时也会回调一次，别一进来就自动翻页。
                 if (dy <= 0 || !mHasMore || mLoading) return;
                 LinearLayoutManager lm = (LinearLayoutManager) rv.getLayoutManager();
                 if (lm != null && lm.findLastVisibleItemPosition() >= mAdapter.getItemCount() - 3) {
@@ -96,19 +106,68 @@ public class BrowseActivity extends UiActivity {
         load(true);
     }
 
-    /** 再次点击「推荐」：回到顶部并刷新一批新推荐。 */
-    private void refreshRecommend() {
-        if (mLoading) {
-            UiToast.show(this, "正在刷新中…");
-            return;
-        }
+    private String currentSourceKey() {
+        if (mMode == MODE_FOLLOW) return "follow";
+        if (mMode == MODE_CHANNEL) return "channel:" + mChannelTagId;
+        return "recommend";
+    }
+
+    private String currentSourceLabel() {
+        if (mMode == MODE_FOLLOW) return "关注";
+        if (mMode == MODE_CHANNEL && !mChannelName.isEmpty()) return mChannelName;
+        return "推荐";
+    }
+
+    private void openSourcePicker() {
+        FeedSourceDialog.show(this, currentSourceKey(), new FeedSourceDialog.Listener() {
+            @Override
+            public void onPickRecommend() {
+                switchSource(MODE_RECOMMEND, "", "");
+            }
+
+            @Override
+            public void onPickFollow() {
+                if (!LoginManager.hasSession(BrowseActivity.this)) {
+                    DyDialog.show(BrowseActivity.this, new DyDialog.Opt()
+                            .title("查看关注动态")
+                            .body("登录后即可直接浏览已关注博主的最新作品。")
+                            .positive("去登录", () -> LoginMethodDialog.show(BrowseActivity.this,
+                                    () -> switchSource(MODE_FOLLOW, "", "")))
+                            .negative("取消", null));
+                    return;
+                }
+                switchSource(MODE_FOLLOW, "", "");
+            }
+
+            @Override
+            public void onPickChannel(DouyinApi.ChannelOption channel) {
+                switchSource(MODE_CHANNEL, channel.tagId, channel.name);
+            }
+
+            @Override
+            public void onRefreshCurrent() {
+                refreshCurrent();
+            }
+        });
+    }
+
+    private void switchSource(int mode, String tagId, String channelName) {
+        mMode = mode;
+        mChannelTagId = tagId == null ? "" : tagId;
+        mChannelName = channelName == null ? "" : channelName;
+        mSourceBtn.setText(currentSourceLabel() + "▾");
+        refreshCurrent();
+    }
+
+    private void refreshCurrent() {
         mGeneration++;
+        mLoading = false;
         mVideos.clear();
         mAdapter.clear();
         mHasMore = true;
+        mFollowCursor = 0L;
         mAutoFillPages = 0;
         mList.scrollToPosition(0);
-        UiToast.show(this, "正在换一批推荐…");
         load(true);
     }
 
@@ -116,18 +175,38 @@ public class BrowseActivity extends UiActivity {
         if (mLoading || !mHasMore || isFinishing() || isDestroyed()) return;
         mLoading = true;
         final int generation = mGeneration;
-        hint(first ? "正在拉取推荐…" : "正在加载更多…");
+        final int mode = mMode;
+        final long followCursor = mFollowCursor;
+        final String tagId = mChannelTagId;
+        final String label = currentSourceLabel();
+        hint(first ? "正在拉取" + label + "…" : "正在加载更多…");
         if (first) Loading.show(this, true);
         new Thread(() -> {
             try {
                 final DouyinApi api = ensureApi();
-                final List<FeedVideo> page = api.fetchFeed(10);
-                // 与 FeedActivity 共用同一个持久游标：选片页拉了几页，进全屏后从下一页继续。
-                getSharedPreferences("feed_state", MODE_PRIVATE).edit()
-                        .putInt("refresh_index", api.getRefreshIndex()).apply();
+                final List<FeedVideo> page;
+                final boolean more;
+                final long nextCursor;
+                if (mode == MODE_FOLLOW) {
+                    PageResult<FeedVideo> res = api.fetchFollowFeed(followCursor);
+                    page = res.items();
+                    more = res.hasMore();
+                    nextCursor = res.cursor();
+                } else if (mode == MODE_CHANNEL) {
+                    page = api.fetchChannelFeed(tagId, 10);
+                    more = !page.isEmpty();
+                    nextCursor = 0L;
+                } else {
+                    page = api.fetchFeed(10);
+                    getSharedPreferences("feed_state", MODE_PRIVATE).edit()
+                            .putInt("refresh_index", api.getRefreshIndex()).apply();
+                    more = !page.isEmpty();
+                    nextCursor = 0L;
+                }
                 runOnUiThread(() -> {
                     if (generation != mGeneration || isFinishing() || isDestroyed()) return;
                     mLoading = false;
+                    if (mode == MODE_FOLLOW) mFollowCursor = nextCursor;
                     int before = mVideos.size();
                     List<MediaRowAdapter.Item> rows = new ArrayList<>();
                     for (FeedVideo v : page) {
@@ -137,21 +216,25 @@ public class BrowseActivity extends UiActivity {
                         rows.add(VideoRows.of(v, index));
                     }
                     mAdapter.append(rows);
-                    mHasMore = !page.isEmpty();
+                    mHasMore = more;
                     Loading.show(BrowseActivity.this, false);
-                    if (mVideos.isEmpty()) hintRetry("暂时没有拉到推荐视频");
-                    else if (!mHasMore) hint("已经到底了");
-                    else clearHint();
-                    AppLog.i("browse", "本页 " + page.size() + " 条，新增 " + (mVideos.size() - before)
-                            + "，共 " + mVideos.size() + " 条");
-                    // 首页推荐一页可能只有 6 条；内容不够一屏时补一页，别让用户看到半屏空白。
+                    if (mVideos.isEmpty()) {
+                        hintRetry(mode == MODE_FOLLOW
+                                ? "暂时没有关注动态" : "暂时没有拉到" + label + "视频");
+                    } else if (!mHasMore) {
+                        hint("已经到底了");
+                    } else {
+                        clearHint();
+                    }
+                    AppLog.i("browse", label + " 本页 " + page.size() + " 条，新增 "
+                            + (mVideos.size() - before) + "，共 " + mVideos.size() + " 条");
                     if (first && mVideos.size() < 8 && mHasMore && mAutoFillPages < 1) {
                         mAutoFillPages++;
                         mList.postDelayed(() -> load(false), 300);
                     }
                 });
             } catch (Exception e) {
-                AppLog.i("browse", "推荐读取失败: " + e.getClass().getSimpleName());
+                AppLog.i("browse", label + "读取失败: " + e.getClass().getSimpleName());
                 runOnUiThread(() -> {
                     if (generation != mGeneration || isFinishing() || isDestroyed()) return;
                     mLoading = false;
@@ -175,16 +258,26 @@ public class BrowseActivity extends UiActivity {
         Intent it = new Intent(this, FeedActivity.class);
         it.putExtra(FeedListTransfer.EXTRA_TRANSFER_TOKEN, FeedListTransfer.put(mVideos));
         it.putExtra(FeedActivity.EXTRA_START_INDEX, index);
-        it.putExtra(FeedActivity.EXTRA_VIDEO_SOURCE,
-                VideoSource.recommend(mApi == null ? 0 : mApi.getRefreshIndex(), mHasMore));
+        VideoSource source;
+        if (mMode == MODE_FOLLOW) {
+            source = VideoSource.follow(mFollowCursor, mHasMore);
+        } else if (mMode == MODE_CHANNEL) {
+            source = VideoSource.channel(mChannelTagId, mChannelName, mHasMore);
+        } else {
+            source = VideoSource.recommend(mApi == null ? 0 : mApi.getRefreshIndex(), mHasMore);
+        }
+        it.putExtra(FeedActivity.EXTRA_VIDEO_SOURCE, source);
         startActivity(it);
     }
 
     private synchronized DouyinApi ensureApi() throws Exception {
-        if (mApi != null) return mApi;
-        mApi = NetClients.createDouyinApi(this);
-        mApi.setRefreshIndex(getSharedPreferences("feed_state", MODE_PRIVATE)
-                .getInt("refresh_index", 0));
+        if (mApi == null) {
+            mApi = NetClients.createDouyinApi(this);
+            mApi.setRefreshIndex(getSharedPreferences("feed_state", MODE_PRIVATE)
+                    .getInt("refresh_index", 0));
+        } else {
+            mApi.setSessionCookie(LoginManager.getCookies(getApplicationContext()));
+        }
         return mApi;
     }
 

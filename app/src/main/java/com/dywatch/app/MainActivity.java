@@ -125,6 +125,21 @@ public class MainActivity extends UiActivity {
             }
         });
 
+        View btnSyncWatch = findViewById(R.id.btn_sync_watch);
+        if (btnSyncWatch != null) {
+            boolean showPhoneSync = com.dywatch.app.ui.UiScale.isPhoneHost(this)
+                    && Settings.watchPreviewPreset(this) == com.dywatch.app.ui.WatchPreviewSpec.PRESET_OFF;
+            btnSyncWatch.setVisibility(showPhoneSync ? View.VISIBLE : View.GONE);
+            com.dywatch.app.ui.PressScale.attach(btnSyncWatch);
+            btnSyncWatch.setOnClickListener(new View.OnClickListener() {
+                @Override
+                public void onClick(View v) {
+                    startActivity(new Intent(MainActivity.this,
+                            com.dywatch.app.login.SyncToWatchActivity.class));
+                }
+            });
+        }
+
         View btnFeed = findViewById(R.id.btn_feed);
         com.dywatch.app.ui.PressScale.attach(btnFeed);
         btnFeed.setOnClickListener(new View.OnClickListener() {

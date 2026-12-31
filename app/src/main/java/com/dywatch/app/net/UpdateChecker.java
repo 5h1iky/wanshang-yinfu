@@ -38,16 +38,29 @@ public final class UpdateChecker {
             .build();
 
     public static final class UpdateInfo {
-        public final String version;   // 如 "0.9.5fix1"
-        public final String notes;     // 更新说明（截断）
-        public final String apkUrl;    // APK 下载地址（可空）
-        public final String htmlUrl;   // 发布页（可空）
+        public final String version;     // 如 "0.9.6"
+        public final String notes;       // 更新说明（截断）
+        public final String apkUrl;      // APK 下载地址（可空）
+        public final String htmlUrl;     // 发布页（可空）
+        public final String apkName;     // 匹配到的 APK 文件名（可空）
+        public final long apkSize;       // APK 字节数（未知为 0）
+        public final String apkSha256;   // 期望 SHA-256 小写十六进制（可空）
+        public final String sumsUrl;     // 同 Release 的 SHA256SUMS.txt 链接（可空）
 
         public UpdateInfo(String version, String notes, String apkUrl, String htmlUrl) {
+            this(version, notes, apkUrl, htmlUrl, "", 0L, "", "");
+        }
+
+        public UpdateInfo(String version, String notes, String apkUrl, String htmlUrl,
+                          String apkName, long apkSize, String apkSha256, String sumsUrl) {
             this.version = version;
             this.notes = notes;
             this.apkUrl = apkUrl;
             this.htmlUrl = htmlUrl;
+            this.apkName = apkName == null ? "" : apkName;
+            this.apkSize = Math.max(0L, apkSize);
+            this.apkSha256 = apkSha256 == null ? "" : apkSha256;
+            this.sumsUrl = sumsUrl == null ? "" : sumsUrl;
         }
     }
 
@@ -75,30 +88,101 @@ public final class UpdateChecker {
         String notes = opt(o, "body");
         if (notes.length() > 200) notes = notes.substring(0, 200) + "…";
         String apkUrl = "";
+        String apkName = "";
+        long apkSize = 0L;
+        String apkSha256 = "";
+        String sumsUrl = "";
         try {
             JsonElement ae = o.get("assets");
             if (ae != null && ae.isJsonArray()) {
-                String firstApk = "";
-                String preferredApk = "";
+                String firstApk = "", firstName = "", firstSha = "";
+                long firstSize = 0L;
+                String preferredApk = "", preferredName = "", preferredSha = "";
+                long preferredSize = 0L;
                 for (JsonElement a : ae.getAsJsonArray()) {
                     if (a == null || !a.isJsonObject()) continue;
                     JsonObject ao = a.getAsJsonObject();
                     String name = opt(ao, "name");
-                    if (!name.endsWith(".apk")) continue;
                     String url = safeHttpsUrl(opt(ao, "browser_download_url"));
                     if (url.isEmpty()) continue;
-                    if (firstApk.isEmpty()) firstApk = url;
+                    if ("SHA256SUMS.txt".equalsIgnoreCase(name)) {
+                        sumsUrl = url;
+                        continue;
+                    }
+                    if (!name.endsWith(".apk")) continue;
+                    long size = optLong(ao, "size");
+                    String sha = parseAssetDigest(opt(ao, "digest"));
+                    if (firstApk.isEmpty()) {
+                        firstApk = url;
+                        firstName = name;
+                        firstSize = size;
+                        firstSha = sha;
+                    }
                     if (flavor != null && !flavor.isEmpty()
                             && name.contains("-" + flavor + "-")) {
                         preferredApk = url;
+                        preferredName = name;
+                        preferredSize = size;
+                        preferredSha = sha;
                     }
                 }
-                apkUrl = preferredApk.isEmpty() ? firstApk : preferredApk;
+                if (!preferredApk.isEmpty()) {
+                    apkUrl = preferredApk;
+                    apkName = preferredName;
+                    apkSize = preferredSize;
+                    apkSha256 = preferredSha;
+                } else {
+                    apkUrl = firstApk;
+                    apkName = firstName;
+                    apkSize = firstSize;
+                    apkSha256 = firstSha;
+                }
             }
         } catch (Throwable ignored) {
             // assets 形状异常时视作无直链下载，保留发布页兜底
         }
-        return new UpdateInfo(version, notes, apkUrl, safeHttpsUrl(opt(o, "html_url")));
+        return new UpdateInfo(version, notes, apkUrl, safeHttpsUrl(opt(o, "html_url")),
+                apkName, apkSize, apkSha256, sumsUrl);
+    }
+
+    /** 从 GitHub Release asset 的 digest 字段（如 "sha256:xxxx"）中提取 64 位小写十六进制 */
+    static String parseAssetDigest(String digest) {
+        if (digest == null) return "";
+        String s = digest.trim().toLowerCase(Locale.US);
+        if (s.startsWith("sha256:")) s = s.substring(7).trim();
+        return isHexSha256(s) ? s : "";
+    }
+
+    /** 从 GNU sha256sum 文本中解析目标文件名对应的 64 位 SHA-256 哈希 */
+    public static String parseExpectedSha256(String sumsText, String fileName) {
+        if (sumsText == null || sumsText.isEmpty() || fileName == null || fileName.isEmpty()) {
+            return "";
+        }
+        String target = fileName.trim();
+        for (String rawLine : sumsText.split("\\r?\\n")) {
+            String line = rawLine.trim();
+            if (line.isEmpty() || line.startsWith("#")) continue;
+            int sp = line.indexOf(' ');
+            if (sp <= 0) sp = line.indexOf('\t');
+            if (sp <= 0) continue;
+            String hash = line.substring(0, sp).trim().toLowerCase(Locale.US);
+            String name = line.substring(sp + 1).trim();
+            if (name.startsWith("*")) name = name.substring(1).trim();
+            if (isHexSha256(hash) && target.equals(name)) {
+                return hash;
+            }
+        }
+        return "";
+    }
+
+    private static boolean isHexSha256(String s) {
+        if (s == null || s.length() != 64) return false;
+        for (int i = 0; i < 64; i++) {
+            char c = s.charAt(i);
+            boolean hex = (c >= '0' && c <= '9') || (c >= 'a' && c <= 'f');
+            if (!hex) return false;
+        }
+        return true;
     }
 
     /**
@@ -213,6 +297,15 @@ public final class UpdateChecker {
             return (e == null || e.isJsonNull() || !e.isJsonPrimitive()) ? "" : e.getAsString();
         } catch (Throwable t) {
             return "";
+        }
+    }
+
+    private static long optLong(JsonObject o, String key) {
+        try {
+            JsonElement e = o.get(key);
+            return (e == null || e.isJsonNull() || !e.isJsonPrimitive()) ? 0L : e.getAsLong();
+        } catch (Throwable t) {
+            return 0L;
         }
     }
 

@@ -1,0 +1,269 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- 手机端两步引导页：第 1 步手机大屏登录抖音 → 第 2 步扫码或自动发现输配对码一键同步到手表 -->
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/bg_base"
+    android:orientation="vertical">
+
+    <include layout="@layout/include_header" />
+
+    <ScrollView
+        android:layout_width="match_parent"
+        android:layout_height="0dp"
+        android:layout_weight="1"
+        android:fillViewport="true"
+        android:overScrollMode="never"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:descendantFocusability="beforeDescendants"
+            android:focusable="true"
+            android:focusableInTouchMode="true"
+            android:orientation="vertical"
+            android:paddingStart="@dimen/s4"
+            android:paddingEnd="@dimen/s4"
+            android:paddingTop="@dimen/s3"
+            android:paddingBottom="@dimen/s5">
+
+            <!-- 顶部简明引导 -->
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:lineSpacingMultiplier="1.35"
+                android:text="手机大屏先登录抖音，再一键把登录状态传给同一 Wi-Fi 下的手表，全程无需复制 Cookie。"
+                android:textColor="@color/text_secondary"
+                android:textSize="@dimen/t_caption" />
+
+            <!-- 第 1 步：手机登录抖音 -->
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/s3"
+                android:background="@drawable/bg_settings_row"
+                android:orientation="vertical"
+                android:padding="@dimen/s4">
+
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="第 1 步 · 手机登录抖音"
+                        android:textColor="@color/text_primary"
+                        android:textSize="@dimen/t_lede"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/tv_sync_step1_badge"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:background="@drawable/bg_tab_pill"
+                        android:paddingStart="9dp"
+                        android:paddingEnd="9dp"
+                        android:paddingTop="3dp"
+                        android:paddingBottom="3dp"
+                        android:text="未登录"
+                        android:textColor="@color/text_muted"
+                        android:textSize="11sp"
+                        android:textStyle="bold" />
+                </LinearLayout>
+
+                <TextView
+                    android:id="@+id/tv_sync_step1_desc"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/s2"
+                    android:lineSpacingMultiplier="1.3"
+                    android:text="支持手机号验证码、密码或扫码登录，登录成功后自动返回此页。"
+                    android:textColor="@color/text_muted"
+                    android:textSize="@dimen/t_caption" />
+
+                <TextView
+                    android:id="@+id/btn_sync_phone_login"
+                    style="@style/DyDialogButton.Primary"
+                    android:layout_width="match_parent"
+                    android:layout_height="40dp"
+                    android:layout_marginTop="@dimen/s3"
+                    android:text="在手机上登录抖音"
+                    android:textSize="@dimen/t_body"
+                    android:textStyle="bold" />
+            </LinearLayout>
+
+            <!-- 第 2 步：同步到手表 -->
+            <LinearLayout
+                android:id="@+id/card_sync_step2"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/s3"
+                android:background="@drawable/bg_settings_row"
+                android:orientation="vertical"
+                android:padding="@dimen/s4">
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:text="第 2 步 · 同步到手表"
+                    android:textColor="@color/text_primary"
+                    android:textSize="@dimen/t_lede"
+                    android:textStyle="bold" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/s2"
+                    android:lineSpacingMultiplier="1.35"
+                    android:text="先让手表和手机连同一 Wi-Fi（或手机开热点给手表），然后在手表打开「登录 → 手机同步登录」。"
+                    android:textColor="@color/text_muted"
+                    android:textSize="@dimen/t_caption" />
+
+                <!-- 方式一：扫码同步（最简单，1 步直达） -->
+                <TextView
+                    android:id="@+id/btn_sync_scan_qr"
+                    style="@style/DyDialogButton.Primary"
+                    android:layout_width="match_parent"
+                    android:layout_height="44dp"
+                    android:layout_marginTop="@dimen/s3"
+                    android:background="@drawable/bg_player_accent_pill"
+                    android:text="扫手表二维码 · 一键同步"
+                    android:textColor="@color/accent"
+                    android:textSize="@dimen/t_body"
+                    android:textStyle="bold" />
+
+                <!-- 方式二：局域网自动发现 + 6 位配对码（免摄像头权限） -->
+                <LinearLayout
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/s4"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <TextView
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        android:layout_weight="1"
+                        android:text="或直接选择附近手表（输 6 位配对码）"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="@dimen/t_caption"
+                        android:textStyle="bold" />
+
+                    <TextView
+                        android:id="@+id/btn_sync_rescan"
+                        android:layout_width="wrap_content"
+                        android:layout_height="28dp"
+                        android:background="@drawable/bg_tab_pill"
+                        android:clickable="true"
+                        android:focusable="true"
+                        android:gravity="center"
+                        android:paddingStart="10dp"
+                        android:paddingEnd="10dp"
+                        android:text="重新搜索"
+                        android:textColor="@color/text_secondary"
+                        android:textSize="11sp" />
+                </LinearLayout>
+
+                <LinearLayout
+                    android:id="@+id/ll_discovered_watches"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/s2"
+                    android:orientation="vertical" />
+
+                <!-- 手动地址兜底 -->
+                <TextView
+                    android:id="@+id/btn_sync_toggle_manual"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/s2"
+                    android:paddingTop="4dp"
+                    android:paddingBottom="4dp"
+                    android:text="没搜到？手动输入手表局域网地址 ▾"
+                    android:textColor="@color/text_muted"
+                    android:textSize="11sp" />
+
+                <EditText
+                    android:id="@+id/et_sync_manual_host"
+                    android:layout_width="match_parent"
+                    android:layout_height="40dp"
+                    android:layout_marginTop="@dimen/s2"
+                    android:background="@drawable/bg_pill"
+                    android:hint="手表显示的 IP:端口（如 192.168.1.23:12345）"
+                    android:inputType="textUri"
+                    android:paddingStart="@dimen/s4"
+                    android:paddingEnd="@dimen/s4"
+                    android:singleLine="true"
+                    android:textColor="@color/text_primary"
+                    android:textColorHint="@color/text_muted"
+                    android:textSize="@dimen/t_caption"
+                    android:visibility="gone" />
+
+                <LinearLayout
+                    android:id="@+id/ll_sync_pin_row"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/s2"
+                    android:gravity="center_vertical"
+                    android:orientation="horizontal">
+
+                    <EditText
+                        android:id="@+id/et_sync_pin"
+                        android:layout_width="0dp"
+                        android:layout_height="40dp"
+                        android:layout_weight="1"
+                        android:background="@drawable/bg_pill"
+                        android:hint="输入手表上的 6 位配对码"
+                        android:inputType="number"
+                        android:maxLength="6"
+                        android:paddingStart="@dimen/s4"
+                        android:paddingEnd="@dimen/s4"
+                        android:singleLine="true"
+                        android:textColor="@color/text_primary"
+                        android:textColorHint="@color/text_muted"
+                        android:textSize="@dimen/t_body" />
+
+                    <TextView
+                        android:id="@+id/btn_sync_by_pin"
+                        style="@style/DyDialogButton.Ghost"
+                        android:layout_width="wrap_content"
+                        android:layout_height="40dp"
+                        android:layout_marginStart="@dimen/s2"
+                        android:paddingStart="16dp"
+                        android:paddingEnd="16dp"
+                        android:text="输码同步"
+                        android:textSize="@dimen/t_caption"
+                        android:textStyle="bold" />
+                </LinearLayout>
+            </LinearLayout>
+
+            <!-- 同步状态反馈条 -->
+            <TextView
+                android:id="@+id/tv_sync_status"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/s3"
+                android:background="@drawable/bg_settings_row"
+                android:gravity="center"
+                android:lineSpacingMultiplier="1.3"
+                android:padding="@dimen/s3"
+                android:textColor="@color/text_primary"
+                android:textSize="@dimen/t_caption"
+                android:visibility="gone" />
+
+            <TextView
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/s3"
+                android:gravity="center"
+                android:text="仅在当前局域网点对点直传，不经过任何第三方服务器"
+                android:textColor="@color/text_faint"
+                android:textSize="11sp" />
+        </LinearLayout>
+    </ScrollView>
+</LinearLayout>

@@ -15,7 +15,12 @@ public final class VideoRows {
             if (meta.length() > 0) meta.append(" · ");
             meta.append(FeedVideo.formatCount(video.diggCount)).append(" 赞");
         }
-        String badge = video.durationMs > 0 ? TikTokView.formatTime(video.durationMs) : "";
+        String badge;
+        if (video.isPhotoPost) {
+            badge = "图文 " + video.imageUrls.size() + "张";
+        } else {
+            badge = video.durationMs > 0 ? TikTokView.formatTime(video.durationMs) : "";
+        }
         return new MediaRowAdapter.Item(title, meta.toString(), "",
                 video.coverUrl, index, MediaRowAdapter.KIND_VIDEO, badge);
     }

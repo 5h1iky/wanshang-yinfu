@@ -319,6 +319,7 @@ public class SettingsActivity extends UiActivity {
                     @Override public void run() {
                         final String body = "【WebView】" + webViewInfo()
                                 + "\n【登录】" + (LoginManager.hasSession(SettingsActivity.this) ? "有会话" : "无")
+                                + " · IM凭证 " + com.dywatch.app.chat.api.ImCreds.load(SettingsActivity.this).describe()
                                 + "\n【屏幕】" + (Settings.isRound(SettingsActivity.this) ? "圆屏" : "方屏")
                                 + "  缩放 " + Math.round(Settings.scale(SettingsActivity.this) * 100) + "%"
                                 + "  字号 " + Math.round(Settings.fontScale(SettingsActivity.this) * 100) + "%"
@@ -332,7 +333,7 @@ public class SettingsActivity extends UiActivity {
                                         .formatSize(com.dywatch.app.cache.ProxyVideoCacheManager
                                                 .cacheSize(SettingsActivity.this))
                                 + "\n【上次崩溃】\n" + CrashShield.lastCrash(SettingsActivity.this)
-                                + "\n【最近日志】\n" + AppLog.tail(25);
+                                + "\n【最近日志】\n" + AppLog.tailFromDisk(120);
                         runOnUiThread(new Runnable() {
                             @Override public void run() {
                                 if (isFinishing() || isDestroyed()) return;

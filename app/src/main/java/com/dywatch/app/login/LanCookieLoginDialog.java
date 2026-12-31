@@ -6,6 +6,7 @@ import android.content.DialogInterface;
 import android.graphics.Bitmap;
 import android.graphics.Color;
 import android.graphics.drawable.ColorDrawable;
+import android.os.Build;
 import android.os.Handler;
 import android.os.Looper;
 import android.view.View;
@@ -19,6 +20,7 @@ import android.widget.TextView;
 import androidx.core.content.ContextCompat;
 
 import com.dywatch.app.R;
+import com.dywatch.app.chat.api.ImCreds;
 import com.dywatch.app.ui.PressScale;
 import com.dywatch.app.ui.Rows;
 import com.dywatch.app.ui.UiActivity;
@@ -50,6 +52,7 @@ public final class LanCookieLoginDialog {
         final ImageView ivQr = content.findViewById(R.id.iv_lan_qr);
         final ProgressBar pb = content.findViewById(R.id.pb_lan_qr);
         final TextView tvCountdown = content.findViewById(R.id.tv_lan_countdown);
+        final TextView tvPin = content.findViewById(R.id.tv_lan_pin);
         final TextView tvStatus = content.findViewById(R.id.tv_lan_status);
         final TextView tvHint = content.findViewById(R.id.tv_lan_hint);
         final TextView btnRefresh = content.findViewById(R.id.btn_lan_refresh);
@@ -62,8 +65,8 @@ public final class LanCookieLoginDialog {
                 ? ((UiActivity) act).getViewportHeightPx()
                 : act.getResources().getDisplayMetrics().heightPixels;
         final int qrPx = Math.max(
-                Rows.dp(act, 128),
-                Math.min(Rows.dp(act, 188), (int) (Math.min(vw, vh) * 0.56f)));
+                Rows.dp(act, 120),
+                Math.min(Rows.dp(act, 176), (int) (Math.min(vw, vh) * 0.50f)));
         ViewGroup.LayoutParams qrLp = ivQr.getLayoutParams();
         qrLp.width = qrPx;
         qrLp.height = qrPx;
@@ -88,6 +91,7 @@ public final class LanCookieLoginDialog {
         final AtomicInteger generation = new AtomicInteger(0);
         final AtomicInteger remainSec = new AtomicInteger(TTL_SECONDS);
         final LanCookieServer[] serverRef = new LanCookieServer[1];
+        final LanPairDiscovery.WatchResponder[] beaconRef = new LanPairDiscovery.WatchResponder[1];
 
         final Runnable[] tickerRef = new Runnable[1];
         tickerRef[0] = new Runnable() {
@@ -98,8 +102,9 @@ public final class LanCookieLoginDialog {
                 if (left <= 0) {
                     tvCountdown.setText("已过期");
                     tvCountdown.setTextColor(ContextCompat.getColor(act, R.color.accent));
-                    stopServer(serverRef, "配对超时");
+                    stopServer(serverRef, beaconRef, "配对超时");
                     ivQr.setAlpha(0.28f);
+                    if (tvPin != null) tvPin.setAlpha(0.35f);
                     showStatus(act, tvStatus, "配对码已过期，点「刷新」重新生成", true);
                     return;
                 }
@@ -114,15 +119,19 @@ public final class LanCookieLoginDialog {
                 if (dismissed.get() || act.isFinishing() || act.isDestroyed()) return;
                 final int gen = generation.incrementAndGet();
                 handler.removeCallbacks(tickerRef[0]);
-                stopServer(serverRef, "刷新重开");
+                stopServer(serverRef, beaconRef, "刷新重开");
 
                 ivQr.setImageDrawable(null);
                 ivQr.setAlpha(1f);
+                if (tvPin != null) {
+                    tvPin.setVisibility(View.GONE);
+                    tvPin.setAlpha(1f);
+                }
                 pb.setVisibility(View.VISIBLE);
                 tvCountdown.setText(TTL_SECONDS + "s");
                 tvCountdown.setTextColor(ContextCompat.getColor(act, R.color.accent));
                 showStatus(act, tvStatus, "正在启动局域网接收通道…", false);
-                tvHint.setText("手机与手表连同一 Wi-Fi，扫码后粘贴导入");
+                tvHint.setText("手机打开「腕上音符 → 同步登录到手表」扫码或输配对码");
                 btnRefresh.setText("刷新");
 
                 new Thread(new Runnable() {
@@ -150,7 +159,7 @@ public final class LanCookieLoginDialog {
                                 candidate.address,
                                 displayHost,
                                 token,
-                                new LanCookieServer.Listener() {
+                                new LanCookieServer.SyncListener() {
                                     @Override
                                     public void onClientOpenedPage() {
                                         postIfCurrent(handler, dismissed, act, generation, gen,
@@ -158,7 +167,7 @@ public final class LanCookieLoginDialog {
                                                     @Override
                                                     public void run() {
                                                         showStatus(act, tvStatus,
-                                                                "手机已打开页面，等待提交 Cookie…", false);
+                                                                "手机已连接，等待发送登录会话…", false);
                                                     }
                                                 });
                                     }
@@ -170,7 +179,7 @@ public final class LanCookieLoginDialog {
                                                     @Override
                                                     public void run() {
                                                         showStatus(act, tvStatus,
-                                                                "收到 " + keyCount + " 个字段，正在联网验证…",
+                                                                "已收到登录会话，正在联网验证…",
                                                                 false);
                                                     }
                                                 });
@@ -183,7 +192,7 @@ public final class LanCookieLoginDialog {
                                                     @Override
                                                     public void run() {
                                                         showStatus(act, tvStatus,
-                                                                "验证未通过：" + errorMessage + "，可在手机修改后重发",
+                                                                "验证未通过：" + errorMessage + "，请重试",
                                                                 true);
                                                     }
                                                 });
@@ -191,17 +200,35 @@ public final class LanCookieLoginDialog {
 
                                     @Override
                                     public void onVerified(final String cookieHeader, final int keyCount) {
+                                        onVerifiedWithCreds(cookieHeader, keyCount, null);
+                                    }
+
+                                    @Override
+                                    public void onVerifiedWithCreds(final String cookieHeader,
+                                                                    final int keyCount,
+                                                                    final LanCookieServer.SyncedImCreds imCreds) {
                                         postIfCurrent(handler, dismissed, act, generation, gen,
                                                 new Runnable() {
                                                     @Override
                                                     public void run() {
                                                         handler.removeCallbacks(tickerRef[0]);
                                                         LoginManager.applyPastedSession(act, cookieHeader);
+                                                        if (imCreds != null && imCreds.complete()) {
+                                                            ImCreds local = new ImCreds();
+                                                            local.ecPrivateKey = imCreds.ecPrivateKey;
+                                                            local.ticket = imCreds.ticket;
+                                                            local.tsSign = imCreds.tsSign;
+                                                            local.clientCert = imCreds.clientCert;
+                                                            local.serverCert = imCreds.serverCert;
+                                                            local.extractedAt = System.currentTimeMillis();
+                                                            local.save(act);
+                                                        }
                                                         AppLog.i(TAG,
-                                                                "局域网 Cookie 登录成功（字段数=" + keyCount + "）");
+                                                                "手机同步登录成功（字段数=" + keyCount
+                                                                        + " 含IM凭证=" + (imCreds != null) + "）");
                                                         dismissed.set(true);
                                                         dlg.dismiss();
-                                                        UiToast.show(act, "局域网 Cookie 登录成功");
+                                                        UiToast.show(act, "同步登录成功");
                                                         if (onLoginSuccess != null) {
                                                             onLoginSuccess.run();
                                                         }
@@ -211,13 +238,14 @@ public final class LanCookieLoginDialog {
 
                                     @Override
                                     public void onStopped(final String reason) {
-                                        if (reason != null && reason.contains("异常")) {
+                                        if (reason != null && (reason.contains("异常") || reason.contains("错误次数过多"))) {
                                             postIfCurrent(handler, dismissed, act, generation, gen,
                                                     new Runnable() {
                                                         @Override
                                                         public void run() {
                                                             handler.removeCallbacks(tickerRef[0]);
                                                             ivQr.setAlpha(0.28f);
+                                                            if (tvPin != null) tvPin.setAlpha(0.35f);
                                                             showStatus(act, tvStatus, reason, true);
                                                         }
                                                     });
@@ -238,23 +266,33 @@ public final class LanCookieLoginDialog {
 
                         try {
                             server.start();
+                            LanPairDiscovery.WatchResponder beacon =
+                                    new LanPairDiscovery.WatchResponder(
+                                            displayHost, server.getPort(), Build.MODEL);
+                            beacon.start();
                             final Bitmap qr = QrCode.toBitmap(server.getPairingUrl(), qrPx);
                             if (dismissed.get() || generation.get() != gen) {
+                                beacon.stop();
                                 server.stop("界面已切换");
                                 return;
                             }
                             synchronized (serverRef) {
                                 serverRef[0] = server;
+                                beaconRef[0] = beacon;
                             }
                             postIfCurrent(handler, dismissed, act, generation, gen, new Runnable() {
                                 @Override
                                 public void run() {
                                     pb.setVisibility(View.GONE);
                                     ivQr.setImageBitmap(qr);
+                                    if (tvPin != null) {
+                                        tvPin.setText("配对码  " + server.getFormattedPin());
+                                        tvPin.setVisibility(View.VISIBLE);
+                                    }
                                     remainSec.set(TTL_SECONDS);
                                     tvCountdown.setText(TTL_SECONDS + "s");
-                                    showStatus(act, tvStatus, "等待手机扫码打开…", false);
-                                    tvHint.setText("同一 Wi-Fi 下扫码  ·  " + server.getHostPort());
+                                    showStatus(act, tvStatus, "等待手机扫码或输配对码…", false);
+                                    tvHint.setText("手机打开腕上音符→同步到手表 · " + server.getHostPort());
                                     handler.postDelayed(tickerRef[0], 1000L);
                                 }
                             });
@@ -283,7 +321,7 @@ public final class LanCookieLoginDialog {
                 dismissed.set(true);
                 generation.incrementAndGet();
                 handler.removeCallbacks(tickerRef[0]);
-                stopServer(serverRef, "浮窗关闭");
+                stopServer(serverRef, beaconRef, "浮窗关闭");
             }
         });
 
@@ -323,11 +361,18 @@ public final class LanCookieLoginDialog {
         });
     }
 
-    private static void stopServer(LanCookieServer[] ref, String reason) {
+    private static void stopServer(LanCookieServer[] ref,
+                                   LanPairDiscovery.WatchResponder[] beaconRef, String reason) {
         LanCookieServer s;
+        LanPairDiscovery.WatchResponder b;
         synchronized (ref) {
             s = ref[0];
             ref[0] = null;
+            b = beaconRef[0];
+            beaconRef[0] = null;
+        }
+        if (b != null) {
+            b.stop();
         }
         if (s != null) {
             s.stop(reason);

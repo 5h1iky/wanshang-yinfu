@@ -1,11 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
-<!--
-  作者主页：头部信息（昵称/粉丝/作品数）+ 作品列表。
-  纯只读（/aweme/post/ + /user/profile/other/），走原生 API 直连。
-
-  手表小屏：头部压成两行，别用大卡片占掉半屏——列表才是主角。
--->
+<!-- 作者主页：紧凑两行资料 + 按需显隐的「作品 | 合集」切换 + 列表 -->
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
     android:background="@color/bg_base"
@@ -13,7 +9,6 @@
 
     <include layout="@layout/include_header" />
 
-    <!-- 头部：昵称 + 统计（滚动列表时自动收起以释放空间） -->
     <LinearLayout
         android:id="@+id/user_sub_header"
         android:layout_width="match_parent"
@@ -44,9 +39,53 @@
             android:singleLine="true"
             android:textColor="@color/text_muted"
             android:textSize="@dimen/t_caption" />
+
+        <!-- 仅作者存在合集时展示，无合集自动隐藏不占空间 -->
+        <LinearLayout
+            android:id="@+id/user_tab_row"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="horizontal"
+            android:visibility="gone">
+
+            <Button
+                android:id="@+id/btn_user_posts"
+                android:layout_width="0dp"
+                android:layout_height="30dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_tab_pill"
+                android:minWidth="0dp"
+                android:minHeight="30dp"
+                android:paddingTop="0dp"
+                android:paddingBottom="0dp"
+                android:stateListAnimator="@null"
+                android:text="作品"
+                android:textAllCaps="false"
+                android:textColor="@color/accent"
+                android:textSize="@dimen/t_caption"
+                app:backgroundTint="@null" />
+
+            <Button
+                android:id="@+id/btn_user_mixes"
+                android:layout_width="0dp"
+                android:layout_height="30dp"
+                android:layout_marginStart="6dp"
+                android:layout_weight="1"
+                android:background="@drawable/bg_tab_pill"
+                android:minWidth="0dp"
+                android:minHeight="30dp"
+                android:paddingTop="0dp"
+                android:paddingBottom="0dp"
+                android:stateListAnimator="@null"
+                android:text="合集"
+                android:textAllCaps="false"
+                android:textColor="@color/text_secondary"
+                android:textSize="@dimen/t_caption"
+                app:backgroundTint="@null" />
+        </LinearLayout>
     </LinearLayout>
 
-    <!-- 四态反馈：只在加载/空/失败时出现 -->
     <TextView
         android:id="@+id/tv_user_hint"
         android:layout_width="match_parent"
@@ -60,7 +99,6 @@
         android:textSize="@dimen/t_caption"
         android:visibility="gone" />
 
-    <!-- 作品列表 + 加载小圆圈（覆盖在列表中心） -->
     <FrameLayout
         android:layout_width="match_parent"
         android:layout_height="0dp"

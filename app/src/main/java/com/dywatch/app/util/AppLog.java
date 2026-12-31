@@ -208,4 +208,61 @@ public final class AppLog {
         }
         return sb.toString();
     }
+
+    /** 读取落盘日志末尾最近 maxLines 行（保留重启/刷流前的关键诊断记录，失败回退内存缓冲） */
+    public static String tailFromDisk(int maxLines) {
+        flush();
+        final Context ctx;
+        synchronized (AppLog.class) {
+            ctx = sCtx;
+        }
+        if (ctx == null || maxLines <= 0) return tail(Math.max(1, maxLines));
+        synchronized (FILE_IO_LOCK) {
+            java.io.File f = new java.io.File(ctx.getFilesDir(), LOG_FILE);
+            if (!f.isFile() || f.length() <= 0) return tail(maxLines);
+            java.io.RandomAccessFile raf = null;
+            try {
+                raf = new java.io.RandomAccessFile(f, "r");
+                long len = raf.length();
+                long readBytes = Math.min(len, MAX_FILE_BYTES);
+                raf.seek(len - readBytes);
+                byte[] buf = new byte[(int) readBytes];
+                raf.readFully(buf);
+                String text = new String(buf, "UTF-8");
+                if (len > readBytes) {
+                    int firstNl = text.indexOf('\n');
+                    if (firstNl >= 0) text = text.substring(firstNl + 1);
+                }
+                String[] lines = text.split("\n");
+                java.util.ArrayList<String> kept = new java.util.ArrayList<>();
+                for (String ln : lines) {
+                    if (ln.isEmpty()
+                            || ln.contains("[imapi] 非文本消息")
+                            || ln.contains("[feed] 选档 ")
+                            || ln.contains("[feed] 头像加载")
+                            || ln.contains("[feed] 封面加载")
+                            || ln.contains("[feed] 播放状态:")
+                            || ln.contains("[feed] 播放器状态:")
+                            || ln.contains("[marquee]")
+                            || ln.contains("[cache] 预加载")) {
+                        continue;
+                    }
+                    kept.add(ln);
+                }
+                int from = Math.max(0, kept.size() - maxLines);
+                StringBuilder sb = new StringBuilder();
+                for (int i = from; i < kept.size(); i++) {
+                    sb.append(kept.get(i)).append('\n');
+                }
+                if (sb.length() > 0) return sb.toString();
+            } catch (Throwable ignored) {
+            } finally {
+                try {
+                    if (raf != null) raf.close();
+                } catch (Throwable ignored) {
+                }
+            }
+        }
+        return tail(maxLines);
+    }
 }

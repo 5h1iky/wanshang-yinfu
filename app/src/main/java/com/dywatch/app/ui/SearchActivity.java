@@ -2,6 +2,8 @@ package com.dywatch.app.ui;
 
 import android.content.Intent;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
 import android.widget.Button;
@@ -23,13 +25,32 @@ import com.dywatch.app.util.AppLog;
 import java.util.ArrayList;
 import java.util.List;
 
-/** 搜索：视频、用户、直播；短视频结果始终以全屏视频流播放。 */
+/**
+ * 搜索页：支持视频、用户、直播搜索；
+ * 视频空输入态提供历史与抖音热搜榜（点热搜强制切视频搜索），输入中自动提供防抖联想词。
+ */
 public class SearchActivity extends UiActivity {
     public static final String EXTRA_INITIAL_TAB = "initial_tab";
     public static final int VIDEO = 0, USER = 1, LIVE = 2;
+
+    private static final long SUGGEST_DEBOUNCE_MS = 350L;
+
+    private static final class WordAction {
+        final String word;
+        final boolean forceVideoTab;
+
+        WordAction(String word, boolean forceVideoTab) {
+            this.word = word;
+            this.forceVideoTab = forceVideoTab;
+        }
+    }
+
     private final List<FeedVideo> mVideos = new ArrayList<>();
     private final List<DouyinApi.UserSummary> mUsers = new ArrayList<>();
     private final List<DouyinApi.LiveRoom> mLives = new ArrayList<>();
+    private final List<DouyinApi.HotSearchItem> mHotWords = new ArrayList<>();
+    private final Handler mHandler = new Handler(Looper.getMainLooper());
+
     private MediaRowAdapter mAdapter;
     private RecyclerView mList;
     private EditText mInput;
@@ -37,12 +58,14 @@ public class SearchActivity extends UiActivity {
     private TextView mHint, mClearHistory;
     private Button[] mTabs;
     private DouyinApi mApi;
-    private int mTab = VIDEO, mOffset, mGeneration;
-    private boolean mHasMore, mLoading;
+    private int mTab = VIDEO, mOffset, mGeneration, mSuggestGen;
+    private boolean mHasMore, mLoading, mHotLoaded, mHotLoading, mSuppressTextWatcher;
     private String mKeyword = "", mSearchId = "";
     private LinearLayoutManager mLayout;
+    private Runnable mSuggestTask;
 
-    @Override protected void onCreate(Bundle savedInstanceState) {
+    @Override
+    protected void onCreate(Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_search);
         setPageTitle("搜索");
@@ -51,41 +74,45 @@ public class SearchActivity extends UiActivity {
         mHint = findViewById(R.id.tv_search_hint);
         mClearHistory = findViewById(R.id.btn_search_clear);
         if (mClearInput != null) {
-            mClearInput.setOnClickListener(v -> {
-                mInput.setText("");
-                mKeyword = "";
-                mGeneration++;
-                mLoading = false;
-                mHasMore = false;
-                mVideos.clear();
-                mUsers.clear();
-                mLives.clear();
-                Loading.show(this, false);
-                renderHistory();
-            });
+            mClearInput.setOnClickListener(v -> clearToIdle());
         }
         mInput.addTextChangedListener(new android.text.TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {}
             @Override public void afterTextChanged(android.text.Editable s) {
+                String text = s == null ? "" : s.toString();
                 if (mClearInput != null) {
-                    mClearInput.setVisibility(s != null && s.length() > 0 ? View.VISIBLE : View.GONE);
+                    mClearInput.setVisibility(!text.isEmpty() ? View.VISIBLE : View.GONE);
+                }
+                if (mSuppressTextWatcher) return;
+                String trimmed = text.trim();
+                if (trimmed.isEmpty()) {
+                    cancelSuggest();
+                    mKeyword = "";
+                    mGeneration++;
+                    mLoading = false;
+                    mHasMore = false;
+                    Loading.show(SearchActivity.this, false);
+                    renderIdleState();
+                } else if (mTab == VIDEO && !trimmed.equals(mKeyword)) {
+                    scheduleSuggest(trimmed);
                 }
             }
         });
         mClearHistory.setOnClickListener(v -> {
             SearchHistoryStore.clear(this);
-            renderHistory();
+            renderIdleState();
         });
         mList = findViewById(R.id.rv_search);
         mLayout = new LinearLayoutManager(this);
         mList.setLayoutManager(mLayout);
         mAdapter = new MediaRowAdapter(payload -> {
-            if (payload instanceof String) {
-                mInput.setText((String) payload);
-                mInput.setSelection(((String) payload).length());
-                search();
-            } else onRow(payload);
+            if (payload instanceof WordAction) {
+                WordAction action = (WordAction) payload;
+                runWordAction(action);
+            } else {
+                onRow(payload);
+            }
         });
         mList.setAdapter(mAdapter);
         mTabs = new Button[]{findViewById(R.id.btn_search_video),
@@ -115,7 +142,37 @@ public class SearchActivity extends UiActivity {
         switchTab(getIntent().getIntExtra(EXTRA_INITIAL_TAB, VIDEO));
     }
 
-    private void switchTab(int tab) {
+    private void clearToIdle() {
+        cancelSuggest();
+        mSuppressTextWatcher = true;
+        mInput.setText("");
+        mSuppressTextWatcher = false;
+        if (mClearInput != null) mClearInput.setVisibility(View.GONE);
+        mKeyword = "";
+        mGeneration++;
+        mLoading = false;
+        mHasMore = false;
+        mVideos.clear();
+        mUsers.clear();
+        mLives.clear();
+        Loading.show(this, false);
+        renderIdleState();
+    }
+
+    private void runWordAction(WordAction action) {
+        cancelSuggest();
+        if (action.forceVideoTab && mTab != VIDEO) {
+            selectTabVisual(VIDEO);
+        }
+        mSuppressTextWatcher = true;
+        mInput.setText(action.word);
+        mInput.setSelection(action.word.length());
+        mSuppressTextWatcher = false;
+        if (mClearInput != null) mClearInput.setVisibility(View.VISIBLE);
+        search();
+    }
+
+    private void selectTabVisual(int tab) {
         if (tab < VIDEO || tab > LIVE) tab = VIDEO;
         mTab = tab;
         for (int i = 0; i < mTabs.length; i++) {
@@ -124,6 +181,12 @@ public class SearchActivity extends UiActivity {
             mTabs[i].setTextColor(androidx.core.content.ContextCompat.getColor(this,
                     selected ? R.color.accent : R.color.text_secondary));
         }
+        mInput.setHint(tab == VIDEO ? "输入或点下方热搜" : tab == USER ? "输入昵称或抖音号" : "搜索直播间");
+    }
+
+    private void switchTab(int tab) {
+        cancelSuggest();
+        selectTabVisual(tab);
         mGeneration++;
         mLoading = false;
         mHasMore = false;
@@ -134,17 +197,82 @@ public class SearchActivity extends UiActivity {
         mLives.clear();
         mAdapter.clear();
         Loading.show(this, false);
-        mInput.setHint(tab == VIDEO ? "搜索视频" : tab == USER ? "搜索用户" : "搜索直播");
         String currentInput = mInput.getText() == null ? "" : mInput.getText().toString().trim();
         if (!currentInput.isEmpty()) {
             search();
         } else {
             mKeyword = "";
-            renderHistory();
+            renderIdleState();
         }
     }
 
+    private void scheduleSuggest(final String query) {
+        cancelSuggest();
+        final int gen = ++mSuggestGen;
+        mSuggestTask = () -> fetchSuggestions(query, gen);
+        mHandler.postDelayed(mSuggestTask, SUGGEST_DEBOUNCE_MS);
+    }
+
+    private void cancelSuggest() {
+        mSuggestGen++;
+        if (mSuggestTask != null) {
+            mHandler.removeCallbacks(mSuggestTask);
+            mSuggestTask = null;
+        }
+    }
+
+    private void fetchSuggestions(final String query, final int gen) {
+        new Thread(() -> {
+            try {
+                List<String> sugs = ensureApi().fetchSearchSuggest(query);
+                runOnUiThread(() -> {
+                    if (gen != mSuggestGen || isFinishing() || isDestroyed()) return;
+                    if (mTab != VIDEO) return;
+                    String now = mInput.getText() == null ? "" : mInput.getText().toString().trim();
+                    if (!query.equals(now) || query.equals(mKeyword)) return;
+                    if (sugs.isEmpty()) return;
+                    List<MediaRowAdapter.Item> rows = new ArrayList<>();
+                    for (String word : sugs) {
+                        rows.add(new MediaRowAdapter.Item(
+                                word, "搜索联想 · 点词直搜", "", "",
+                                new WordAction(word, true), MediaRowAdapter.KIND_HISTORY));
+                    }
+                    mClearHistory.setVisibility(View.GONE);
+                    mAdapter.submitList(rows);
+                    hint("联想词 · 点一下直接搜视频");
+                });
+            } catch (Exception e) {
+                AppLog.i("search", "联想词拉取失败: " + e.getClass().getSimpleName());
+            }
+        }, "search-suggest").start();
+    }
+
+    private void loadHotSearchIfNeeded() {
+        if (mHotLoaded || mHotLoading || isFinishing() || isDestroyed()) return;
+        mHotLoading = true;
+        new Thread(() -> {
+            try {
+                final List<DouyinApi.HotSearchItem> list = ensureApi().fetchHotSearch();
+                runOnUiThread(() -> {
+                    mHotLoading = false;
+                    mHotLoaded = true;
+                    if (isFinishing() || isDestroyed()) return;
+                    mHotWords.clear();
+                    mHotWords.addAll(list);
+                    if (mKeyword.isEmpty() && mTab == VIDEO) {
+                        String now = mInput.getText() == null ? "" : mInput.getText().toString().trim();
+                        if (now.isEmpty()) renderIdleState();
+                    }
+                });
+            } catch (Exception e) {
+                AppLog.i("search", "热搜榜读取失败: " + e.getClass().getSimpleName());
+                runOnUiThread(() -> mHotLoading = false);
+            }
+        }, "search-hot").start();
+    }
+
     private void search() {
+        cancelSuggest();
         String keyword = mInput.getText() == null ? "" : mInput.getText().toString().trim();
         if (keyword.isEmpty()) {
             hint("先输入搜索关键词");
@@ -162,7 +290,6 @@ public class SearchActivity extends UiActivity {
         mAdapter.clear();
         mHasMore = true;
         mGeneration++;
-        // 发起新一轮搜索前立即复位加载锁，防止旧代次请求被丢弃后阻塞后续搜索
         mLoading = false;
         load(true);
     }
@@ -179,7 +306,6 @@ public class SearchActivity extends UiActivity {
         new Thread(() -> {
             try {
                 DouyinApi api = ensureApi();
-                // 每个请求拿自己的不可变 PageResult，绝不回读 mApi 上的共享游标字段。
                 final com.dywatch.app.net.PageResult<?> page;
                 final List<FeedVideo> videos;
                 final List<DouyinApi.UserSummary> users;
@@ -224,9 +350,11 @@ public class SearchActivity extends UiActivity {
                         for (DouyinApi.UserSummary u : users) {
                             if (containsUser(u.secUid)) continue;
                             mUsers.add(u);
-                            String meta = u.followerCount > 0 ? FeedVideo.formatCount(u.followerCount) + " 粉丝" : "";
+                            String meta = u.followerCount > 0
+                                    ? FeedVideo.formatCount(u.followerCount) + " 粉丝" : "";
                             mAdapter.append(java.util.Collections.singletonList(new MediaRowAdapter.Item(
-                                    u.nickname, meta, u.signature, u.avatarUrl, u, MediaRowAdapter.KIND_USER)));
+                                    u.nickname, meta, u.signature, u.avatarUrl, u,
+                                    MediaRowAdapter.KIND_USER)));
                         }
                     } else if (mTab == LIVE && lives != null) {
                         for (DouyinApi.LiveRoom room : lives) {
@@ -257,6 +385,7 @@ public class SearchActivity extends UiActivity {
         for (FeedVideo v : mVideos) if (v.awemeId.equals(id)) return true;
         return false;
     }
+
     private boolean containsUser(String id) {
         for (DouyinApi.UserSummary u : mUsers) if (u.secUid.equals(id)) return true;
         return false;
@@ -284,16 +413,39 @@ public class SearchActivity extends UiActivity {
         }
     }
 
-    private void renderHistory() {
+    private void renderIdleState() {
         List<String> history = SearchHistoryStore.read(this);
         List<MediaRowAdapter.Item> rows = new ArrayList<>();
-        for (String word : history) {
-            rows.add(new MediaRowAdapter.Item(word, "最近搜索", "", "", word,
-                    MediaRowAdapter.KIND_HISTORY));
+        // 视频 Tab 仅展示最近 3 条历史让位给热搜榜；用户/直播 Tab 展示全部历史且不混入视频热搜
+        int historyCap = mTab == VIDEO ? Math.min(3, history.size()) : history.size();
+        for (int i = 0; i < historyCap; i++) {
+            String word = history.get(i);
+            rows.add(new MediaRowAdapter.Item(word, "最近搜索", "", "",
+                    new WordAction(word, false), MediaRowAdapter.KIND_HISTORY));
+        }
+        if (mTab == VIDEO) {
+            loadHotSearchIfNeeded();
+            for (DouyinApi.HotSearchItem h : mHotWords) {
+                String tag = h.label == 3 ? "热" : (h.label == 1 ? "新" : "热搜");
+                String meta = h.hotValue > 0
+                        ? tag + " · " + FeedVideo.formatCount(h.hotValue)
+                        : tag;
+                rows.add(new MediaRowAdapter.Item(
+                        h.position + ". " + h.word, meta, "", "",
+                        new WordAction(h.word, true), MediaRowAdapter.KIND_HISTORY));
+            }
         }
         mAdapter.submitList(rows);
         mClearHistory.setVisibility(history.isEmpty() ? View.GONE : View.VISIBLE);
-        hint(history.isEmpty() ? "输入关键词，查找视频、用户或直播" : "点历史词重新搜索 · 历史仅保存在本机");
+        if (mTab == VIDEO) {
+            hint(mHotWords.isEmpty()
+                    ? (history.isEmpty() ? "输入关键词搜索视频" : "点历史词搜索 · 正在加载热搜…")
+                    : "点下方热搜直接搜视频 · 输入字自动联想");
+        } else if (mTab == USER) {
+            hint(history.isEmpty() ? "输入昵称或抖音号查找用户" : "点历史词查用户 · 历史仅保存在本机");
+        } else {
+            hint(history.isEmpty() ? "输入关键词查找直播间" : "点历史词查直播 · 历史仅保存在本机");
+        }
     }
 
     private synchronized DouyinApi ensureApi() throws Exception {
@@ -302,6 +454,7 @@ public class SearchActivity extends UiActivity {
         }
         return mApi;
     }
+
     private void hint(String text) {
         mHint.setText(text);
         mHint.setOnClickListener(null);
@@ -324,5 +477,11 @@ public class SearchActivity extends UiActivity {
         mHint.setClickable(false);
         mHint.setVisibility(View.GONE);
     }
-    @Override protected void onDestroy() { mGeneration++; super.onDestroy(); }
+
+    @Override
+    protected void onDestroy() {
+        cancelSuggest();
+        mGeneration++;
+        super.onDestroy();
+    }
 }

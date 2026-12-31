@@ -52,6 +52,8 @@ public class FeedActivity extends UiActivity implements FeedAdapter.ActionListen
     private FeedLoader mLoader;
     private FeedPlayerHost mPlayerHost;
     private FeedInteractionController mInteractions;
+    private VideoSource mCurrentSource;
+    private boolean mLoadingRelated;
     private float mCrownAccum;
     private long mLastCrownStepMs;
 
@@ -136,7 +138,10 @@ public class FeedActivity extends UiActivity implements FeedAdapter.ActionListen
         mPlayerHost.init();
 
         Serializable source = getIntent().getSerializableExtra(EXTRA_VIDEO_SOURCE);
-        if (source instanceof VideoSource) mLoader.setSource((VideoSource) source);
+        if (source instanceof VideoSource) {
+            mCurrentSource = (VideoSource) source;
+            mLoader.setSource(mCurrentSource);
+        }
 
         List<FeedVideo> preset = FeedListTransfer.take(
                 getIntent().getIntExtra(FeedListTransfer.EXTRA_TRANSFER_TOKEN, 0));
@@ -272,6 +277,18 @@ public class FeedActivity extends UiActivity implements FeedAdapter.ActionListen
         }
     }
 
+    /** 供播放器顶栏展示当前内容流或合集集数徽标 */
+    String sourceBadgeFor(FeedVideo video, int position) {
+        if (mCurrentSource == null) return "";
+        if (mCurrentSource.type == VideoSource.MIX) {
+            int ep = (video != null && video.mixEpisode > 0) ? video.mixEpisode : (position + 1);
+            int total = (video != null && video.mixTotal > 0)
+                    ? video.mixTotal : (mLoader == null ? 0 : mLoader.items().size());
+            return total > 0 ? "合集 · " + ep + "/" + total : "合集 · 第" + ep + "集";
+        }
+        return mCurrentSource.label == null ? "" : mCurrentSource.label;
+    }
+
     // ---- FeedAdapter.ActionListener ----
 
     @Override
@@ -289,6 +306,14 @@ public class FeedActivity extends UiActivity implements FeedAdapter.ActionListen
     }
 
     @Override
+    public void onDoubleTapLike(FeedVideo video, FeedAdapter.ViewHolder holder) {
+        if (video == null) return;
+        if (!video.liked) {
+            mInteractions.onLike(video, holder);
+        }
+    }
+
+    @Override
     public void onComment(FeedVideo video) {
         mInteractions.onComment(video);
     }
@@ -301,6 +326,117 @@ public class FeedActivity extends UiActivity implements FeedAdapter.ActionListen
     @Override
     public void onShare(FeedVideo video) {
         mInteractions.onShare(video);
+    }
+
+    @Override
+    public void onMore(final FeedVideo video, final FeedAdapter.ViewHolder holder) {
+        if (video == null || !isAlive()) return;
+        FeedMoreDialog.show(this, video, new FeedMoreDialog.Listener() {
+            @Override
+            public void onToggleLike() {
+                mInteractions.onLike(video, holder);
+            }
+
+            @Override
+            public void onToggleCollect() {
+                mInteractions.onCollect(video, holder);
+            }
+
+            @Override
+            public void onSaveMedia() {
+                saveCurrentMedia(video, holder);
+            }
+
+            @Override
+            public void onRelated() {
+                openRelatedVideos(video);
+            }
+
+            @Override
+            public void onOpenMix() {
+                if (video.mixId == null || video.mixId.isEmpty()) return;
+                android.content.Intent it = new android.content.Intent(
+                        FeedActivity.this, com.dywatch.app.ui.MixEpisodesActivity.class);
+                it.putExtra(com.dywatch.app.ui.MixEpisodesActivity.EXTRA_MIX_ID, video.mixId);
+                it.putExtra(com.dywatch.app.ui.MixEpisodesActivity.EXTRA_MIX_NAME, video.mixName);
+                startActivity(it);
+            }
+
+            @Override
+            public void onShare() {
+                mInteractions.onShare(video);
+            }
+        });
+    }
+
+    private void saveCurrentMedia(FeedVideo video, FeedAdapter.ViewHolder holder) {
+        if (video.isPhotoPost) {
+            String imgUrl = (holder != null && holder.mPhotoPostView != null)
+                    ? holder.mPhotoPostView.currentImageUrl()
+                    : (video.imageUrls.isEmpty() ? video.coverUrl : video.imageUrls.get(0));
+            UiToast.show(this, "正在保存图片…");
+            com.dywatch.app.ui.CommentImageSaver.save(this, imgUrl, video.coverUrl,
+                    new com.dywatch.app.ui.CommentImageSaver.Callback() {
+                        @Override public void onSaved(String hint) {
+                            UiToast.show(FeedActivity.this, hint);
+                        }
+                        @Override public void onError(String message) {
+                            UiToast.show(FeedActivity.this, message);
+                        }
+                    });
+            return;
+        }
+        UiToast.show(this, "开始保存视频…");
+        com.dywatch.app.ui.VideoSaver.save(this, video.playUrl, video.awemeId,
+                new com.dywatch.app.ui.VideoSaver.Callback() {
+                    @Override public void onProgress(int percent) {
+                        if (percent == 30 || percent == 70) {
+                            UiToast.show(FeedActivity.this, "视频保存中 " + percent + "%…");
+                        }
+                    }
+                    @Override public void onSaved(String hint) {
+                        UiToast.show(FeedActivity.this, hint);
+                    }
+                    @Override public void onError(String message) {
+                        UiToast.show(FeedActivity.this, message);
+                    }
+                });
+    }
+
+    private void openRelatedVideos(final FeedVideo video) {
+        if (mLoadingRelated || video.awemeId == null || video.awemeId.isEmpty()) return;
+        mLoadingRelated = true;
+        UiToast.show(this, "正在加载相似推荐…");
+        new Thread(() -> {
+            try {
+                com.dywatch.app.net.DouyinApi api =
+                        com.dywatch.app.net.NetClients.createDouyinApi(FeedActivity.this);
+                final List<FeedVideo> list = api.fetchRelatedVideos(video.awemeId, 12);
+                runOnUiThread(() -> {
+                    mLoadingRelated = false;
+                    if (!isAlive()) return;
+                    if (list.isEmpty()) {
+                        UiToast.show(FeedActivity.this, "暂时没有相似推荐视频");
+                        return;
+                    }
+                    android.content.Intent it = new android.content.Intent(
+                            FeedActivity.this, FeedActivity.class);
+                    it.putExtra(FeedListTransfer.EXTRA_TRANSFER_TOKEN, FeedListTransfer.put(list));
+                    it.putExtra(EXTRA_START_INDEX, 0);
+                    it.putExtra(EXTRA_VIDEO_SOURCE, VideoSource.related(video.awemeId, false));
+                    startActivity(it);
+                });
+            } catch (Exception e) {
+                AppLog.i("feed", "相似推荐失败: " + e.getClass().getSimpleName());
+                runOnUiThread(() -> {
+                    mLoadingRelated = false;
+                    if (isAlive()) {
+                        UiToast.show(FeedActivity.this,
+                                com.dywatch.app.net.DouyinApi.friendlyMessage(e));
+                    }
+                });
+            }
+        }, "feed-related").start();
     }
 
     @Override

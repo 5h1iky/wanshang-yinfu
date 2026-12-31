@@ -2,7 +2,9 @@ package com.dywatch.app.login;
 
 import com.dywatch.app.util.AppLog;
 import com.dywatch.app.web.BridgeToken;
+import com.google.gson.JsonElement;
 import com.google.gson.JsonObject;
+import com.google.gson.JsonParser;
 
 import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
@@ -16,6 +18,7 @@ import java.net.Socket;
 import java.net.SocketException;
 import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
+import java.security.SecureRandom;
 import java.util.Collections;
 import java.util.HashMap;
 import java.util.Locale;
@@ -46,6 +49,31 @@ public final class LanCookieServer {
     private static final int SOCKET_TIMEOUT_MS = 5_000;
     private static final long REQUEST_DEADLINE_MS = 15_000L;
     private static final int MAX_BAD_TOKEN_ATTEMPTS = 30;
+    static final int MAX_BAD_PIN_ATTEMPTS = 5;
+    private static final SecureRandom PIN_RNG = new SecureRandom();
+
+    /** 可选随会话一同同步的原生私信发送凭证（纯 Java 模型，便于单测） */
+    public static final class SyncedImCreds {
+        public final String ecPrivateKey;
+        public final String ticket;
+        public final String tsSign;
+        public final String clientCert;
+        public final String serverCert;
+
+        public SyncedImCreds(String ecPrivateKey, String ticket, String tsSign,
+                             String clientCert, String serverCert) {
+            this.ecPrivateKey = ecPrivateKey == null ? "" : ecPrivateKey;
+            this.ticket = ticket == null ? "" : ticket;
+            this.tsSign = tsSign == null ? "" : tsSign;
+            this.clientCert = clientCert == null ? "" : clientCert;
+            this.serverCert = serverCert == null ? "" : serverCert;
+        }
+
+        public boolean complete() {
+            return !ecPrivateKey.isEmpty() && !ticket.isEmpty()
+                    && !tsSign.isEmpty() && !serverCert.isEmpty();
+        }
+    }
 
     public static final class VerifyOutcome {
         public final boolean ok;
@@ -77,9 +105,15 @@ public final class LanCookieServer {
         void onStopped(String reason);
     }
 
+    /** 扩展监听：额外接收手机端同步过来的 IM 发送凭证 */
+    public interface SyncListener extends Listener {
+        void onVerifiedWithCreds(String cookieHeader, int keyCount, SyncedImCreds imCreds);
+    }
+
     private final InetAddress mBindAddress;
     private final String mDisplayHost;
     private final String mToken;
+    private final String mPin;
     private final Listener mListener;
     private final CookieVerifier mVerifier;
 
@@ -88,6 +122,7 @@ public final class LanCookieServer {
     private final AtomicBoolean mVerifying = new AtomicBoolean(false);
     private final AtomicBoolean mCompleted = new AtomicBoolean(false);
     private final AtomicInteger mBadAttempts = new AtomicInteger(0);
+    private final AtomicInteger mBadPinAttempts = new AtomicInteger(0);
     private final Set<Socket> mActiveSockets = Collections.newSetFromMap(new ConcurrentHashMap<Socket, Boolean>());
 
     private volatile ServerSocket mServerSocket;
@@ -96,6 +131,11 @@ public final class LanCookieServer {
     private Thread mAcceptThread;
 
     public LanCookieServer(InetAddress bindAddress, String displayHost, String token,
+                           Listener listener, CookieVerifier verifier) {
+        this(bindAddress, displayHost, token, generatePin(), listener, verifier);
+    }
+
+    public LanCookieServer(InetAddress bindAddress, String displayHost, String token, String pin,
                            Listener listener, CookieVerifier verifier) {
         if (bindAddress == null || displayHost == null || displayHost.isEmpty()) {
             throw new IllegalArgumentException("绑定地址为空");
@@ -109,8 +149,21 @@ public final class LanCookieServer {
         mBindAddress = bindAddress;
         mDisplayHost = displayHost;
         mToken = token;
+        mPin = (pin == null || pin.trim().isEmpty()) ? generatePin() : pin.trim();
         mListener = listener;
         mVerifier = verifier;
+    }
+
+    public static String generatePin() {
+        return String.format(Locale.US, "%06d", PIN_RNG.nextInt(1_000_000));
+    }
+
+    public String getPin() {
+        return mPin;
+    }
+
+    public String getFormattedPin() {
+        return mPin.length() == 6 ? (mPin.substring(0, 3) + " " + mPin.substring(3)) : mPin;
     }
 
     public void start() throws IOException {
@@ -231,6 +284,11 @@ public final class LanCookieServer {
                 return;
             }
 
+            if ("POST".equals(req.method) && "/api/sync".equals(req.path)) {
+                handleAppSync(in, out, req, deadlineNs);
+                return;
+            }
+
             if (!checkToken(req)) {
                 int bad = mBadAttempts.incrementAndGet();
                 sendText(out, 403, "text/plain; charset=utf-8", "配对令牌无效或已过期，请重新扫码");
@@ -333,6 +391,147 @@ public final class LanCookieServer {
             }
         } finally {
             mVerifying.set(false);
+        }
+    }
+
+    /** 手机端「腕上音符」直连同步接口：支持二维码 Token 或 6 位配对码（严格 5 次错误锁定） */
+    private void handleAppSync(InputStream in, OutputStream out, HttpRequest req, long deadlineNs)
+            throws IOException {
+        String headerToken = req.headers.get("x-pair-token");
+        String headerPin = req.headers.get("x-pair-pin");
+        if (headerToken != null && !headerToken.trim().isEmpty()) {
+            if (!BridgeToken.matches(mToken, headerToken.trim())) {
+                int bad = mBadAttempts.incrementAndGet();
+                sendJson(out, 403, errorJson("配对二维码已失效，请在手表刷新后重扫"));
+                if (bad >= MAX_BAD_TOKEN_ATTEMPTS) {
+                    stop("异常请求过多，已自动关闭");
+                }
+                return;
+            }
+        } else if (headerPin != null && !headerPin.trim().isEmpty()) {
+            String normalizedPin = headerPin.replaceAll("\\s+", "");
+            if (!BridgeToken.matches(mPin, normalizedPin)) {
+                int badPin = mBadPinAttempts.incrementAndGet();
+                int left = Math.max(0, MAX_BAD_PIN_ATTEMPTS - badPin);
+                if (left == 0) {
+                    sendJson(out, 403, errorJson("配对码错误次数过多，手表已关闭配对通道"));
+                    stop("配对码错误次数过多，已自动关闭");
+                } else {
+                    sendJson(out, 403, errorJson("配对码不正确（还剩 " + left + " 次机会）"));
+                }
+                return;
+            }
+        } else {
+            sendJson(out, 403, errorJson("缺少配对凭据"));
+            return;
+        }
+
+        if (mCompleted.get()) {
+            sendJson(out, 409, errorJson("本次配对已完成，请查看手表"));
+            return;
+        }
+        String clHeader = req.headers.get("content-length");
+        int contentLength;
+        try {
+            contentLength = clHeader == null ? -1 : Integer.parseInt(clHeader.trim());
+        } catch (NumberFormatException e) {
+            contentLength = -1;
+        }
+        if (contentLength <= 0) {
+            sendJson(out, 400, errorJson("同步内容为空"));
+            return;
+        }
+        if (contentLength > MAX_BODY_BYTES) {
+            throw new PayloadTooLargeException();
+        }
+        byte[] bodyBytes = readExact(in, contentLength, deadlineNs);
+        if (bodyBytes == null) {
+            sendJson(out, 400, errorJson("读取同步内容不完整，请重试"));
+            return;
+        }
+        String raw = new String(bodyBytes, StandardCharsets.UTF_8);
+        String cookieRaw = raw;
+        SyncedImCreds syncedCreds = null;
+        try {
+            JsonElement el = JsonParser.parseString(raw);
+            if (el != null && el.isJsonObject()) {
+                JsonObject obj = el.getAsJsonObject();
+                if (obj.has("cookie") && obj.get("cookie").isJsonPrimitive()) {
+                    cookieRaw = obj.get("cookie").getAsString();
+                }
+                if (obj.has("imCreds") && obj.get("imCreds").isJsonObject()) {
+                    JsonObject c = obj.getAsJsonObject("imCreds");
+                    SyncedImCreds cand = new SyncedImCreds(
+                            optJsonStr(c, "ecPrivateKey"),
+                            optJsonStr(c, "ticket"),
+                            optJsonStr(c, "tsSign"),
+                            optJsonStr(c, "clientCert"),
+                            optJsonStr(c, "serverCert"));
+                    if (cand.complete()) syncedCreds = cand;
+                }
+            }
+        } catch (Exception ignored) {
+            // 兼容纯文本 Cookie 载荷
+        }
+
+        CookiePasteParser.ParseResult parsed = CookiePasteParser.parse(cookieRaw);
+        if (!parsed.ok) {
+            sendJson(out, 400, errorJson(parsed.errorMessage));
+            return;
+        }
+        if (!mVerifying.compareAndSet(false, true)) {
+            sendJson(out, 409, errorJson("手表正在验证上一条同步请求，请稍候"));
+            return;
+        }
+        try {
+            AppLog.i(TAG, "收到手机端同步登录请求 字段数=" + parsed.keyCount
+                    + " 含IM凭证=" + (syncedCreds != null));
+            if (mListener != null) mListener.onVerifying(parsed.keyCount);
+            VerifyOutcome outcome;
+            try {
+                outcome = mVerifier.verify(parsed);
+            } catch (Throwable t) {
+                outcome = VerifyOutcome.failure("验证出错: " + t.getClass().getSimpleName());
+            }
+            if (outcome == null || !outcome.ok) {
+                String msg = outcome == null ? "会话无效或已过期" : outcome.errorMessage;
+                if (mListener != null) mListener.onVerifyFailed(msg);
+                sendJson(out, 422, errorJson(msg));
+                return;
+            }
+            if (mCompleted.compareAndSet(false, true)) {
+                JsonObject okJson = new JsonObject();
+                okJson.addProperty("ok", true);
+                okJson.addProperty("keyCount", parsed.keyCount);
+                okJson.addProperty("syncedIm", syncedCreds != null);
+                sendJson(out, 200, okJson);
+                if (mListener instanceof SyncListener) {
+                    ((SyncListener) mListener).onVerifiedWithCreds(
+                            parsed.cookieHeader, parsed.keyCount, syncedCreds);
+                } else if (mListener != null) {
+                    mListener.onVerified(parsed.cookieHeader, parsed.keyCount);
+                }
+                new Thread(new Runnable() {
+                    @Override
+                    public void run() {
+                        try { Thread.sleep(150); } catch (InterruptedException ignored) {}
+                        stop("已完成");
+                    }
+                }, "lan-sync-close").start();
+            } else {
+                sendJson(out, 409, errorJson("本次配对已完成"));
+            }
+        } finally {
+            mVerifying.set(false);
+        }
+    }
+
+    private static String optJsonStr(JsonObject obj, String key) {
+        if (obj == null || !obj.has(key) || obj.get(key).isJsonNull()) return "";
+        try {
+            return obj.get(key).getAsString();
+        } catch (Exception e) {
+            return "";
         }
     }
 

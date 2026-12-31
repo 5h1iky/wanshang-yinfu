@@ -66,7 +66,6 @@ final class FeedInteractionController {
         video.diggCount += target ? 1 : -1;
         if (video.diggCount < 0) video.diggCount = 0;
         FeedAdapter.bindActions(holder, video);
-        animateBounce(holder.mIvLike, target ? 1.32f : 0.88f, false);
         AppLog.i(TAG, "点赞 " + (target ? "+1" : "取消") + " aweme=" + video.awemeId);
         dispatchAction("like", video, holder, target, true);
     }
@@ -80,7 +79,6 @@ final class FeedInteractionController {
         if (actionBusy("collect", video.awemeId)) return;
         video.collected = target;
         FeedAdapter.bindActions(holder, video);
-        animateBounce(holder.mIvCollect, target ? 1.28f : 0.9f, target);
         AppLog.i(TAG, "收藏 " + (target ? "收藏" : "取消") + " aweme=" + video.awemeId);
         dispatchAction("collect", video, holder, target, false);
     }
@@ -127,32 +125,6 @@ final class FeedInteractionController {
         it.putExtra(UserActivity.EXTRA_NAME, video.authorName);
         mActivity.startActivity(it);
         AppLog.i(TAG, "进入作者主页");
-    }
-
-    /** 点赞/收藏轻量弹性回弹反馈 */
-    private void animateBounce(final View v, final float peakScale, final boolean twist) {
-        if (v == null || !Settings.animationsEnabled(mActivity)) return;
-        v.animate().cancel();
-        v.setRotation(0f);
-        v.animate()
-                .scaleX(peakScale)
-                .scaleY(peakScale)
-                .rotation(twist ? 14f : 0f)
-                .setDuration(110)
-                .withEndAction(new Runnable() {
-                    @Override public void run() {
-                        v.animate()
-                                .scaleX(0.94f)
-                                .scaleY(0.94f)
-                                .rotation(0f)
-                                .setDuration(90)
-                                .withEndAction(new Runnable() {
-                                    @Override public void run() {
-                                        v.animate().scaleX(1f).scaleY(1f).setDuration(80).start();
-                                    }
-                                }).start();
-                    }
-                }).start();
     }
 
     void onResume() {

@@ -52,6 +52,11 @@ final class DouyinFeedParser {
             comment = DouyinJson.optLong(stats, "comment_count");
             collect = DouyinJson.optLong(stats, "collect_count");
         }
+        int awemeType = DouyinJson.optInt(item, "aweme_type");
+        int mediaType = DouyinJson.optInt(item, "media_type");
+        ArrayList<String> photoUrls = parsePhotoImages(item);
+        String musicUrl = parseMusicUrl(item);
+
         String playUrl = "";
         String coverUrl = "";
         long durationMs = 0L;
@@ -67,14 +72,83 @@ final class DouyinFeedParser {
         }
         if (durationMs <= 0) durationMs = DouyinJson.optLong(item, "duration");
         if (durationMs > 0 && durationMs < 1000L) durationMs *= 1000L;
-        if (playUrl.isEmpty()) return null;
+        if (coverUrl.isEmpty() && !photoUrls.isEmpty()) {
+            coverUrl = photoUrls.get(0);
+        }
+        boolean isPhoto = !photoUrls.isEmpty()
+                && (awemeType == 68 || awemeType == 2 || awemeType == 150
+                || mediaType == 2 || playUrl.isEmpty());
+        if (playUrl.isEmpty() && !isPhoto) return null;
+
         FeedVideo v = new FeedVideo(title, playUrl, coverUrl, awemeId, author, digg, comment, collect);
         v.authorSecUid = authorSecUid;
         v.authorAvatar = authorAvatar;
         v.durationMs = durationMs;
         v.liked = DouyinJson.optLong(item, "user_digged") == 1;
         v.collected = DouyinJson.optLong(item, "collect_stat") == 1;
+        v.isPhotoPost = isPhoto;
+        if (isPhoto) {
+            v.imageUrls.addAll(photoUrls);
+            v.musicUrl = musicUrl;
+        }
+        JsonObject mix = DouyinJson.objOf(item, "mix_info");
+        if (mix != null) {
+            v.mixId = DouyinJson.firstString(mix, "mix_id", "id");
+            v.mixName = DouyinJson.firstString(mix, "mix_name", "name");
+            JsonObject statis = DouyinJson.objOf(mix, "statis");
+            if (statis != null) {
+                v.mixEpisode = (int) DouyinJson.firstLong(statis, "current_episode");
+                v.mixTotal = (int) DouyinJson.firstLong(statis,
+                        "updated_to_episode", "has_updated_episode", "current_episode");
+            }
+        }
         return v;
+    }
+
+    /** 解析图文作品的高清图集列表（兼容 images / image_list / image_post_info 与 download_url_list 数组） */
+    private static ArrayList<String> parsePhotoImages(JsonObject item) {
+        ArrayList<String> out = new ArrayList<>();
+        JsonArray imgs = DouyinJson.arrOf(item, "images");
+        if (imgs == null || imgs.size() == 0) imgs = DouyinJson.arrOf(item, "image_list");
+        if (imgs == null || imgs.size() == 0) {
+            JsonObject info = DouyinJson.objOf(item, "image_post_info");
+            if (info != null) imgs = DouyinJson.arrOf(info, "images");
+        }
+        if (imgs == null) return out;
+        for (JsonElement el : imgs) {
+            if (el == null || !el.isJsonObject()) continue;
+            JsonObject img = el.getAsJsonObject();
+            String url = DouyinDomainParser.pickCompatibleImageUrl(img);
+            if (url.isEmpty()) {
+                url = DouyinDomainParser.pickCompatibleImageUrlFromArray(
+                        DouyinJson.arrOf(img, "download_url_list"));
+            }
+            if (url.isEmpty()) {
+                url = DouyinDomainParser.pickCompatibleImageUrl(DouyinJson.objOf(img, "display_image"));
+            }
+            if (!url.isEmpty() && !out.contains(url)) out.add(url);
+        }
+        return out;
+    }
+
+    /** 解析图文作品的背景音乐播放地址 */
+    private static String parseMusicUrl(JsonObject item) {
+        JsonObject music = DouyinJson.objOf(item, "music");
+        if (music == null) return "";
+        JsonObject play = DouyinJson.objOf(music, "play_url");
+        if (play == null) return "";
+        JsonArray list = DouyinJson.arrOf(play, "url_list");
+        if (list != null) {
+            for (JsonElement el : list) {
+                if (el == null || !el.isJsonPrimitive()) continue;
+                String u = el.getAsString().trim();
+                if (u.startsWith("http://")) u = "https://" + u.substring(7);
+                if (u.startsWith("https://")) return u;
+            }
+        }
+        String uri = DouyinJson.optString(play, "uri");
+        if (uri.startsWith("http://")) uri = "https://" + uri.substring(7);
+        return uri.startsWith("https://") ? uri : "";
     }
 
     /** 按画质偏好计算档位优先级：0=省流量(540p) / 1=平衡(720p) / 2=清晰(1080p) */

@@ -87,6 +87,45 @@ public final class DouyinApi {
         public boolean hls = true;
     }
 
+    /** 抖音热搜词条 */
+    public static class HotSearchItem {
+        public String word = "";
+        public long hotValue;
+        public int label;
+        public int position;
+    }
+
+    /** 作者合集摘要 */
+    public static class MixInfo implements java.io.Serializable {
+        private static final long serialVersionUID = 1L;
+        public String mixId = "", mixName = "", desc = "", coverUrl = "";
+        public int episodeCount;
+        public long playCount;
+    }
+
+    /** 频道分区配置 */
+    public static final class ChannelOption {
+        public final String tagId;
+        public final String name;
+        public final String sub;
+
+        public ChannelOption(String tagId, String name, String sub) {
+            this.tagId = tagId;
+            this.name = name;
+            this.sub = sub;
+        }
+    }
+
+    /** 刷视频频道分区预设（与抖音 Web 端频道 tag_id 对齐） */
+    public static final ChannelOption[] CHANNELS = {
+            new ChannelOption("300205", "游戏", "主机/手游"),
+            new ChannelOption("300206", "二次元", "番剧/漫剪"),
+            new ChannelOption("300209", "音乐", "现场/翻唱"),
+            new ChannelOption("300204", "美食", "探店/教程"),
+            new ChannelOption("300203", "知识", "科普/数码"),
+            new ChannelOption("300207", "体育", "赛事/运动")
+    };
+
     /** 作者主页头部资料 */
     public static class UserInfo {
         public String nickname = "";
@@ -189,7 +228,129 @@ public final class DouyinApi {
         return list;
     }
 
-    /** 按 aweme_id 获取单条作品详情与最新可播地址 */
+    /** 拉取已关注博主的最新动态视频流（纯只读） */
+    public PageResult<FeedVideo> fetchFollowFeed(long cursor) throws IOException {
+        mTransport.ensureTtwid();
+        Map<String, String> p = DouyinTransport.baseDeviceParams(
+                DouyinTransport.VER_COMMON_CODE, DouyinTransport.VER_COMMON_NAME);
+        p.put("cursor", String.valueOf(Math.max(0L, cursor)));
+        p.put("level", "1");
+        p.put("count", "15");
+        p.put("pull_type", cursor > 0 ? "2" : "1");
+        p.put("refresh_type", "1");
+        String query = mTransport.joinAndSign(p);
+        String body = fetchWithWebSignFallback(
+                "https://www.douyin.com/aweme/v1/web/follow/feed/",
+                query, "https://www.douyin.com/follow", "关注动态");
+        JsonObject root = JsonParser.parseString(body).getAsJsonObject();
+        int code = DouyinJson.optInt(root, "status_code");
+        if (code == 8 || code == 2154) {
+            throw new IOException("登录状态已失效，请重新扫码登录");
+        }
+        List<FeedVideo> list = DouyinDomainParser.parseFollowFeed(root);
+        return DouyinFeedParser.pageFromResponse(root, cursor, list, "", "cursor", "max_cursor");
+    }
+
+    /** 拉取指定频道分区的推荐视频流 */
+    public List<FeedVideo> fetchChannelFeed(String tagId, int count) throws IOException {
+        mTransport.ensureTtwid();
+        mRefreshIndex++;
+        Map<String, String> p = DouyinTransport.baseDeviceParams(
+                DouyinTransport.VER_COMMON_CODE, DouyinTransport.VER_COMMON_NAME);
+        p.put("tag_id", tagId == null ? "" : tagId);
+        p.put("count", String.valueOf(Math.max(6, Math.min(count, 20))));
+        p.put("refresh_index", String.valueOf(mRefreshIndex));
+        p.put("video_type_select", "1");
+        p.put("share_aweme_id", "");
+        String body = mTransport.getRaw(
+                "https://www.douyin.com/aweme/v1/web/channel/feed/?" + mTransport.joinAndSign(p),
+                "https://www.douyin.com/channel/" + safePathSegment(tagId),
+                Collections.<String, String>emptyMap());
+        List<FeedVideo> list = parseFeed(body);
+        if (list.isEmpty()) {
+            throw new IOException("该频道暂时没有拉到视频，稍后再试");
+        }
+        return list;
+    }
+
+    /** 拉取当前视频的相似推荐视频流 */
+    public List<FeedVideo> fetchRelatedVideos(String awemeId, int count) throws IOException {
+        mTransport.ensureTtwid();
+        Map<String, String> p = DouyinTransport.baseDeviceParams(
+                DouyinTransport.VER_COMMON_CODE, DouyinTransport.VER_COMMON_NAME);
+        p.put("aweme_id", awemeId == null ? "" : awemeId);
+        p.put("count", String.valueOf(Math.max(6, Math.min(count, 20))));
+        p.put("filterGids", "");
+        p.put("awemePcRecRawData", "{\"is_client\":false}");
+        String body = fetchWithWebSignFallback(
+                "https://www.douyin.com/aweme/v1/web/aweme/related/",
+                mTransport.joinAndSign(p),
+                "https://www.douyin.com/video/" + safePathSegment(awemeId),
+                "相似推荐");
+        return parseFeed(body);
+    }
+
+    /** 拉取抖音实时热搜榜（无需登录亦可读取） */
+    public List<HotSearchItem> fetchHotSearch() throws IOException {
+        mTransport.ensureTtwid();
+        Map<String, String> p = DouyinTransport.baseDeviceParams(
+                DouyinTransport.VER_COMMON_CODE, DouyinTransport.VER_COMMON_NAME);
+        p.put("board_type", "0");
+        p.put("channel_list", "");
+        p.put("detail_list", "1");
+        JsonObject root = mTransport.getJson("/aweme/v1/web/hot/search/list/",
+                mTransport.joinAndSign(p), "https://www.douyin.com/hot", "热搜榜");
+        return DouyinDomainParser.parseHotSearch(root);
+    }
+
+    /** 拉取搜索输入联想词 */
+    public List<String> fetchSearchSuggest(String keyword) throws IOException {
+        if (keyword == null || keyword.trim().isEmpty()) return Collections.emptyList();
+        mTransport.ensureTtwid();
+        Map<String, String> p = DouyinTransport.baseDeviceParams(
+                DouyinTransport.VER_COMMON_CODE, DouyinTransport.VER_COMMON_NAME);
+        p.put("keyword", keyword.trim());
+        p.put("from_group_id", "");
+        JsonObject root = mTransport.getJson("/aweme/v1/web/search/sug/",
+                mTransport.joinAndSign(p), "https://www.douyin.com/", "搜索联想");
+        return DouyinDomainParser.parseSearchSuggest(root);
+    }
+
+    /** 拉取作者主页合集列表 */
+    public PageResult<MixInfo> fetchUserMixes(String secUid, long cursor) throws IOException {
+        mTransport.ensureTtwid();
+        Map<String, String> p = DouyinTransport.baseDeviceParams(
+                DouyinTransport.VER_COMMON_CODE, DouyinTransport.VER_COMMON_NAME);
+        p.put("sec_user_id", secUid == null ? "" : secUid);
+        p.put("count", "20");
+        p.put("cursor", String.valueOf(Math.max(0L, cursor)));
+        String body = fetchWithWebSignFallback(
+                "https://www.douyin.com/aweme/v1/web/mix/list/",
+                mTransport.joinAndSign(p),
+                "https://www.douyin.com/user/" + safePathSegment(secUid),
+                "作者合集");
+        JsonObject root = JsonParser.parseString(body).getAsJsonObject();
+        return DouyinFeedParser.pageFromResponse(root, cursor,
+                DouyinDomainParser.parseMixList(root), "", "cursor", "max_cursor");
+    }
+
+    /** 拉取指定合集内的剧集视频列表 */
+    public PageResult<FeedVideo> fetchMixEpisodes(String mixId, long cursor) throws IOException {
+        mTransport.ensureTtwid();
+        Map<String, String> p = DouyinTransport.baseDeviceParams(
+                DouyinTransport.VER_COMMON_CODE, DouyinTransport.VER_COMMON_NAME);
+        p.put("mix_id", mixId == null ? "" : mixId);
+        p.put("count", "20");
+        p.put("cursor", String.valueOf(Math.max(0L, cursor)));
+        String body = fetchWithWebSignFallback(
+                "https://www.douyin.com/aweme/v1/web/mix/aweme/",
+                mTransport.joinAndSign(p),
+                "https://www.douyin.com/",
+                "合集剧集");
+        JsonObject root = JsonParser.parseString(body).getAsJsonObject();
+        return DouyinFeedParser.pageFromResponse(root, cursor, parseFeed(body), "",
+                "cursor", "max_cursor");
+    }
     public FeedVideo fetchDetail(String awemeId) throws IOException {
         mTransport.ensureTtwid();
         Map<String, String> p = DouyinTransport.baseDeviceParams(

@@ -61,6 +61,10 @@ public class TikTokView extends FrameLayout implements IControlComponent {
         void onLongPressSpeed(boolean active);
     }
 
+    public interface OnDoubleTapLike {
+        void onDoubleTapLike();
+    }
+
     private final ImageView thumb;
     private ControlWrapper mControlWrapper;
     private final int mScaledTouchSlop;
@@ -71,6 +75,7 @@ public class TikTokView extends FrameLayout implements IControlComponent {
     private View mBottomScrim;
     private View mTopBar;
     private View mBackBtn;
+    private TextView mSourceBadge;
     private TextView mSpeedBtn;
     private View mCleanBtn;
     private View mPlayToggle;
@@ -90,6 +95,7 @@ public class TikTokView extends FrameLayout implements IControlComponent {
     private OnBackClick mBackClick;
     private OnRetryClick mRetryClick;
     private OnSpeedChange mSpeedChange;
+    private OnDoubleTapLike mDoubleTapLike;
 
     private boolean mFullscreen;
     private boolean mPanelVisible;
@@ -143,6 +149,7 @@ public class TikTokView extends FrameLayout implements IControlComponent {
         mBottomScrim = findViewById(R.id.v_bottom_scrim);
         mTopBar = findViewById(R.id.ll_feed_top_bar);
         mBackBtn = findViewById(R.id.btn_feed_back);
+        mSourceBadge = findViewById(R.id.tv_feed_source_badge);
         mSpeedBtn = findViewById(R.id.btn_feed_speed);
         mCleanBtn = findViewById(R.id.btn_feed_clean);
         mPlayToggle = findViewById(R.id.fl_play_toggle);
@@ -278,10 +285,17 @@ public class TikTokView extends FrameLayout implements IControlComponent {
 
                     @Override
                     public boolean onDoubleTap(@NonNull MotionEvent e) {
+                        int w = getWidth();
+                        float x = e.getX();
+                        if (w > 0 && x >= w * 0.25f && x <= w * 0.75f) {
+                            if (mDoubleTapLike != null) mDoubleTapLike.onDoubleTapLike();
+                            showSeekFeedback("♥ 点赞");
+                            return true;
+                        }
                         if (mControlWrapper == null) return true;
                         long duration = mControlWrapper.getDuration();
                         if (duration <= 0) return true;
-                        boolean forward = e.getX() >= getWidth() / 2f;
+                        boolean forward = x >= w / 2f;
                         long target = mControlWrapper.getCurrentPosition()
                                 + (forward ? SEEK_STEP_MS : -SEEK_STEP_MS);
                         if (target < 0) target = 0;
@@ -348,6 +362,20 @@ public class TikTokView extends FrameLayout implements IControlComponent {
 
     public void setOnSpeedChangeListener(OnSpeedChange l) {
         mSpeedChange = l;
+    }
+
+    public void setOnDoubleTapLikeListener(OnDoubleTapLike l) {
+        mDoubleTapLike = l;
+    }
+
+    public void setSourceBadge(@Nullable String label) {
+        if (mSourceBadge == null) return;
+        if (label == null || label.trim().isEmpty()) {
+            mSourceBadge.setVisibility(GONE);
+        } else {
+            mSourceBadge.setText(label.trim());
+            mSourceBadge.setVisibility(VISIBLE);
+        }
     }
 
     public void setFullscreenState(boolean fullscreen) {

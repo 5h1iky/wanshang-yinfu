@@ -175,6 +175,13 @@ public class UiActivity extends AppCompatActivity {
         return true;
     }
 
+    /** 运行期动态开关全局右滑返回（例如图文横滑翻图期临时停用，回到普通视频后恢复）。 */
+    public final void setRuntimeSwipeBackEnabled(boolean enabled) {
+        if (mSwipeBack != null) {
+            mSwipeBack.setSwipeEnabled(enabled && enableSwipeBack() && Settings.swipeBackEnabled(this));
+        }
+    }
+
     /** 子类覆写：是否允许套用手机端手表预览框。 */
     protected boolean allowWatchPreview() {
         return true;
@@ -360,6 +367,7 @@ public class UiActivity extends AppCompatActivity {
                                            @androidx.annotation.NonNull int[] grantResults) {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults);
         CommentImageSaver.onRequestPermissionsResult(requestCode, grantResults);
+        VideoSaver.onRequestPermissionsResult(requestCode, grantResults);
     }
 
     @Override
