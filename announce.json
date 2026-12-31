@@ -10,10 +10,10 @@
     "enabled": "false 时整条忽略（留空模板用）"
   },
   "enabled": true,
-  "id": "2027-01-01-01",
-  "level": "info",
-  "title": "0.9.6fix2 已发布",
-  "text": "- 修复国内直连环境下检查更新提示暂时无法检查的问题\n- 新增应用内下载防熄屏与断点续传，熄屏锁屏不再中断\n- 内核版登录页全面接入内置 GeckoView，老旧系统 WebView 也可正常登录\n- 优化了使用体验，建议从官方 GitHub 下载最新版本",
+  "id": "2027-01-01-02",
+  "level": "warn",
+  "title": "0.9.6fix2 已发布 · 官方下载提醒",
+  "text": "- 近期本项目被部分下载站采集了 APK，各位从下载站下载的可以通过下方按钮通过官方 GitHub 链接下载最新版本\n- 另下载站的老版本存在体验 bug 以及第三方修改风险，建议各位下载官方版本\n- 0.9.6fix2 更新：修复国内直连无法检查更新；新增下载防熄屏与断点续传；内核版登录页接入内置 GeckoView；优化了使用体验",
   "link": "https://github.com/5h1iky/wanshang-yinfu/releases/tag/v0.9.6fix2",
   "showUntil": 0
 }
