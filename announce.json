@@ -10,10 +10,10 @@
     "enabled": "false 时整条忽略（留空模板用）"
   },
   "enabled": true,
-  "id": "2026-12-31-01",
+  "id": "2026-12-27-02",
   "level": "info",
-  "title": "0.9.5fix2 已发布",
-  "text": "紧急修复 0.9.5fix1 网页扫码登录后无响应的问题，并适当放宽多处可能误伤抖音 CDN 切换的过严网络白名单，提升登录、看图保存与视频播放兼容性。本次同步提供 webview 正式版与 kernel 内核版（实验性），同签名覆盖安装保留登录。",
-  "link": "https://github.com/5h1iky/wanshang-yinfu/releases/tag/v0.9.5fix2",
+  "title": "0.9.5fix1 已发布",
+  "text": "全面完成安全与稳定性加固：强化本地代理令牌鉴权、HTTPS 与图床/脚本白名单及流式图片校验；修复低内存与弱网下的页面崩溃、卡顿、内存占用及私信/直播边界问题，修复版本升级检测。本次同步发布内置内核版（实验性）供老旧系统 WebView 兼容尝鲜，日常仍推荐 webview 正式版，覆盖安装保留登录。",
+  "link": "https://github.com/5h1iky/wanshang-yinfu/releases/tag/v0.9.5fix1",
   "showUntil": 0
 }

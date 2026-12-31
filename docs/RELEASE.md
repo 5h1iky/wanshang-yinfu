@@ -1,12 +1,15 @@
 # 腕上音符（dywatch）标准发版流程
 
-本文档沉淀腕上音符的完整发布 SOP，覆盖**前置准入、版本升级、自动化门禁、签名与完整性校验、真机冒烟、Git/Worktree 同步、GitHub Release 发布与回滚预案**，确保每个正式版本都可追溯、可复验、零调试残留。
+本文档沉淀腕上音符的完整发布 SOP，覆盖**前置准入、本地测试包与强制人工真机验收闸门、版本升级、自动化门禁、签名与完整性校验、Git/Worktree 同步、GitHub Release 发布与回滚预案**，确保每个正式版本都经过维护者本人实机通过、可追溯、可复验、零调试残留。
 
 ---
 
 ## 0. 发版前红线与准入条件
 
-1. **必须经维护者明确授权**：未确认发布前，不得提前修改 `versionCode` / `versionName`、上传 GitHub Release 或更新 `announce.json`（`releases/latest` 变动会立即触发全体老客户端的更新提示）。
+1. **强制「先测试、后发版」双阶段红线（不可跳过）**：
+   - **测试交付阶段（仅本地）**：任何代码修复或新功能完成后，必须先在本地通过自动化门禁并打出**本地签名测试 APK**，交付维护者本人在真实设备上完成端到端实测（登录/二维码全屏/核心改动路径）。**此阶段严禁修改线上 `announce.json`、严禁打 Git 标签、严禁推送发版提交、严禁创建 GitHub Release！**
+   - **正式发布阶段（仅授权后）**：只有在维护者完成实机测试并**明确、单独回复确认可以发版**（例如「测试通过，可以发版」）之后，才能执行版本递增、同步公告、提交打标推送、创建 GitHub Release 与刷新缓存。
+   - 维护者下达「修复某某问题」「适当放宽规则」「提交某个文档」等指令，**绝不等同于授权发版**；AI 助手或脚本严禁擅自跳步发版。
 2. **版本号与递增规则**：
    - `versionCode` 严格单调递增（每次发版 `+1`）。
    - `versionName` 采用 `X.Y.Z` 或热修 `X.Y.ZfixN`（自 `v0.9.5fix1` 起 `UpdateChecker.isNewer()` 按 `[major, minor, patch, fix]` 四元组比较，确保 `0.9.5 < 0.9.5fix1 < 0.9.5fix2 < 0.9.6`）。
@@ -29,7 +32,37 @@
 
 ---
 
-## 2. 递增版本与同步文档 / 公告
+## 2. 阶段 A：本地测试包构建与强制人工真机验收闸门（发版前必经）
+
+> **硬性阻断闸门**：未完成本节并获得维护者明确放行前，**禁止进入第 3 节及之后任何发版步骤**。
+
+1. **运行本地自动化检查并打出签名测试包**：
+   ```powershell
+   .\gradlew.bat `
+     :app:verifyCommentHygiene `
+     :app:testWebviewDebugUnitTest `
+     :app:testKernelDebugUnitTest `
+     :app:lintWebviewDebug `
+     :app:lintKernelDebug `
+     :app:assembleWebviewRelease `
+     :app:assembleKernelRelease `
+     --console=plain
+   ```
+   > 必须给维护者提供**签名 Release APK**（而非 Debug 包），确保与线上版本同包名同签名、可直接覆盖安装实测。
+2. **交付本地测试包路径并暂停等待**：
+   - 将本地产物路径（`app\build\outputs\apk\webview\release\...` 与按需提供的 `kernel` 包）及本次改动清单交付给维护者；
+   - **此时严禁推送版本标签、严禁创建 GitHub Release、严禁修改线上 `announce.json`**。
+3. **维护者真机核心验收清单**：
+   - 覆盖安装后主页版本号、启动、免责声明/公告与播放流畅无闪退；
+   - 若涉及登录链路：实测打开扫码页 **二维码自动全屏放大**、扫码确认后 **自动验证并跳入主界面**、杀进程重开仍保持登录态；
+   - 核验本次所有目标修复点或新功能均符合预期。
+4. **明确放行指令**：
+   - 若测试发现问题：回到开发修复并重新交付本地测试包，继续停留在阶段 A；
+   - 若维护者明确回复「测试通过，可以发版」：进入第 3 节（阶段 B：正式发版）。
+
+---
+
+## 3. 阶段 B：递增版本与同步文档 / 公告（仅人工验收通过后执行）
 
 1. **升级版本号**：编辑 `app/build.gradle`，递增 `versionCode` 并更新 `versionName`。
 2. **更新变更日志**：在 `CHANGELOG.md` 顶部新增 `## [X.Y.Z] - YYYY-MM-DD` 章节（按 `Added` / `Security` / `Fixed` / `Changed` 分类）。
@@ -46,7 +79,7 @@
 
 ---
 
-## 3. 运行全量自动化门禁
+## 4. 正式发版前复跑全量自动化门禁
 
 在主仓库根目录 `D:\dev\dywatch` 执行一次性全量构建与检查：
 
@@ -70,9 +103,9 @@
 
 ---
 
-## 4. 校验签名包完整性与清单卫生
+## 5. 校验签名包完整性与清单卫生
 
-### 4.1 校验 APK 零 `.so`、SHA-256 与签名证书指纹
+### 5.1 校验 APK 零 `.so`、SHA-256 与签名证书指纹
 
 ```powershell
 $ver = 'X.Y.Z'
@@ -84,14 +117,14 @@ powershell -ExecutionPolicy Bypass -File scripts\release-verify.ps1 -ApkPath $kn
   -OutFile "app\build\outputs\apk\kernel\release\SHA256SUMS.txt"
 ```
 
-### 4.2 核验 `kernel` 正式包清单零调试组件
+### 5.2 核验 `kernel` 正式包清单零调试组件
 
 ```powershell
 aapt2 dump xmltree $knApk --file AndroidManifest.xml | Select-String 'KernelTestReceiver|KERNEL_TEST'
 # 必须无任何输出（命中数 = 0）
 ```
 
-### 4.3 生成合并 `SHA256SUMS.txt`
+### 5.3 生成合并 `SHA256SUMS.txt`
 
 当同时发布 `webview` 与 `kernel` 双变体时，将两者哈希合并到同一份标准 GNU `sha256sum` 格式文件（每行 `<小写SHA256>  <文件名>`，末尾附官方证书指纹注释），确保用户可直接执行 `sha256sum -c SHA256SUMS.txt` 验证：
 
@@ -105,7 +138,7 @@ aapt2 dump xmltree $knApk --file AndroidManifest.xml | Select-String 'KernelTest
 
 ---
 
-## 5. 真机签名包冒烟与覆盖升级验证
+## 6. 最终发布包真机冒烟与覆盖升级复核
 
 > 必须安装**最终签名的 Release APK** 实测，严禁用 Debug 包替代发版验收。
 
@@ -122,7 +155,7 @@ aapt2 dump xmltree $knApk --file AndroidManifest.xml | Select-String 'KernelTest
 
 ---
 
-## 6. Git 提交、打标、推送与 Worktree 同步
+## 7. Git 提交、打标、推送与 Worktree 同步
 
 1. **核查工作区**：运行 `git status --short`，确认无未跟踪的敏感文件、临时日志或构建残留。
 2. **提交与打标**：
@@ -144,7 +177,7 @@ aapt2 dump xmltree $knApk --file AndroidManifest.xml | Select-String 'KernelTest
 
 ---
 
-## 7. 创建 GitHub Release 与刷新公告缓存
+## 8. 创建 GitHub Release 与刷新公告缓存
 
 ### 方式 A：本地通过 `gh` CLI 直接发布（推荐，附带双变体签名包）
 
@@ -182,7 +215,7 @@ https://purge.jsdelivr.net/gh/5h1iky/wanshang-yinfu@main/announce.json
 
 ---
 
-## 8. 伴随归档与异常回滚预案
+## 9. 伴随归档与异常回滚预案
 
 1. **同步本地研发文档**：更新伴随工作区 `记忆文档.md`（当前基线表、版本号、最新提交与产物大小）和 `工作日志.md`（改动摘要、验证证据与 Release 地址）。
 2. **线上阻塞故障应急**：
