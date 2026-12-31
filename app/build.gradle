@@ -18,8 +18,8 @@ android {
         applicationId 'com.dywatch.app'
         minSdk 21
         targetSdk 36
-        versionCode 22
-        versionName '0.9.6'
+        versionCode 23
+        versionName '0.9.6fix1'
     }
 
     // 双内核变体（同包名、同签名，支持互相覆盖升级并保留登录态）：
