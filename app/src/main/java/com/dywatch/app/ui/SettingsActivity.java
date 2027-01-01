@@ -27,7 +27,8 @@ public class SettingsActivity extends UiActivity {
 
     private static final String[] SHAPE_NAMES = {"自动", "圆屏", "方屏"};
     private static final String[] QUALITY_NAMES = {"省流量", "平衡", "清晰"};
-    private static final String[] FEED_CROWN_NAMES = {"调音量", "切上下视频", "关闭"};
+    private static final String[] DECODER_NAMES = {"自动", "硬解优先", "软解优先", "系统原生"};
+    private static final String[] FEED_CROWN_NAMES = {"调音量", "切视频", "关闭"};
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -53,7 +54,7 @@ public class SettingsActivity extends UiActivity {
         // 手机端手表预览框开关（仅短边 > 640px 的手机/平板显示，真手表自动隐藏）
         if (UiScale.isPhoneHost(this)) {
             final int curPreset = Settings.watchPreviewPreset(this);
-            row("手表预览框（手机调试）", WatchPreviewSpec.byId(curPreset).displayName, new Runnable() {
+            row("手表预览框", WatchPreviewSpec.byId(curPreset).displayName, new Runnable() {
                 @Override public void run() {
                     int next = nextWatchPreviewPreset(curPreset);
                     Settings.setWatchPreviewPreset(SettingsActivity.this, next);
@@ -69,30 +70,29 @@ public class SettingsActivity extends UiActivity {
             @Override public void run() {
                 int next = (Settings.shapeMode(SettingsActivity.this) + 1) % 3;
                 Settings.setShapeMode(SettingsActivity.this, next);
-                toast("屏幕形状：" + SHAPE_NAMES[next]
-                        + (next == Settings.SHAPE_ROUND ? "（横向内缩防裁切）" : ""));
+                toast("屏幕形状：" + SHAPE_NAMES[next]);
                 recreate();
             }
         });
         addPaddingRow(true);
         addPaddingRow(false);
-        row("界面动画", Settings.animationsEnabled(this) ? "开启 · 转场与按压反馈" : "精简（关闭动画）",
+        row("界面动画", onOff(Settings.animationsEnabled(this)),
                 new Runnable() {
             @Override public void run() {
                 boolean v = !Settings.animationsEnabled(SettingsActivity.this);
                 Settings.setAnimationsEnabled(SettingsActivity.this, v);
-                toast("界面动画：" + (v ? "开启" : "精简"));
+                toast("界面动画：" + onOff(v));
                 buildRows();
             }
         });
 
         section("播放与交互");
         row("刷视频入口", Settings.directFeedMode(this)
-                ? "直达全屏连播" : "选片列表（推荐）", new Runnable() {
+                ? "全屏连播" : "选片列表", new Runnable() {
             @Override public void run() {
                 boolean v = !Settings.directFeedMode(SettingsActivity.this);
                 Settings.setDirectFeedMode(SettingsActivity.this, v);
-                toast("刷视频入口：" + (v ? "直达全屏连播" : "选片列表"));
+                toast("刷视频入口：" + (v ? "全屏连播" : "选片列表"));
                 buildRows();
             }
         });
@@ -113,7 +113,21 @@ public class SettingsActivity extends UiActivity {
                 buildRows();
             }
         });
-        row("右滑返回", onOff(Settings.swipeBackEnabled(this)) + " · 二级页任意处右滑退出", new Runnable() {
+        int decMode = Settings.decoderMode(this);
+        row("视频解码", DECODER_NAMES[decMode], new Runnable() {
+            @Override public void run() {
+                int next = (Settings.decoderMode(SettingsActivity.this) + 1) % DECODER_NAMES.length;
+                Settings.setDecoderMode(SettingsActivity.this, next);
+                if (next == Settings.DECODER_SOFTWARE
+                        && android.os.Build.VERSION.SDK_INT < android.os.Build.VERSION_CODES.M) {
+                    toast("软解优先（Android 5.x 不支持编码将自动回退）");
+                } else {
+                    toast("视频解码：" + DECODER_NAMES[next]);
+                }
+                buildRows();
+            }
+        });
+        row("右滑返回", onOff(Settings.swipeBackEnabled(this)), new Runnable() {
             @Override public void run() {
                 boolean v = !Settings.swipeBackEnabled(SettingsActivity.this);
                 Settings.setSwipeBackEnabled(SettingsActivity.this, v);
@@ -137,7 +151,7 @@ public class SettingsActivity extends UiActivity {
                 buildRows();
             }
         });
-        row("全屏手势", onOff(Settings.fullscreenGesture(this)) + " · 全屏双指缩放与拖动",
+        row("全屏手势", onOff(Settings.fullscreenGesture(this)),
                 new Runnable() {
             @Override public void run() {
                 boolean v = !Settings.fullscreenGesture(SettingsActivity.this);
@@ -146,8 +160,7 @@ public class SettingsActivity extends UiActivity {
                 buildRows();
             }
         });
-        row("表冠滚动", onOff(Settings.rotaryEnabled(this))
-                + (Settings.rotaryEnabled(this) ? "" : " · 默认关，防部分手表双重滚动"), new Runnable() {
+        row("表冠滚动", onOff(Settings.rotaryEnabled(this)), new Runnable() {
             @Override public void run() {
                 boolean v = !Settings.rotaryEnabled(SettingsActivity.this);
                 Settings.setRotaryEnabled(SettingsActivity.this, v);
@@ -157,7 +170,6 @@ public class SettingsActivity extends UiActivity {
         });
         // 表冠滚动开关作用于全站 RotaryScrollView 与 RotaryRecyclerView
         if (Settings.rotaryEnabled(this)) {
-            row("表冠生效页面", "主屏/设置/关于/更新 · 列表页", null);
             row("表冠灵敏度", sensitivityLabel(), new Runnable() {
                 @Override public void run() {
                     float v = nextSensitivity(Settings.rotarySensitivity(SettingsActivity.this));
@@ -190,7 +202,7 @@ public class SettingsActivity extends UiActivity {
         });
 
         section("存储与清理");
-        actionRow("清除「看过」记录", "重置推荐去重账本（可能再次刷到旧视频）", new Runnable() {
+        actionRow("清除「看过」记录", "重置推荐去重", new Runnable() {
             @Override public void run() {
                 DyDialog.show(SettingsActivity.this, new DyDialog.Opt()
                         .title("清除「看过」记录")
@@ -204,7 +216,7 @@ public class SettingsActivity extends UiActivity {
                         .negative("取消", null));
             }
         });
-        actionRow("清除浏览记录", "清掉「我的」页看过列表（不影响推荐去重）", new Runnable() {
+        actionRow("清除浏览记录", "清空本地历史", new Runnable() {
             @Override public void run() {
                 DyDialog.show(SettingsActivity.this, new DyDialog.Opt()
                         .title("清除浏览记录")
@@ -218,7 +230,7 @@ public class SettingsActivity extends UiActivity {
                         .negative("取消", null));
             }
         });
-        actionRow("重建私信补丁缓存", "内核过旧时会改写抖音私信脚本；改坏了点这里重来", new Runnable() {
+        actionRow("重建私信补丁缓存", "清理旧内核补丁", new Runnable() {
             @Override public void run() {
                 new Thread(new Runnable() {
                     @Override public void run() {
@@ -235,8 +247,7 @@ public class SettingsActivity extends UiActivity {
                 }, "settings-clear-jspatch").start();
             }
         });
-        mBrowserCacheRow = row("清理网页/内核缓存",
-                mBrowserCacheText + "（旧内核/网页缓存，不影响登录）", new Runnable() {
+        mBrowserCacheRow = row("清理网页/内核缓存", mBrowserCacheText, new Runnable() {
             @Override public void run() {
                 if (mCacheBusy) return;
                 mCacheBusy = true;
@@ -257,8 +268,7 @@ public class SettingsActivity extends UiActivity {
                 }, "settings-clear-browser").start();
             }
         });
-        mVideoCacheRow = row("清空视频缓存",
-                mVideoCacheText + "（正在播放的那条会重下）", new Runnable() {
+        mVideoCacheRow = row("清空视频缓存", mVideoCacheText, new Runnable() {
             @Override public void run() {
                 if (mCacheBusy) return;
                 mCacheBusy = true;
@@ -280,13 +290,10 @@ public class SettingsActivity extends UiActivity {
             }
         });
         section("诊断与关于");
-        // 0.9.1 新增：聊天通道（原生 API / WebView DOM 或 kernel 内置内核）。
-        // 默认走原生 API（更快、不依赖页面改版）；留这个开关是为了"某台设备/某个账号
-        // 新链路出问题时，用户点一下就能回到旧通道"，不用等下一版。
+        // 聊天通道（原生 API / 网页或内置内核备用通道）
         final boolean isKernelBuild = com.dywatch.app.kernel.KernelSeam.enabled();
-        final String compatChannelLabel = isKernelBuild ? "内置内核（兼容）" : "网页抓取（兼容）";
-        final String compatChannelShort = isKernelBuild ? "内置内核" : "网页抓取";
-        row("聊天通道", Settings.nativeChatEnabled(this) ? "原生 API（推荐）" : compatChannelLabel,
+        final String compatChannelShort = isKernelBuild ? "内置内核" : "网页通道";
+        row("聊天通道", Settings.nativeChatEnabled(this) ? "原生 API" : compatChannelShort,
                 new Runnable() {
             @Override public void run() {
                 boolean v = !Settings.nativeChatEnabled(SettingsActivity.this);
@@ -297,27 +304,29 @@ public class SettingsActivity extends UiActivity {
         });
         if (isKernelBuild) {
             row("内核互动（实验）", Settings.kernelInteractionEnabled(this)
-                    ? "优先 Gecko 内核" : "系统 WebView（推荐）", new Runnable() {
+                    ? "Gecko 内核" : "系统 WebView", new Runnable() {
                 @Override public void run() {
                     boolean v = !Settings.kernelInteractionEnabled(SettingsActivity.this);
                     Settings.setKernelInteractionEnabled(SettingsActivity.this, v);
-                    toast("内核点赞/收藏：" + (v ? "已开启" : "已关闭"));
+                    toast("内核互动：" + (v ? "Gecko 内核" : "系统 WebView"));
                     buildRows();
                 }
             });
         }
-        actionRow("检查更新", "查看公告与新版本下载地址", new Runnable() {
+        actionRow("检查更新", "公告与版本更新", new Runnable() {
             @Override public void run() {
                 startActivity(new android.content.Intent(SettingsActivity.this,
                         UpdateActivity.class));
             }
         });
-        actionRow("诊断日志", "WebView 版本 / 上次崩溃 / 最近运行记录", new Runnable() {
+        actionRow("诊断日志", "运行与崩溃记录", new Runnable() {
             @Override public void run() {
                 toast("正在整理诊断信息…");
                 new Thread(new Runnable() {
                     @Override public void run() {
                         final String body = "【WebView】" + webViewInfo()
+                                + "\n【解码】" + DECODER_NAMES[Settings.decoderMode(SettingsActivity.this)]
+                                + " · 最近 " + com.dywatch.app.player.DyPlayerFactory.lastDecoderSummary()
                                 + "\n【登录】" + (LoginManager.hasSession(SettingsActivity.this) ? "有会话" : "无")
                                 + " · IM凭证 " + com.dywatch.app.chat.api.ImCreds.load(SettingsActivity.this).describe()
                                 + "\n【屏幕】" + (Settings.isRound(SettingsActivity.this) ? "圆屏" : "方屏")
@@ -352,14 +361,14 @@ public class SettingsActivity extends UiActivity {
                 }, "settings-diag").start();
             }
         });
-        actionRow("关于腕上音符", "版本 / GitHub / 作者主页 / 免责声明", new Runnable() {
+        actionRow("关于腕上音符", "版本与项目信息", new Runnable() {
             @Override
             public void run() {
                 startActivity(new android.content.Intent(SettingsActivity.this,
                         AboutActivity.class));
             }
         });
-        actionRow("退出登录", "清除本机保存的会话", new Runnable() {
+        actionRow("退出登录", "清除本机登录态", new Runnable() {
             @Override public void run() {
                 DyDialog.show(SettingsActivity.this, new DyDialog.Opt()
                         .title("退出登录")
@@ -374,7 +383,7 @@ public class SettingsActivity extends UiActivity {
                         .negative("取消", null));
             }
         });
-        actionRow("恢复默认", "长按主屏标题 2.5 秒也可一键复位显示参数", new Runnable() {
+        actionRow("恢复默认", "重置全部设置", new Runnable() {
             @Override public void run() {
                 DyDialog.show(SettingsActivity.this, new DyDialog.Opt()
                         .title("恢复默认设置")
@@ -384,6 +393,7 @@ public class SettingsActivity extends UiActivity {
                                 Settings.resetDisplayDefaults(SettingsActivity.this);
                                 Settings.setWatchPreviewPreset(SettingsActivity.this, WatchPreviewSpec.PRESET_OFF);
                                 Settings.setQualityMode(SettingsActivity.this, Settings.Q_SAVE);
+                                Settings.setDecoderMode(SettingsActivity.this, Settings.DECODER_AUTO);
                                 Settings.setCommentAutoLoad(SettingsActivity.this, true);
                                 Settings.setKeepScreenOn(SettingsActivity.this, true);
                                 Settings.setSwipeBackEnabled(SettingsActivity.this, true);
@@ -409,7 +419,7 @@ public class SettingsActivity extends UiActivity {
     /** 界面缩放行：步进面板（75%~135%，步进 5%，一键默认 100%），关面板后应用新密度。 */
     private void addScaleRow() {
         final int initPct = Math.round(Settings.scale(this) * 100f);
-        final TextView tv = row("界面缩放", initPct + "% · 点开步进微调", null);
+        final TextView tv = row("界面缩放", initPct + "%", null);
         tv.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 final int startPct = Math.round(Settings.scale(SettingsActivity.this) * 100f);
@@ -420,7 +430,7 @@ public class SettingsActivity extends UiActivity {
                             @Override public void onChange(int value) {
                                 Settings.setScale(SettingsActivity.this, value / 100f);
                                 changed[0] = value != startPct;
-                                tv.setText("界面缩放\n" + value + "% · 点开步进微调");
+                                tv.setText("界面缩放\n" + value + "%");
                             }
                         },
                         new Runnable() {
@@ -438,7 +448,7 @@ public class SettingsActivity extends UiActivity {
     /** 字体大小行：只缩正文文字（80%~150%，步进 5%，一键默认 100%）。 */
     private void addFontScaleRow() {
         final int initPct = Math.round(Settings.fontScale(this) * 100f);
-        final TextView tv = row("字体大小", initPct + "% · 仅缩放正文", null);
+        final TextView tv = row("字体大小", initPct + "%", null);
         tv.setOnClickListener(new View.OnClickListener() {
             @Override public void onClick(View v) {
                 final int startPct = Math.round(Settings.fontScale(SettingsActivity.this) * 100f);
@@ -449,7 +459,7 @@ public class SettingsActivity extends UiActivity {
                             @Override public void onChange(int value) {
                                 Settings.setFontScale(SettingsActivity.this, value / 100f);
                                 changed[0] = value != startPct;
-                                tv.setText("字体大小\n" + value + "% · 仅缩放正文");
+                                tv.setText("字体大小\n" + value + "%");
                             }
                         },
                         new Runnable() {
@@ -523,12 +533,10 @@ public class SettingsActivity extends UiActivity {
                         mBrowserCacheText = browserText;
                         mVideoCacheText = videoText;
                         if (mBrowserCacheRow != null) {
-                            mBrowserCacheRow.setText("清理网页/内核缓存\n"
-                                    + mBrowserCacheText + "（旧内核/网页缓存，不影响登录）");
+                            mBrowserCacheRow.setText("清理网页/内核缓存\n" + mBrowserCacheText);
                         }
                         if (mVideoCacheRow != null) {
-                            mVideoCacheRow.setText("清空视频缓存\n"
-                                    + mVideoCacheText + "（正在播放的那条会重下）");
+                            mVideoCacheRow.setText("清空视频缓存\n" + mVideoCacheText);
                         }
                     }
                 });
@@ -555,9 +563,8 @@ public class SettingsActivity extends UiActivity {
         return q == Settings.Q_SAVE ? "540p" : (q == Settings.Q_BALANCED ? "720p" : "1080p");
     }
 
-    /** 边距档位提示：0 就是铺满（真正的档位/步进已移到调节面板，见 addPaddingRow） */
     private static String percentLabel(int v) {
-        return v == 0 ? "0%（铺满）" : v + "%";
+        return v + "%";
     }
 
     private static final float[] SENSITIVITY = {0.5f, 1.0f, 2.0f, 3.0f};
@@ -570,7 +577,7 @@ public class SettingsActivity extends UiActivity {
     }
 
     private String sensitivityLabel() {
-        return Settings.rotarySensitivity(this) + "x（转一格滚多少）";
+        return Settings.rotarySensitivity(this) + "x";
     }
 
     private static String onOff(boolean b) { return b ? "开" : "关"; }

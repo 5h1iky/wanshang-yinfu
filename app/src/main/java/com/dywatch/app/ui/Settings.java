@@ -17,6 +17,9 @@ public final class Settings {
     public static final int Q_SAVE = 0, Q_BALANCED = 1, Q_CLEAR = 2;
     /** 播放页表冠动作：0=调音量（默认）/ 1=切上下条视频 / 2=关闭。 */
     public static final int CROWN_VOLUME = 0, CROWN_SWITCH = 1, CROWN_OFF = 2;
+    /** 视频解码方式：0=自动(ExoPlayer硬解优先+异常自动切软解) / 1=强制硬解 / 2=强制软解 / 3=系统原生播放器。 */
+    public static final int DECODER_AUTO = 0, DECODER_HARDWARE = 1,
+            DECODER_SOFTWARE = 2, DECODER_SYSTEM = 3;
 
     private Settings() {}
 
@@ -141,6 +144,17 @@ public final class Settings {
 
     public static void setQualityMode(Context c, int v) {
         sp(c).edit().putInt("quality_mode", v).apply();
+    }
+
+    /** 视频解码模式：默认自动（ExoPlayer 硬解优先，硬件解码异常时自动回退系统软解）。 */
+    public static int decoderMode(Context c) {
+        int raw = sp(c).getInt("decoder_mode", DECODER_AUTO);
+        return (raw < DECODER_AUTO || raw > DECODER_SYSTEM) ? DECODER_AUTO : raw;
+    }
+
+    public static void setDecoderMode(Context c, int mode) {
+        int safe = (mode < DECODER_AUTO || mode > DECODER_SYSTEM) ? DECODER_AUTO : mode;
+        sp(c).edit().putInt("decoder_mode", safe).apply();
     }
 
     /** 评论滚到底自动续拉（关掉就退回"点按钮加载"） */

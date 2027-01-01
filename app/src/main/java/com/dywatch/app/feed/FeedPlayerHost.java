@@ -9,6 +9,7 @@ import android.view.ViewGroup;
 import com.dywatch.app.cache.PreloadManager;
 import com.dywatch.app.cache.ProxyVideoCacheManager;
 import com.dywatch.app.net.DouyinApi;
+import com.dywatch.app.ui.Settings;
 import com.dywatch.app.ui.UiToast;
 import com.dywatch.app.util.AppLog;
 import com.dywatch.app.widget.VerticalViewPager;
@@ -361,8 +362,8 @@ final class FeedPlayerHost {
 
     /** 循环切换倍速（1.0x → 1.25x → 1.5x → 2.0x → 1.0x） */
     private void cycleSpeed() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) {
-            UiToast.show(mActivity, "倍速播放需要 Android 6.0 及以上");
+        if (!supportsSpeedControl()) {
+            UiToast.show(mActivity, "系统原生播放器倍速需要 Android 6.0 及以上");
             return;
         }
         int idx = 0;
@@ -383,13 +384,18 @@ final class FeedPlayerHost {
         applySpeedIfPlaying();
     }
 
+    private boolean supportsSpeedControl() {
+        return Build.VERSION.SDK_INT >= Build.VERSION_CODES.M
+                || Settings.decoderMode(mActivity) != Settings.DECODER_SYSTEM;
+    }
+
     private void syncSpeedLabels() {
         if (mCurTikTokView != null) mCurTikTokView.setSpeedLabel(mBaseSpeed);
         if (mFullscreenView != null) mFullscreenView.setSpeedLabel(mBaseSpeed);
     }
 
     private void applySpeedIfPlaying() {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M || mVideoView == null) return;
+        if (!supportsSpeedControl() || mVideoView == null) return;
         if (mCurrentVideo != null && mCurrentVideo.isPhotoPost) return;
         if (!mVideoView.isPlaying()) return;
         float target = mLongPressBoost ? 2.0f : mBaseSpeed;

@@ -401,6 +401,10 @@ dependencies {
     implementation project(':dkplayer-ui')
     implementation project(':dkplayer-videocache')
 
+    // 纯 Java 零 .so 播放器核心（Media3 1.4.1 兼容 minSdk 21，支持硬解/系统软解切换与 HLS/FLV 播放）
+    implementation 'androidx.media3:media3-exoplayer:1.4.1'
+    implementation 'androidx.media3:media3-exoplayer-hls:1.4.1'
+
     implementation 'com.github.bumptech.glide:glide:4.16.0'
     implementation 'org.mozilla:rhino:1.7.15'
     implementation 'com.squareup.okhttp3:okhttp:4.12.0'

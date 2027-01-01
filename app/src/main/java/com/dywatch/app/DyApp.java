@@ -32,6 +32,11 @@ public class DyApp extends Application {
         com.dywatch.app.login.LoginManager.restoreToCookieManager(this);
         // 同步已保存的视频画质偏好，确保冷启动后选片/搜索/主页等页面立即生效
         com.dywatch.app.net.DouyinApi.sQuality = com.dywatch.app.ui.Settings.qualityMode(this);
+        // 统一挂载动态播放核心工厂（按设置实时切换 ExoPlayer 自动/硬解/软解或系统原生播放器）
+        xyz.doikki.videoplayer.player.VideoViewManager.setConfig(
+                xyz.doikki.videoplayer.player.VideoViewConfig.newBuilder()
+                        .setPlayerFactory(com.dywatch.app.player.DyPlayerFactory.create())
+                        .build());
         // 仅在可调试构建下开启 WebView 远程调试，release 构建自动关闭
         if ((getApplicationInfo().flags & android.content.pm.ApplicationInfo.FLAG_DEBUGGABLE) != 0) {
             android.webkit.WebView.setWebContentsDebuggingEnabled(true);
