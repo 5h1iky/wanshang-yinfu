@@ -123,17 +123,44 @@ public class LoginActivity extends UiActivity {
         return !isPhoneHost || watchPreviewActive;
     }
 
-    /** 手机全屏模式仅解锁自由缩放与滚动，不覆盖白底二维码遮罩，便于直接输验证码/密码/扫码 */
+    /**
+     * 手机全屏模式适配桌面登录页：
+     * 保持 viewport 为设备真实宽度，利用 body 的 CSS transform:scale 建立包含块，
+     * 使抖音居中/fixed 定位的 800px 桌面登录卡在 WebView 与 GeckoView 下均完整落入屏内（零左/顶裁切），
+     * 同时保留系统级双指缩放与四向拖动。
+     */
     private static final String PHONE_ENABLE_PAN_JS =
             "(function(){try{"
+                    + "function fitPhone(){"
                     + "var vp=document.querySelector('meta[name=\"viewport\"]');"
-                    + "if(vp){vp.setAttribute('content','width=device-width,initial-scale=1,"
-                    + "minimum-scale=0.5,maximum-scale=3,user-scalable=yes');}"
-                    + "if(!document.getElementById('dywatch-pan-fix')){"
-                    + "var st=document.createElement('style');st.id='dywatch-pan-fix';"
+                    + "if(!vp){vp=document.createElement('meta');vp.name='viewport';"
+                    + "(document.head||document.documentElement).appendChild(vp);}"
+                    + "vp.setAttribute('content','width=device-width,initial-scale=1,"
+                    + "minimum-scale=0.5,maximum-scale=3,user-scalable=yes');"
+                    + "var vw=window.innerWidth||document.documentElement.clientWidth||360;"
+                    + "var vh=window.innerHeight||document.documentElement.clientHeight||640;"
+                    + "var needW=860;"
+                    + "var s=Math.min(1,Math.max(0.3,vw/needW));"
+                    + "var needH=Math.max(680,Math.ceil(vh/s));"
+                    + "var st=document.getElementById('dywatch-pan-fix');"
+                    + "if(!st){st=document.createElement('style');st.id='dywatch-pan-fix';"
+                    + "(document.head||document.documentElement).appendChild(st);}"
+                    + "if(s<0.98){"
+                    + "st.textContent='html{width:100%!important;height:100%!important;"
+                    + "overflow:auto!important;touch-action:pan-x pan-y pinch-zoom!important;}'"
+                    + "+'body{width:'+needW+'px!important;min-width:'+needW+'px!important;"
+                    + "height:'+needH+'px!important;min-height:'+needH+'px!important;"
+                    + "margin:0!important;padding:0!important;position:relative!important;"
+                    + "transform-origin:0 0!important;transform:scale('+s.toFixed(4)+')!important;"
+                    + "overflow:visible!important;}';"
+                    + "}else{"
                     + "st.textContent='html,body{overflow:auto!important;height:auto!important;"
                     + "min-height:100%!important;touch-action:pan-x pan-y pinch-zoom!important;}';"
-                    + "(document.head||document.documentElement).appendChild(st);}"
+                    + "}"
+                    + "document.documentElement.style.zoom='';"
+                    + "window.scrollTo(0,0);"
+                    + "}"
+                    + "fitPhone();setTimeout(fitPhone,500);setTimeout(fitPhone,1400);"
                     + "}catch(x){}})();";
 
     private static final String REMOVE_QR_OVERLAY_JS =

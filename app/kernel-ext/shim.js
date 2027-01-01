@@ -110,6 +110,48 @@
     } catch (e) { /* ignore */ }
   }, 3000);
 
+  function enablePhoneFitPan() {
+    try {
+      function fitPhone() {
+        var vp = document.querySelector('meta[name="viewport"]');
+        if (!vp) {
+          vp = document.createElement('meta');
+          vp.name = 'viewport';
+          (document.head || document.documentElement).appendChild(vp);
+        }
+        vp.setAttribute('content',
+          'width=device-width,initial-scale=1,minimum-scale=0.5,maximum-scale=3,user-scalable=yes');
+        var vw = window.innerWidth || document.documentElement.clientWidth || 360;
+        var vh = window.innerHeight || document.documentElement.clientHeight || 640;
+        var needW = 860;
+        var s = Math.min(1, Math.max(0.3, vw / needW));
+        var needH = Math.max(680, Math.ceil(vh / s));
+        var st = document.getElementById('dywatch-pan-fix');
+        if (!st) {
+          st = document.createElement('style');
+          st.id = 'dywatch-pan-fix';
+          (document.head || document.documentElement).appendChild(st);
+        }
+        if (s < 0.98) {
+          st.textContent = 'html{width:100%!important;height:100%!important;'
+            + 'overflow:auto!important;touch-action:pan-x pan-y pinch-zoom!important;}'
+            + 'body{width:' + needW + 'px!important;min-width:' + needW + 'px!important;'
+            + 'height:' + needH + 'px!important;min-height:' + needH + 'px!important;'
+            + 'margin:0!important;padding:0!important;position:relative!important;'
+            + 'transform-origin:0 0!important;transform:scale(' + s.toFixed(4) + ')!important;'
+            + 'overflow:visible!important;}';
+        } else {
+          st.textContent = 'html,body{overflow:auto!important;height:auto!important;'
+            + 'min-height:100%!important;touch-action:pan-x pan-y pinch-zoom!important;}';
+        }
+        window.scrollTo(0, 0);
+      }
+      fitPhone();
+      setTimeout(fitPhone, 500);
+      setTimeout(fitPhone, 1400);
+    } catch (x) { /* ignore */ }
+  }
+
   function enableFreePan() {
     try {
       var vp = document.querySelector('meta[name="viewport"]');
@@ -318,7 +360,7 @@
     if (cmd.op === 'fitQr') {
       runLoginFitQr();
     } else if (cmd.op === 'phonePan') {
-      enableFreePan();
+      enablePhoneFitPan();
     } else if (cmd.op === 'removeOverlay') {
       window.__dyQrManualOff = true;
       removeQrOverlay();
