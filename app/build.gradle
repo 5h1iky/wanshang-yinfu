@@ -20,6 +20,8 @@ android {
         targetSdk 36
         versionCode 24
         versionName '0.9.6fix2'
+        // 仅保留中文与默认资源，剔除第三方库附带的 70+ 无用多语言翻译
+        resourceConfigurations += ['zh', 'zh-rCN']
     }
 
     // 双内核变体（同包名、同签名，支持互相覆盖升级并保留登录态）：
@@ -49,7 +51,8 @@ android {
 
     buildTypes {
         release {
-            minifyEnabled false
+            minifyEnabled true
+            shrinkResources true
             proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
             if (hasKeystore) {
                 signingConfig signingConfigs.release
@@ -60,6 +63,8 @@ android {
         devdiag {
             initWith(buildTypes.release)
             debuggable true
+            minifyEnabled false
+            shrinkResources false
             matchingFallbacks = ['release']
             if (hasKeystore) {
                 signingConfig signingConfigs.release
@@ -76,6 +81,25 @@ android {
 
     buildFeatures {
         buildConfig true
+    }
+
+    packaging {
+        resources {
+            excludes += [
+                    'META-INF/*.version',
+                    'META-INF/LICENSE*',
+                    'META-INF/NOTICE*',
+                    'META-INF/DEPENDENCIES',
+                    'META-INF/AL2.0',
+                    'META-INF/LGPL2.1',
+                    'META-INF/*.kotlin_module',
+                    'DebugProbesKt.bin',
+                    'kotlin/**/*.kotlin_builtins',
+                    'org/mozilla/javascript/tools/**',
+                    'org/mozilla/javascript/resources/Messages_fr.properties',
+                    'play-services-*.properties'
+            ]
+        }
     }
 
     lint {
